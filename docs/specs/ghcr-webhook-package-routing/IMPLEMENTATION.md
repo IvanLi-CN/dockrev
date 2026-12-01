@@ -4,27 +4,27 @@
 
 ## Current Status
 
-- Implementation: 未开始
+- Implementation: 已完成（backend + tests）
 - Lifecycle: active
-- Catalog note: package identity primary; repository identity fallback only when package identity is unavailable.
+- Catalog note: package identity primary; backend routing and webhook regression tests complete; runtime rollout pending.
 
 ## Implementation Coverage
 
-- Requirement coverage: 全部 `REQ-GHWR-*` 待实现；预计修改 `crates/dockrev-api/src/api/github_packages.rs` 的 webhook 路由、`crates/dockrev-api/src/api/github_packages/target_resolution.rs` 的身份构造与匹配、`crates/dockrev-api/src/api/tests/suite_11.rs` 的 webhook 集成测试。
-- Verification commands: `cargo test -p dockrev-api api::tests -- --nocapture`；新增用例按 `VER-GHWR-*` 覆盖 package/repository/non-container/zero-match/dedupe 场景。
+- Requirement coverage: `REQ-GHWR-001`–`REQ-GHWR-008` 由 `crates/dockrev-api/src/api/github_packages.rs` 的 webhook 路由、`crates/dockrev-api/src/api/github_packages/target_resolution.rs` 的 package identity 分类与审计字段实现；`VER-GHWR-001`–`VER-GHWR-010` 由 `crates/dockrev-api/src/api/tests/suite_11.rs` 覆盖。
+- Verification commands: `cargo test -p dockrev-api webhook_ -- --nocapture`（57 passed）；`cargo clippy -p dockrev-api --all-targets -- -D warnings`；`cargo fmt --all -- --check`。
 - Rollout facts: 无需 feature flag、历史 delivery 回放或部署后强制全量 check；下一次 webhook 或定时 check 自然收敛。2026-12-01 的 token-ne 事件仅作为动机背景，不进入运行数据迁移。
 
 ## Coverage / rollout summary
 
-- 当前尚未记录额外 rollout 事实；实现完成后在此补充实际命令、测试结果与发布状态。
+- 当前实现已通过 backend webhook 回归测试；尚未部署到运行实例，也没有历史 delivery 回放。
 
 ## Remaining Gaps
 
-- 全部需求尚未实现。
+- 本主题无已知实现缺口；运行实例 rollout 与真实 GHCR delivery 观测仍待发布后进行。
 
 ## Related Changes
 
-- None
+- PR #468: spec contract and package-identity routing implementation with webhook regression tests.
 
 ## References
 

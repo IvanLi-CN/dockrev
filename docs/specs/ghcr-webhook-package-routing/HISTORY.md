@@ -15,7 +15,7 @@
 
 ## Related Changes
 
-- None. 实现落地后在此记录 PR、commit 与兼容性引用。
+- PR #468: spec contract and package-identity routing implementation with webhook regression tests.
 
 ## References
 

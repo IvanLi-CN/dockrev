@@ -19,7 +19,7 @@
 | CI duration optimization | superseded | historical candidate/readiness contract retained for context | `ci-duration-optimization/SPEC.md` | `docs/adr/0008-pr-label-release-identity.md` |
 | Server-owned self-checks | active | implementation and validation complete: server startup/periodic self-checks, non-blocking web entry, scoped core impacts and cross-tab diagnostic deduplication | `server-owned-self-checks/SPEC.md` | - |
 | Cleanup snapshot-first interaction | active | not started | `cleanup-snapshot-first-interaction/SPEC.md` | - |
-| GHCR webhook package routing | active | not started | `ghcr-webhook-package-routing/SPEC.md` | - |
+| GHCR webhook package routing | active | backend + tests complete; runtime rollout pending | `ghcr-webhook-package-routing/SPEC.md` | - |
 
 ## 快速新增一个规格
 

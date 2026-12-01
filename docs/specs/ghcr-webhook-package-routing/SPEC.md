@@ -46,7 +46,8 @@
 
 ### REQ-GHWR-005
 
-- Webhook-triggered job summaries MUST include `matchedBy` (`package` or `repository`), `packageKey`, and `repoKey`, and MUST preserve the existing `source`, `repo`, `repos`, `deliveryId`, `deliveryIds`, `matchedServiceIds`, `fallbackUsed`, `fallbackReason`, and `reusedJobIds` fields.
+- Webhook-triggered job summaries MUST include `matchedBy` (`package` or `repository`), `packageKey`, and `repoKey` when a routing identity is available, and MUST preserve the existing `source`, `repo`, `repos`, `deliveryId`, `deliveryIds`, `matchedServiceIds`, `fallbackUsed`, `fallbackReason`, and `reusedJobIds` fields.
+- `matchedBy` MUST be omitted when neither a package identity nor a repository identity is available.
 - An unavailable `packageKey` or `repoKey` MUST be omitted from the summary; consumers MUST use `matchedBy` to select the applicable key.
 - The existing `no_managed_service_match` and `owner_only_payload` fallback reasons MUST remain valid.
 - Inputs: a routed package delivery.
@@ -94,7 +95,7 @@
 
 - Method: API integration test with a payload that has no package object, a repository `acme/web`, and a service image `ghcr.io/acme/web`; a zero-match variant; and an owner-only payload with no `repository.full_name`.
 - covers: `REQ-GHWR-003`
-- Pass condition: the service check is enqueued with `matchedBy=repository` and no `packageKey`; a zero-match variant creates discovery fallback with `fallbackReason=no_managed_service_match`; an owner-only payload creates discovery fallback with `fallbackReason=owner_only_payload`.
+- Pass condition: the service check is enqueued with `matchedBy=repository` and no `packageKey`; a zero-match variant creates discovery fallback with `fallbackReason=no_managed_service_match`; an owner-only payload creates discovery fallback with `fallbackReason=owner_only_payload` and omits `matchedBy`, `packageKey`, and `repoKey`.
 
 ### VER-GHWR-005
 
