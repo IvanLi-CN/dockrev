@@ -186,11 +186,11 @@ The normalized container registry repository named by a GitHub package event's `
 _Avoid_: repository name, image tag
 
 **GHCR repository identity**:
-The normalized container registry repository inferred from a GitHub repository's `owner/name` (`ghcr.io/<owner>/<repo>`). It is the legacy routing identity and is used only for a candidate container package event whose container package identity is unavailable. An explicitly non-container package event is ignored and never falls back to it.
+The normalized container registry repository inferred from a GitHub repository's `owner/name` (`ghcr.io/<owner>/<repo>`). It is the legacy routing identity and is used only for a delivery that is not explicitly non-container and whose package identity is unavailable. An explicitly non-container package event is ignored and never falls back to it.
 _Avoid_: package identity, image reference
 
 **webhook service match**:
-The active, unarchived services whose normalized image repository equals a GHCR webhook delivery's package identity, or, for a candidate container package with no available package identity, its repository identity. A package identity match is authoritative even when it matches no service; a delivery that explicitly identifies a non-container package matches no service.
+The active, unarchived services whose normalized image repository equals a GHCR webhook delivery's package identity, or, for a delivery that is not explicitly non-container and has no available package identity, its repository identity. A package identity match is authoritative even when it matches no service; a delivery that explicitly identifies a non-container package matches no service.
 _Avoid_: repository hit, webhook delivery
 
 ## Update Rollback Diagnostics

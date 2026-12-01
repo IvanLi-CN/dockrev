@@ -6,7 +6,7 @@
 
 - Context: GHCR package webhook deliveries must route to managed services even when the GitHub repository name differs from the GHCR image repository name.
 - In scope: package identity derivation, routing precedence, non-container package handling, and the additive routing audit fields on webhook-triggered jobs.
-- Out of scope: check/discovery job scheduling, reuse, notification, update execution, webhook registration/audit lifecycle, GHCR maintenance UI, explicit repository-to-image alias configuration, and discovery fallback reconciliation of Compose config-file variants.
+- Out of scope: redesigning check/discovery job scheduling or job-reuse behavior, notification, update execution, webhook registration/audit lifecycle, GHCR maintenance UI, explicit repository-to-image alias configuration, and discovery fallback reconciliation of Compose config-file variants.
 
 ## Terms and Interfaces
 
@@ -20,6 +20,7 @@
 ### REQ-GHWR-001
 
 - The system MUST derive a GHCR package identity for `package` events whose `package_type` is `container` (or whose `ecosystem` is `CONTAINER`, case-insensitive), using `package.namespace` with fallbacks to `package.owner.login` and `repository.owner.login`, and `package.name`.
+- A `package_type` or `ecosystem` value that is absent, or present but unrecognized, does not yield a package identity and follows REQ-GHWR-003. A recognized non-container value follows REQ-GHWR-004.
 - Inputs: an authenticated `package` webhook payload with a container package object.
 - Outputs: a lowercased `ghcr.io/<namespace>/<name>` package identity, or an explicit unavailable state when the required fields are absent.
 
@@ -31,19 +32,23 @@
 
 ### REQ-GHWR-003
 
-- When package identity is unavailable because the payload has no package object, no package name/namespace, or an unknown package type, the system MUST retain GHCR repository identity matching for backward compatibility, and MUST use discovery fallback with reason `no_managed_service_match` when none match.
+- When package identity is unavailable because the payload has no package object, no package name/namespace, or an absent/unrecognized package type, the system MUST retain GHCR repository identity matching for backward compatibility, and MUST use discovery fallback with reason `no_managed_service_match` when the repository identity is available but matches no service.
+- When neither a usable package identity nor a usable repository identity is available (for example an owner-only payload), the system MUST use discovery fallback with reason `owner_only_payload`.
 - Inputs: a package delivery without a usable container package identity.
-- Outputs: zero or more service check jobs, or one discovery fallback job.
+- Outputs: zero or more service check jobs, or one discovery fallback job with `no_managed_service_match` or `owner_only_payload`.
 
 ### REQ-GHWR-004
 
 - A package event that explicitly identifies a non-container package MUST NOT match container services and MUST NOT create a check or discovery job; it MUST be recorded as `decision=ignored` with reason `non_container_package`.
+- A recognized non-container value (for example `npm`, `rubygems`, `maven`, or `nuget`) is explicit; a present but unrecognized value is not and follows REQ-GHWR-003. This requirement applies only after the selection gate in REQ-GHWR-008.
 - Inputs: a package event whose `package_type` or `ecosystem` is explicitly non-container.
 - Outputs: a delivery record only, with no job.
 
 ### REQ-GHWR-005
 
-- Webhook-triggered job summaries MUST include `matchedBy` (`package` or `repository`), `packageKey`, and `repoKey`, and MUST preserve the existing `source`, `repo`, `deliveryId`, `matchedServiceIds`, `fallbackUsed`, `fallbackReason`, and `reusedJobIds` fields.
+- Webhook-triggered job summaries MUST include `matchedBy` (`package` or `repository`), `packageKey`, and `repoKey`, and MUST preserve the existing `source`, `repo`, `repos`, `deliveryId`, `deliveryIds`, `matchedServiceIds`, `fallbackUsed`, `fallbackReason`, and `reusedJobIds` fields.
+- An unavailable `packageKey` or `repoKey` MUST be omitted from the summary; consumers MUST use `matchedBy` to select the applicable key.
+- The existing `no_managed_service_match` and `owner_only_payload` fallback reasons MUST remain valid.
 - Inputs: a routed package delivery.
 - Outputs: additive, backward-compatible summary fields on the check or discovery job.
 
@@ -58,6 +63,12 @@
 - The routing change MUST NOT alter candidate detection, update execution, notification delivery, webhook registration state, or the GHCR maintenance page.
 - Inputs: the same webhook and service state.
 - Outputs: existing candidate, update, notification, and registration behaviors remain unchanged except for the additive routing audit fields.
+
+### REQ-GHWR-008
+
+- Target resolution MUST apply only after the existing GHCR webhook enabled and selected-repository gates. A delivery from an unselected repository MUST remain `decision=ignored` with reason `repo_not_selected` and MUST NOT create a check or discovery job.
+- Inputs: a package delivery and the current GHCR webhook selection state.
+- Outputs: routing is skipped, or the existing delivery decision is retained.
 
 ## Verification
 
@@ -81,9 +92,9 @@
 
 ### VER-GHWR-004
 
-- Method: API integration test with a payload that has no package object, a repository `acme/web`, and a service image `ghcr.io/acme/web`.
+- Method: API integration test with a payload that has no package object, a repository `acme/web`, and a service image `ghcr.io/acme/web`; a zero-match variant; and an owner-only payload with no `repository.full_name`.
 - covers: `REQ-GHWR-003`
-- Pass condition: the service check is enqueued with `matchedBy=repository`; a zero-match variant creates discovery fallback with `fallbackReason=no_managed_service_match`.
+- Pass condition: the service check is enqueued with `matchedBy=repository` and no `packageKey`; a zero-match variant creates discovery fallback with `fallbackReason=no_managed_service_match`; an owner-only payload creates discovery fallback with `fallbackReason=owner_only_payload`.
 
 ### VER-GHWR-005
 
@@ -95,13 +106,31 @@
 
 - Method: Existing webhook delivery deduplication and pending job reuse tests, extended with the new summary fields.
 - covers: `REQ-GHWR-005`, `REQ-GHWR-006`
-- Pass condition: duplicate delivery and already-queued service/discovery cases create no additional job, and the summary retains the routing audit fields.
+- Pass condition: duplicate delivery and already-queued service/discovery cases create no additional job, and the summary retains the routing audit fields including `repos` and `deliveryIds`.
 
 ### VER-GHWR-007
 
 - Method: Existing candidate, update, notification, webhook registration, and GHCR maintenance tests.
 - covers: `REQ-GHWR-007`
 - Pass condition: no behavior change outside the additive routing audit fields.
+
+### VER-GHWR-008
+
+- Method: API integration test with a present but unrecognized `package_type` or `ecosystem` value and a matching repository identity.
+- covers: `REQ-GHWR-003`
+- Pass condition: repository identity matching is used with `matchedBy=repository`; the delivery is not recorded as `non_container_package`.
+
+### VER-GHWR-009
+
+- Method: API integration test with `package.namespace` absent and `package.owner.login` / `repository.owner.login` present, plus a mixed-case owner.
+- covers: `REQ-GHWR-001`
+- Pass condition: the derived `packageKey` follows the documented fallback order and is lowercased.
+
+### VER-GHWR-010
+
+- Method: API integration test with a package delivery from an unselected repository.
+- covers: `REQ-GHWR-008`
+- Pass condition: the delivery is `ignored/repo_not_selected`; no check or discovery job is created.
 
 ## Related ADRs
 

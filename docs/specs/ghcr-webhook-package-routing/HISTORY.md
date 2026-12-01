@@ -10,7 +10,7 @@
 
 ## Replacements / Background
 
-- 本主题只取代 `../z3mw5-ghcr-webhook-service-check/SPEC.md` 中“服务匹配规则基于 webhook 的 owner/repo”的目标解析规则。z3mw5 继续拥有 check-first、discovery fallback、job 复用与 webhook 通知契约。
+- 本主题取代 `../z3mw5-ghcr-webhook-service-check/SPEC.md` 中的目标解析规则和 discovery fallback 触发条件；z3mw5 继续拥有 check-first、job 去重/复用与 webhook 通知契约。
 - 未记录 ADR：该决定可逆，Spec 与 HISTORY 足以保留取舍背景。
 
 ## Related Changes
