@@ -38,6 +38,7 @@ include!("suite_08.rs");
 include!("suite_09.rs");
 include!("suite_10.rs");
 include!("suite_11.rs");
+include!("suite_35_github_packages_webhook.rs");
 include!("suite_12.rs");
 include!("suite_13.rs");
 include!("suite_14.rs");

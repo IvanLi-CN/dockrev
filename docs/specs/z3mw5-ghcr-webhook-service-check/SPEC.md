@@ -4,7 +4,7 @@
 
 - Status: 已完成
 - Created: 2026-03-07
-- Last: 2026-03-07
+- Last: 2026-12-01
 
 ## 背景 / 问题陈述
 
@@ -53,8 +53,9 @@
   - `scope=service`
   - `reason=webhook`
   - `created_by=github`
-- 服务匹配规则基于 webhook 的 `owner/repo`，与 service `image_ref` 归一化后的镜像仓库名做大小写无关匹配；仅匹配未归档 stack / service。
-- 当 webhook repo 零命中，或 payload 只能定位到 owner 不能定位 repo 时，才允许回退触发 1 个全局 discovery job。
+- （降级为回退，2026-12-01）服务匹配规则基于 webhook 的 `owner/repo`，与 service `image_ref` 归一化后的镜像仓库名做大小写无关匹配；仅匹配未归档 stack / service；仅在 GHCR package identity 不可用时生效。
+- （2026-12-01 取代）目标解析规则已由 [ghcr-webhook-package-routing](../ghcr-webhook-package-routing/SPEC.md) 取代：优先使用 GHCR package identity，仅在 package identity 不可用时回退本条的 repository identity；显式标注为非容器 package 的事件不参与匹配，也不创建 job。
+- （已取代，2026-12-01）原回退触发条件为：当 webhook repo 零命中，或 payload 只能定位到 owner 不能定位 repo 时，才允许回退触发 1 个全局 discovery job。当前回退触发条件由 [ghcr-webhook-package-routing](../ghcr-webhook-package-routing/SPEC.md) 定义：`package_no_service_match`、`no_managed_service_match` 与 `owner_only_payload` 均可触发 1 个全局 discovery fallback job。
 - 对同一 service：若已有 `queued/running` 的 `check.service`，新 webhook 不再重复入队，必须复用现有 job。
 - 对 discovery fallback：若已有 `queued/running` 的 `discovery.all`，新 webhook 不再重复入队，必须复用现有 job。
 - `schedule` 与 `webhook` 触发的 check 在 `newVersions.count > 0` 时都发送 `new_version_discovered` 通知；`ui` 触发的 check 不发送该通知。
@@ -88,7 +89,7 @@
 - Given 同一 repo 被多个未归档服务引用，When 收到 webhook，Then 仅这些服务各自产生 1 个 `check.service`，不会产生 `check.all`。
 - Given 同一 delivery 被 GitHub 重试，When 再次投递，Then 不会生成新的 check/discovery job。
 - Given 同一 service 已有 `queued/running` 的 webhook check，When 新 delivery 到达，Then 复用现有 check job。
-- Given webhook repo 在当前受管服务中零命中，When webhook 到达，Then 只创建或复用 1 个 discovery fallback job，并记录 `fallbackUsed=true`。
+- Given webhook 的可用 package identity 在当前受管服务中零命中，或 payload 只能定位到 repository identity 且零命中，或 payload 连 repository identity 都无法定位，When webhook 到达，Then 只创建或复用 1 个 discovery fallback job，并记录 `fallbackUsed=true` 与对应的 `package_no_service_match`、`no_managed_service_match` 或 `owner_only_payload`。
 - Given webhook reason 的 check 发现了新版本，When job 完成，Then 发送 `new_version_discovered` 通知并留下 `notify:` 日志。
 - Given UI 手动触发 check 发现了新版本，When job 完成，Then 不发送 `new_version_discovered` 通知。
 
@@ -140,7 +141,7 @@
 
 ## 风险 / 开放问题 / 假设（Risks, Open Questions, Assumptions）
 
-- 风险：repo -> service 匹配若只看镜像仓库名，可能命中同仓库多 tag 服务；本次接受这种结果，因为 webhook 发布语义本就以仓库为粒度。
+- 风险：GHCR package identity 仍是仓库粒度（不含 tag），同一镜像仓库的多个 tag 服务仍会一起命中；当前接受该结果，因为 webhook 发布语义以仓库为粒度。
 - 风险：零命中回退 discovery 仍可能因 Compose override 文件缺失而失败，但不影响 webhook check 主路径。
 - 假设：当前数据库查询性能足以支撑按 webhook 实时扫描现有 stacks/services；若后续服务量显著增大，再考虑 repo 索引化。
 
@@ -149,6 +150,8 @@
 - 2026-03-07：新建规格，冻结“GHCR webhook 改为 check-first，零命中才回退 discovery，并让 webhook check 发送新版本通知”的行为边界与验收口径。
 - 2026-03-07：实现 webhook 命中服务优先检查、零命中回退 discovery、webhook check 新版本通知，以及相关去重/审计/回归测试。
 - 2026-03-07：根据 review-loop 收敛结果补强 webhook job 复用与审计落盘，明确只复用 `check.service` / `discovery.all`，并确保复用 job 的 summary 数组合并与 delivery 记录不会在异常路径丢失。
+- 2026-12-01：目标解析规则由 [ghcr-webhook-package-routing](../ghcr-webhook-package-routing/SPEC.md) 取代；本条保留 repository identity 兼容回退的上下文。
+- 2026-12-01：补充 owner-only payload 回退原因与 package identity 仓库粒度风险说明。
 
 ## 参考（References）
 

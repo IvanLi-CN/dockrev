@@ -550,6 +550,89 @@ pub(super) fn extract_owner_login(payload: &serde_json::Value) -> Option<String>
         })
 }
 
+#[derive(Clone, Debug, Default)]
+pub(super) struct GithubWebhookAuditTarget {
+    pub repo: Option<String>,
+    pub package_key: Option<String>,
+    pub repo_key: Option<String>,
+    pub matched_by: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum GithubPackagePayloadClass {
+    Container(String),
+    NonContainer,
+    Unavailable,
+}
+
+fn is_container_package_value(package_type: Option<&str>, ecosystem: Option<&str>) -> bool {
+    package_type.is_some_and(|value| value.trim().eq_ignore_ascii_case("container"))
+        || ecosystem.is_some_and(|value| value.trim().eq_ignore_ascii_case("container"))
+}
+
+fn is_explicit_non_container_value(package_type: Option<&str>, ecosystem: Option<&str>) -> bool {
+    [package_type, ecosystem]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .any(|value| {
+            matches!(
+                value.to_ascii_lowercase().as_str(),
+                "npm" | "rubygems" | "maven" | "nuget"
+            )
+        })
+}
+
+pub(super) fn classify_github_package_identity(
+    payload: &serde_json::Value,
+) -> GithubPackagePayloadClass {
+    let Some(package) = payload.get("package").and_then(|value| value.as_object()) else {
+        return GithubPackagePayloadClass::Unavailable;
+    };
+    let package_type = package.get("package_type").and_then(|value| value.as_str());
+    let ecosystem = package.get("ecosystem").and_then(|value| value.as_str());
+    if is_container_package_value(package_type, ecosystem) {
+        let name = package
+            .get("name")
+            .and_then(|value| value.as_str())
+            .map(str::trim)
+            .filter(|value| !value.is_empty());
+        let namespace = package
+            .get("namespace")
+            .and_then(|value| value.as_str())
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .or_else(|| {
+                package
+                    .get("owner")
+                    .and_then(|value| value.get("login"))
+                    .and_then(|value| value.as_str())
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+            })
+            .or_else(|| {
+                payload
+                    .get("repository")
+                    .and_then(|value| value.get("owner"))
+                    .and_then(|value| value.get("login"))
+                    .and_then(|value| value.as_str())
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+            });
+        return match (namespace, name) {
+            (Some(namespace), Some(name)) => GithubPackagePayloadClass::Container(
+                format!("ghcr.io/{namespace}/{name}").to_ascii_lowercase(),
+            ),
+            _ => GithubPackagePayloadClass::Unavailable,
+        };
+    }
+    if is_explicit_non_container_value(package_type, ecosystem) {
+        GithubPackagePayloadClass::NonContainer
+    } else {
+        GithubPackagePayloadClass::Unavailable
+    }
+}
+
 pub(super) fn github_webhook_repo_key(owner: &str, repo: &str) -> String {
     format!("ghcr.io/{owner}/{repo}").to_ascii_lowercase()
 }
@@ -560,7 +643,7 @@ pub(super) fn github_webhook_repo_key_from_full_name(full_name: Option<&str>) ->
 }
 
 pub(super) fn github_webhook_audit_summary(
-    repo: Option<&str>,
+    target: &GithubWebhookAuditTarget,
     delivery_id: &str,
     matched_service_ids: &[String],
     fallback_used: bool,
@@ -569,18 +652,31 @@ pub(super) fn github_webhook_audit_summary(
 ) -> serde_json::Value {
     let mut summary = json!({
         "source": "github_webhook",
-        "repo": repo,
-        "repos": repo.map(|value| vec![value]).unwrap_or_default(),
+        "repo": target.repo.as_deref(),
+        "repos": target
+            .repo
+            .as_ref()
+            .map(|value| vec![value.clone()])
+            .unwrap_or_default(),
         "deliveryId": delivery_id,
         "deliveryIds": [delivery_id],
         "matchedServiceIds": matched_service_ids,
         "fallbackUsed": fallback_used,
         "reusedJobIds": reused_job_ids,
     });
-    if let Some(reason) = fallback_reason
-        && let Some(obj) = summary.as_object_mut()
-    {
-        obj.insert("fallbackReason".to_string(), json!(reason));
+    if let Some(obj) = summary.as_object_mut() {
+        if let Some(package_key) = target.package_key.as_deref() {
+            obj.insert("packageKey".to_string(), json!(package_key));
+        }
+        if let Some(repo_key) = target.repo_key.as_deref() {
+            obj.insert("repoKey".to_string(), json!(repo_key));
+        }
+        if let Some(matched_by) = target.matched_by.as_deref() {
+            obj.insert("matchedBy".to_string(), json!(matched_by));
+        }
+        if let Some(reason) = fallback_reason {
+            obj.insert("fallbackReason".to_string(), json!(reason));
+        }
     }
     summary
 }
@@ -592,7 +688,10 @@ pub(super) async fn append_github_webhook_audit_log(
     action: &str,
     audit: &serde_json::Value,
 ) {
-    let _ = state.db.merge_job_summary_fields(job_id, audit).await;
+    let _ = state
+        .db
+        .merge_job_summary_fields_clearing(job_id, audit, &["matchedBy", "packageKey", "repoKey"])
+        .await;
     let _ = state
         .db
         .insert_job_log(

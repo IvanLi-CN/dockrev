@@ -9,6 +9,20 @@ impl Db {
         job_id: &str,
         fields: &serde_json::Value,
     ) -> anyhow::Result<()> {
+        self.merge_job_summary_fields_clearing(job_id, fields, &[])
+            .await
+    }
+
+    pub async fn merge_job_summary_fields_clearing(
+        &self,
+        job_id: &str,
+        fields: &serde_json::Value,
+        clear_keys: &[&str],
+    ) -> anyhow::Result<()> {
+        let clear_keys = clear_keys
+            .iter()
+            .map(|key| key.to_string())
+            .collect::<Vec<_>>();
         let job_id = job_id.to_string();
         let query_job_id = job_id.clone();
         let fields = fields.clone();
@@ -41,6 +55,11 @@ WHERE id = ?1
 
                 let mut summary: serde_json::Value = serde_json::from_str(&summary_raw)
                     .unwrap_or_else(|_| serde_json::Value::Object(Default::default()));
+                if let Some(obj) = summary.as_object_mut() {
+                    for key in &clear_keys {
+                        obj.remove(key);
+                    }
+                }
                 merge_job_summary_value(&mut summary, &fields);
 
                 conn.execute(

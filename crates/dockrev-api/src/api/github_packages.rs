@@ -15,7 +15,8 @@ use target_resolution::{
     normalize_github_source_repo_key, preferred_ghcr_inspection_reference,
 };
 use target_resolution::{
-    append_github_webhook_audit_log, enqueue_github_webhook_check_job,
+    GithubPackagePayloadClass, GithubWebhookAuditTarget, append_github_webhook_audit_log,
+    classify_github_package_identity, enqueue_github_webhook_check_job,
     enqueue_github_webhook_discovery_job, extract_owner_login, extract_repo_full_name,
     github_webhook_audit_summary, github_webhook_repo_key_from_full_name,
     list_github_webhook_matched_services, record_github_packages_delivery, verify_github_signature,
@@ -903,20 +904,84 @@ pub(super) async fn github_packages_webhook(
         ));
     }
 
+    let package_identity = classify_github_package_identity(&payload);
+    let repo_key = github_webhook_repo_key_from_full_name(repo_full_name.as_deref());
+
+    if matches!(package_identity, GithubPackagePayloadClass::NonContainer) {
+        state
+            .db
+            .update_github_packages_delivery_outcome(
+                &delivery_id,
+                &received_at,
+                owner.as_deref(),
+                repo.as_deref(),
+                Some(event.as_str()),
+                Some(action.as_str()),
+                "ignored",
+                Some("non_container_package"),
+                Some(200),
+                None,
+                &[],
+            )
+            .await
+            .map_err(map_internal)?;
+        let _ = emit_github_packages_delivery_event(&state, &delivery_id).await;
+        return Ok(Json(
+            json!({"ok": true, "ignored": true, "reason": "non_container_package"}),
+        ));
+    }
+
+    let (routing_key, audit_target, routing_fallback_reason) = match &package_identity {
+        GithubPackagePayloadClass::Container(package_key) => {
+            let audit_target = GithubWebhookAuditTarget {
+                repo: repo_key.clone(),
+                package_key: Some(package_key.clone()),
+                repo_key: repo_key.clone(),
+                matched_by: Some("package".to_string()),
+            };
+            (
+                Some(package_key.clone()),
+                audit_target,
+                "package_no_service_match".to_string(),
+            )
+        }
+        GithubPackagePayloadClass::Unavailable => {
+            if let Some(repo_key) = repo_key.clone() {
+                let audit_target = GithubWebhookAuditTarget {
+                    repo: Some(repo_key.clone()),
+                    package_key: None,
+                    repo_key: Some(repo_key.clone()),
+                    matched_by: Some("repository".to_string()),
+                };
+                (
+                    Some(repo_key),
+                    audit_target,
+                    "no_managed_service_match".to_string(),
+                )
+            } else {
+                (
+                    None,
+                    GithubWebhookAuditTarget::default(),
+                    "owner_only_payload".to_string(),
+                )
+            }
+        }
+        GithubPackagePayloadClass::NonContainer => unreachable!(),
+    };
+
     let delivery_has_work = AtomicBool::new(false);
     let result: Result<serde_json::Value, ApiError> = async {
         let now = received_at.clone();
-        let repo_key = github_webhook_repo_key_from_full_name(repo_full_name.as_deref());
         let stale_threshold = time::Duration::hours(2);
 
         let (job_ids, reused_job_ids, matched_service_ids, fallback_used, fallback_reason) =
-            if let Some(repo_key) = repo_key.as_deref() {
+            if let Some(routing_key) = routing_key.as_deref() {
                 let matched_targets =
-                    list_github_webhook_matched_services(&state, repo_key).await?;
+                    list_github_webhook_matched_services(&state, routing_key).await?;
                 if matched_targets.is_empty() {
-                    let fallback_reason = "no_managed_service_match".to_string();
+                    let fallback_reason = routing_fallback_reason.clone();
                     let initial_audit = github_webhook_audit_summary(
-                        Some(repo_key),
+                        &audit_target,
                         &delivery_id,
                         &[],
                         true,
@@ -937,7 +1002,7 @@ pub(super) async fn github_packages_webhook(
                         Vec::new()
                     };
                     let final_audit = github_webhook_audit_summary(
-                        Some(repo_key),
+                        &audit_target,
                         &delivery_id,
                         &[],
                         true,
@@ -974,7 +1039,7 @@ pub(super) async fn github_packages_webhook(
                         })
                         .collect::<Vec<_>>();
                     let initial_audit = github_webhook_audit_summary(
-                        Some(repo_key),
+                        &audit_target,
                         &delivery_id,
                         &matched_service_ids,
                         false,
@@ -1007,7 +1072,7 @@ pub(super) async fn github_packages_webhook(
                     }
 
                     let final_audit = github_webhook_audit_summary(
-                        Some(repo_key),
+                        &audit_target,
                         &delivery_id,
                         &matched_service_ids,
                         false,
@@ -1034,9 +1099,9 @@ pub(super) async fn github_packages_webhook(
                     (job_ids, reused_job_ids, matched_service_ids, false, None)
                 }
             } else {
-                let fallback_reason = "owner_only_payload".to_string();
+                let fallback_reason = routing_fallback_reason.clone();
                 let initial_audit = github_webhook_audit_summary(
-                    None,
+                    &audit_target,
                     &delivery_id,
                     &[],
                     true,
@@ -1057,7 +1122,7 @@ pub(super) async fn github_packages_webhook(
                     Vec::new()
                 };
                 let final_audit = github_webhook_audit_summary(
-                    None,
+                    &audit_target,
                     &delivery_id,
                     &[],
                     true,
