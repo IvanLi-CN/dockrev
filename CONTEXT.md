@@ -179,6 +179,20 @@ _Avoid_: Service Worker timer, Push delivery, local delta
 An update to the installed PWA icon while the page is closed. Dockrev can provide this through Web Push when subscribed, but cannot promise it when Push is disabled; Periodic Background Sync is only a future best-effort enhancement.
 _Avoid_: foreground synchronization, server event creation, notification acknowledgement
 
+## GHCR Webhook Routing
+
+**GHCR package identity**:
+The normalized container registry repository named by a GitHub package event's `package.namespace` and `package.name` (`ghcr.io/<namespace>/<name>`). It identifies the published image package, not the source repository.
+_Avoid_: repository name, image tag
+
+**GHCR repository identity**:
+The normalized container registry repository inferred from a GitHub repository's `owner/name` (`ghcr.io/<owner>/<repo>`). It is the legacy routing identity and is used only for a candidate container package event whose container package identity is unavailable. An explicitly non-container package event is ignored and never falls back to it.
+_Avoid_: package identity, image reference
+
+**webhook service match**:
+The active, unarchived services whose normalized image repository equals a GHCR webhook delivery's package identity, or, for a candidate container package with no available package identity, its repository identity. A package identity match is authoritative even when it matches no service; a delivery that explicitly identifies a non-container package matches no service.
+_Avoid_: repository hit, webhook delivery
+
 ## Update Rollback Diagnostics
 
 **candidate container**:
