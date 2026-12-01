@@ -1006,6 +1006,14 @@ async fn github_packages_webhook_reuses_pending_discovery_fallback_job() {
     .to_db();
     existing.created_by = "schedule".to_string();
     existing.reason = "schedule".to_string();
+    existing.summary_json = serde_json::json!({
+        "source": "github_webhook",
+        "matchedBy": "package",
+        "packageKey": "ghcr.io/acme/widgets",
+        "repoKey": "ghcr.io/acme/widgets",
+        "fallbackUsed": true,
+        "fallbackReason": "package_no_service_match"
+    });
     state.db.insert_job(existing).await.unwrap();
 
     let payload = serde_json::json!({
@@ -1038,6 +1046,42 @@ async fn github_packages_webhook_reuses_pending_discovery_fallback_job() {
     );
     assert_eq!(body["fallbackUsed"], true);
     assert_eq!(state.db.list_jobs().await.unwrap().len(), 1);
+
+    let job = state.db.get_job(&existing_id).await.unwrap().unwrap();
+    assert_eq!(job.summary_json["matchedBy"].as_str(), Some("repository"));
+    assert_eq!(
+        job.summary_json["repoKey"].as_str(),
+        Some("ghcr.io/acme/widgets")
+    );
+    assert!(job.summary_json.get("packageKey").is_none());
+
+    let owner_only = serde_json::json!({
+        "action": "published",
+        "organization": { "login": "acme" },
+        "sender": { "login": "acme" }
+    });
+    let (owner_bytes, owner_sig) = sign_github_package_payload("secret123", &owner_only);
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/webhooks/github-packages")
+                .header("X-GitHub-Event", "package")
+                .header("X-GitHub-Delivery", "fallback-3")
+                .header("X-Hub-Signature-256", owner_sig)
+                .body(Body::from(owner_bytes))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let body = response_json(resp).await;
+    assert_eq!(body["jobId"], existing_id);
+    let job = state.db.get_job(&existing_id).await.unwrap().unwrap();
+    assert!(job.summary_json.get("matchedBy").is_none());
+    assert!(job.summary_json.get("packageKey").is_none());
+    assert!(job.summary_json.get("repoKey").is_none());
 }
 
 #[tokio::test]
@@ -1691,4 +1735,135 @@ async fn github_packages_webhook_ignores_unselected_repo() {
     assert_eq!(delivery.decision, "ignored");
     assert_eq!(delivery.reason.as_deref(), Some("repo_not_selected"));
     assert!(delivery.job_ids.is_empty());
+}
+
+#[tokio::test]
+async fn github_packages_webhook_package_identity_matches_only_target_service() {
+    let runner = Arc::new(CheckAndRuntimeScanRunner::new("sha256:old"));
+    let state = test_state_with(":memory:", Arc::new(DigestOnlyUpdateRegistry), runner).await;
+    let app = api::router(state.clone());
+
+    let compose_path = format!(
+        "/tmp/dockrev-ghcr-webhook-two-services-{}.yml",
+        ulid::Ulid::new()
+    );
+    std::fs::write(
+        &compose_path,
+        r#"
+services:
+  api:
+    image: ghcr.io/acme/mono-api:1.0
+  worker:
+    image: ghcr.io/acme/mono-worker:1.0
+"#,
+    )
+    .unwrap();
+    let stack_id = seed_stack_from_compose(&state, "mono", &compose_path).await;
+    seed_discovered_project(&state, &stack_id, "mono").await;
+    enable_github_packages_webhook(&state, "secret123", &[("acme", "mono", true)]).await;
+    let services = state.db.list_services_for_check(&stack_id).await.unwrap();
+    let worker_id = services
+        .iter()
+        .find(|service| service.name == "worker")
+        .unwrap()
+        .id
+        .clone();
+
+    let payload = serde_json::json!({
+        "action": "published",
+        "repository": { "full_name": "acme/mono", "owner": { "login": "acme" } },
+        "package": {
+            "package_type": "container",
+            "namespace": "acme",
+            "name": "mono-worker"
+        }
+    });
+    let (payload_bytes, sig) = sign_github_package_payload("secret123", &payload);
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/webhooks/github-packages")
+                .header("X-GitHub-Event", "package")
+                .header("X-GitHub-Delivery", "pkg-two-services-1")
+                .header("X-Hub-Signature-256", sig)
+                .body(Body::from(payload_bytes))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let body = response_json(resp).await;
+    assert_eq!(body["fallbackUsed"], false);
+    assert_eq!(body["matchedServiceIds"], serde_json::json!([worker_id]));
+    let job_id = body["jobId"].as_str().unwrap().to_string();
+
+    let job = wait_for_job_terminal(&state, &job_id).await;
+    assert_eq!(job.summary_json["matchedBy"].as_str(), Some("package"));
+    assert_eq!(
+        job.summary_json["packageKey"].as_str(),
+        Some("ghcr.io/acme/mono-worker")
+    );
+}
+
+#[tokio::test]
+async fn github_packages_webhook_package_namespace_falls_back_to_repository_owner() {
+    let runner = Arc::new(CheckAndRuntimeScanRunner::new("sha256:old"));
+    let state = test_state_with(":memory:", Arc::new(DigestOnlyUpdateRegistry), runner).await;
+    let app = api::router(state.clone());
+
+    let compose_path = format!(
+        "/tmp/dockrev-ghcr-webhook-repository-owner-{}.yml",
+        ulid::Ulid::new()
+    );
+    std::fs::write(
+        &compose_path,
+        r#"
+services:
+  api:
+    image: ghcr.io/acme/mono-api:1.0
+"#,
+    )
+    .unwrap();
+    let stack_id = seed_stack_from_compose(&state, "mono", &compose_path).await;
+    seed_discovered_project(&state, &stack_id, "mono").await;
+    enable_github_packages_webhook(&state, "secret123", &[("acme", "mono", true)]).await;
+    let service_id = state.db.list_services_for_check(&stack_id).await.unwrap()[0]
+        .id
+        .clone();
+
+    let payload = serde_json::json!({
+        "action": "published",
+        "repository": { "full_name": "acme/mono", "owner": { "login": "Acme" } },
+        "package": {
+            "package_type": "container",
+            "name": "Mono-API"
+        }
+    });
+    let (payload_bytes, sig) = sign_github_package_payload("secret123", &payload);
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/webhooks/github-packages")
+                .header("X-GitHub-Event", "package")
+                .header("X-GitHub-Delivery", "repository-owner-1")
+                .header("X-Hub-Signature-256", sig)
+                .body(Body::from(payload_bytes))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let body = response_json(resp).await;
+    assert_eq!(body["fallbackUsed"], false);
+    assert_eq!(body["matchedServiceIds"], serde_json::json!([service_id]));
+    let job_id = body["jobId"].as_str().unwrap().to_string();
+
+    let job = wait_for_job_terminal(&state, &job_id).await;
+    assert_eq!(job.summary_json["matchedBy"].as_str(), Some("package"));
+    assert_eq!(
+        job.summary_json["packageKey"].as_str(),
+        Some("ghcr.io/acme/mono-api")
+    );
 }

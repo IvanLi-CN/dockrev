@@ -46,7 +46,7 @@
 
 ### REQ-GHWR-005
 
-- Webhook-triggered job summaries MUST include `matchedBy` (`package` or `repository`), `packageKey`, and `repoKey` when a routing identity is available, and MUST preserve the existing `source`, `repo`, `repos`, `deliveryId`, `deliveryIds`, `matchedServiceIds`, `fallbackUsed`, `fallbackReason`, and `reusedJobIds` fields.
+- Webhook-triggered job summaries MUST include `matchedBy` (`package` or `repository`) and the available `packageKey`/`repoKey` key(s) when a routing identity is available, and MUST preserve the existing `source`, `repo`, `repos`, `deliveryId`, `deliveryIds`, `matchedServiceIds`, `fallbackUsed`, `fallbackReason`, and `reusedJobIds` fields.
 - `matchedBy` MUST be omitted when neither a package identity nor a repository identity is available.
 - An unavailable `packageKey` or `repoKey` MUST be omitted from the summary; consumers MUST use `matchedBy` to select the applicable key.
 - The existing `no_managed_service_match` and `owner_only_payload` fallback reasons MUST remain valid.

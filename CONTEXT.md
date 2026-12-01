@@ -182,7 +182,7 @@ _Avoid_: foreground synchronization, server event creation, notification acknowl
 ## GHCR Webhook Routing
 
 **GHCR package identity**:
-The normalized container registry repository named by a GitHub package event's `package.namespace` and `package.name` (`ghcr.io/<namespace>/<name>`). It identifies the published image package, not the source repository.
+The normalized container registry repository named by a GitHub package event's `package.name` and namespace, where namespace is `package.namespace` with fallbacks to `package.owner.login` and `repository.owner.login` (`ghcr.io/<namespace>/<name>`). It identifies the published image package, not the source repository.
 _Avoid_: repository name, image tag
 
 **GHCR repository identity**:

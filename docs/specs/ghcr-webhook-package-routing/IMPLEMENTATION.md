@@ -11,7 +11,7 @@
 ## Implementation Coverage
 
 - Requirement coverage: `REQ-GHWR-001`–`REQ-GHWR-008` 由 `crates/dockrev-api/src/api/github_packages.rs` 的 webhook 路由、`crates/dockrev-api/src/api/github_packages/target_resolution.rs` 的 package identity 分类与审计字段实现；`VER-GHWR-001`–`VER-GHWR-010` 由 `crates/dockrev-api/src/api/tests/suite_11.rs` 覆盖。
-- Verification commands: `cargo test -p dockrev-api webhook_ -- --nocapture`（57 passed）；`cargo clippy -p dockrev-api --all-targets -- -D warnings`；`cargo fmt --all -- --check`。
+- Verification commands: `cargo test -p dockrev-api webhook_ -- --nocapture`（59 passed）；`cargo clippy -p dockrev-api --all-targets -- -D warnings`；`cargo fmt --all -- --check`。新增测试覆盖双服务精确匹配、repository-owner namespace fallback，以及 reused job 的 routing key 清理。
 - Rollout facts: 无需 feature flag、历史 delivery 回放或部署后强制全量 check；下一次 webhook 或定时 check 自然收敛。2026-12-01 的 token-ne 事件仅作为动机背景，不进入运行数据迁移。
 
 ## Coverage / rollout summary

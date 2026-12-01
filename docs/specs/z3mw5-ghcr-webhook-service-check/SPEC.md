@@ -53,7 +53,7 @@
   - `scope=service`
   - `reason=webhook`
   - `created_by=github`
-- （已取代）服务匹配规则基于 webhook 的 `owner/repo`，与 service `image_ref` 归一化后的镜像仓库名做大小写无关匹配；仅匹配未归档 stack / service。
+- （降级为回退，2026-12-01）服务匹配规则基于 webhook 的 `owner/repo`，与 service `image_ref` 归一化后的镜像仓库名做大小写无关匹配；仅匹配未归档 stack / service；仅在 GHCR package identity 不可用时生效。
 - （2026-12-01 取代）目标解析规则已由 [ghcr-webhook-package-routing](../ghcr-webhook-package-routing/SPEC.md) 取代：优先使用 GHCR package identity，仅在 package identity 不可用时回退本条的 repository identity；显式标注为非容器 package 的事件不参与匹配，也不创建 job。
 - （已取代，2026-12-01）原回退触发条件为：当 webhook repo 零命中，或 payload 只能定位到 owner 不能定位 repo 时，才允许回退触发 1 个全局 discovery job。当前回退触发条件由 [ghcr-webhook-package-routing](../ghcr-webhook-package-routing/SPEC.md) 定义：`package_no_service_match`、`no_managed_service_match` 与 `owner_only_payload` 均可触发 1 个全局 discovery fallback job。
 - 对同一 service：若已有 `queued/running` 的 `check.service`，新 webhook 不再重复入队，必须复用现有 job。

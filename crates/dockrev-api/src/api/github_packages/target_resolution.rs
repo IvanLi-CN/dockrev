@@ -688,7 +688,10 @@ pub(super) async fn append_github_webhook_audit_log(
     action: &str,
     audit: &serde_json::Value,
 ) {
-    let _ = state.db.merge_job_summary_fields(job_id, audit).await;
+    let _ = state
+        .db
+        .merge_job_summary_fields_clearing(job_id, audit, &["matchedBy", "packageKey", "repoKey"])
+        .await;
     let _ = state
         .db
         .insert_job_log(
