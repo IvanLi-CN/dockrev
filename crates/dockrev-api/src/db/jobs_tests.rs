@@ -640,3 +640,149 @@ async fn list_jobs_returns_the_latest_two_thousand_jobs() {
     assert_eq!(jobs.last().map(|job| job.id.as_str()), Some("job-0001"));
     assert!(!jobs.iter().any(|job| job.id == "job-0000"));
 }
+#[tokio::test]
+async fn progress_and_event_log_commit_together() {
+    let db = Db::open(Path::new(":memory:")).await.unwrap();
+    db.insert_job(job(
+        "progress-job",
+        JobType::Check,
+        "running",
+        "2026-01-01T00:00:00Z",
+    ))
+    .await
+    .unwrap();
+
+    let progress = serde_json::json!({"phase": "scan", "percent": 25});
+    let event = serde_json::json!({"type": "job_progress", "percent": 25});
+    db.set_job_progress_with_event(
+        "progress-job",
+        &progress,
+        Some(("2026-01-01T00:01:00Z", &event)),
+    )
+    .await
+    .unwrap();
+
+    let summary_raw = db
+        .call(|conn| {
+            let raw: String = conn.query_row(
+                "SELECT summary_json FROM jobs WHERE id = ?1",
+                rusqlite::params!["progress-job"],
+                |row| row.get(0),
+            )?;
+            Ok::<_, anyhow::Error>(raw)
+        })
+        .await
+        .unwrap();
+    let summary: serde_json::Value = serde_json::from_str(&summary_raw).unwrap();
+    assert_eq!(summary["progress"]["percent"], 25);
+
+    let logs = db.list_job_logs("progress-job").await.unwrap();
+    assert_eq!(logs.len(), 1);
+    assert_eq!(logs[0].level, "event");
+    assert_eq!(logs[0].ts, "2026-01-01T00:01:00Z");
+}
+
+#[tokio::test]
+async fn terminal_jobs_ignore_late_progress() {
+    let db = Db::open(Path::new(":memory:")).await.unwrap();
+    db.insert_job(job(
+        "terminal-job",
+        JobType::Check,
+        "success",
+        "2026-01-01T00:00:00Z",
+    ))
+    .await
+    .unwrap();
+
+    let progress = serde_json::json!({"phase": "late"});
+    let event = serde_json::json!({"type": "job_progress", "phase": "late"});
+    db.set_job_progress_with_event(
+        "terminal-job",
+        &progress,
+        Some(("2026-01-01T00:01:00Z", &event)),
+    )
+    .await
+    .unwrap();
+
+    let summary_raw = db
+        .call(|conn| {
+            let raw: String = conn.query_row(
+                "SELECT summary_json FROM jobs WHERE id = ?1",
+                rusqlite::params!["terminal-job"],
+                |row| row.get(0),
+            )?;
+            Ok::<_, anyhow::Error>(raw)
+        })
+        .await
+        .unwrap();
+    let summary: serde_json::Value = serde_json::from_str(&summary_raw).unwrap();
+    assert!(summary.get("progress").is_none());
+    assert!(db.list_job_logs("terminal-job").await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn active_jobs_are_detected_for_checkpoint_gating() {
+    let db = Db::open(Path::new(":memory:")).await.unwrap();
+    assert!(!db.has_active_jobs().await.unwrap());
+
+    db.insert_job(job(
+        "queued-job",
+        JobType::Check,
+        "queued",
+        "2026-01-01T00:00:00Z",
+    ))
+    .await
+    .unwrap();
+    assert!(db.has_active_jobs().await.unwrap());
+}
+
+#[tokio::test]
+async fn sqlite_write_pressure_pragmas_are_applied() {
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("dockrev-pragmas-{}-{unique}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let db_path = dir.join("dockrev.sqlite3");
+    let db = Db::open(&db_path).await.unwrap();
+    let (journal_mode, synchronous, cache_size, mmap_size, journal_size_limit) = db
+        .call(|conn| {
+            let journal_mode: String =
+                conn.query_row("PRAGMA journal_mode", [], |row| row.get(0))?;
+            let synchronous: i64 = conn.query_row("PRAGMA synchronous", [], |row| row.get(0))?;
+            let cache_size: i64 = conn.query_row("PRAGMA cache_size", [], |row| row.get(0))?;
+            let mmap_size: i64 = conn.query_row("PRAGMA mmap_size", [], |row| row.get(0))?;
+            let journal_size_limit: i64 =
+                conn.query_row("PRAGMA journal_size_limit", [], |row| row.get(0))?;
+            Ok::<_, anyhow::Error>((
+                journal_mode,
+                synchronous,
+                cache_size,
+                mmap_size,
+                journal_size_limit,
+            ))
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(journal_mode, "wal");
+    assert_eq!(synchronous, 1);
+    assert_eq!(cache_size, -65536);
+    assert_eq!(mmap_size, 268_435_456);
+    assert_eq!(journal_size_limit, 67_108_864);
+
+    drop(db);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn empty_queue_claim_returns_none() {
+    let db = Db::open(Path::new(":memory:")).await.unwrap();
+    let claimed = db
+        .claim_next_queued_job_by_type(JobType::Check, "2026-01-01T00:00:00Z")
+        .await
+        .unwrap();
+
+    assert!(claimed.is_none());
+}

@@ -32,6 +32,7 @@ mod service_operation_recovery;
 mod service_operations;
 mod settings;
 mod snapshots;
+mod sqlite_maintenance;
 mod stack_compose_projects;
 mod stack_record_deletion;
 mod stacks;
@@ -1113,6 +1114,7 @@ impl Db {
         };
         db.init().await?;
         db.ensure_defaults().await?;
+        db.optimize().await?;
         let cutoff = (time::OffsetDateTime::now_utc() - time::Duration::days(30))
             .format(&time::format_description::well_known::Rfc3339)
             .unwrap_or_default();
@@ -1142,6 +1144,10 @@ impl Db {
 PRAGMA foreign_keys = ON;
 PRAGMA journal_mode = WAL;
 PRAGMA busy_timeout = 5000;
+PRAGMA synchronous = NORMAL;
+PRAGMA cache_size = -65536;
+PRAGMA mmap_size = 268435456;
+PRAGMA journal_size_limit = 67108864;
 "#,
             )?;
             conn.execute_batch(schema::SCHEMA)?;

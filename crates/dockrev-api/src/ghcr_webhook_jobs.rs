@@ -1,10 +1,11 @@
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use anyhow::Context as _;
 use serde_json::json;
 use tokio::sync::Semaphore;
 use url::Url;
 
+use crate::worker_poll::idle_poll_delay;
 use crate::{
     api::types::{GitHubPackagesWebhookOverviewResponse, JobListItem, JobScope, JobType},
     github, ids, notify,
@@ -27,7 +28,7 @@ use sync::{
     repo_unregistration_in_progress, sync_enqueue_lock,
 };
 
-const WORKER_IDLE_POLL_MS: u64 = 400;
+const WORKER_IDLE_POLL_MS: u64 = 1000;
 const GHCR_SYNC_ALL_MAX_CONCURRENCY: usize = 5;
 const GHCR_SYNC_REPO_WORKERS: usize = 5;
 
@@ -473,7 +474,7 @@ async fn run_worker_loop(state: Arc<AppState>, job_type: JobType) {
                 }
             }
             Ok(None) => {
-                tokio::time::sleep(Duration::from_millis(WORKER_IDLE_POLL_MS)).await;
+                tokio::time::sleep(idle_poll_delay(WORKER_IDLE_POLL_MS)).await;
             }
             Err(err) => {
                 tracing::error!(
@@ -481,7 +482,7 @@ async fn run_worker_loop(state: Arc<AppState>, job_type: JobType) {
                     job_type = %job_type.as_str(),
                     "ghcr webhook worker claim failed"
                 );
-                tokio::time::sleep(Duration::from_millis(WORKER_IDLE_POLL_MS)).await;
+                tokio::time::sleep(idle_poll_delay(WORKER_IDLE_POLL_MS)).await;
             }
         }
     }

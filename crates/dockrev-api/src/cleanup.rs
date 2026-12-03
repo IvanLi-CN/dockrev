@@ -1261,36 +1261,11 @@ async fn persist_cleanup_job_progress(
     progress: &JobProgress,
 ) -> anyhow::Result<()> {
     let progress_json = serde_json::to_value(progress)?;
-    state.db.set_job_progress(job_id, &progress_json).await?;
-
-    let evt = json!({
-        "type": "job_progress",
-        "jobId": job_id,
-        "ts": progress.updated_at,
-        "phase": progress.phase,
-        "message": progress.message,
-        "current": progress.current,
-        "total": progress.total,
-        "percent": progress.percent,
-        "plannedCurrent": progress.planned_current,
-        "plannedTotal": progress.planned_total,
-        "plannedPercent": progress.planned_percent,
-        "currentTarget": progress.current_target,
-        "updatedAt": progress.updated_at,
-    });
-
+    let event = crate::job_progress::event_value(job_id, progress)?;
     state
         .db
-        .insert_job_log(
-            job_id,
-            &JobLogLine {
-                ts: progress.updated_at.clone(),
-                level: "event".to_string(),
-                msg: evt.to_string(),
-            },
-        )
+        .set_job_progress_with_event(job_id, &progress_json, Some((&progress.updated_at, &event)))
         .await?;
-
     Ok(())
 }
 

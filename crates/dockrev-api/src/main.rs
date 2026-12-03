@@ -26,6 +26,7 @@ mod github;
 mod ids;
 mod ignore;
 mod job_live_logs;
+mod job_progress;
 mod lifecycle_observer;
 mod managed_override;
 mod management_events;
@@ -49,6 +50,7 @@ mod state;
 mod ui;
 mod update_stop;
 mod updater;
+mod worker_poll;
 
 use anyhow::Context as _;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
@@ -171,6 +173,28 @@ async fn recover_managed_override_transactions(state: &std::sync::Arc<state::App
             );
         }
     }
+}
+
+fn spawn_sqlite_maintenance(state: std::sync::Arc<state::AppState>) {
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(std::time::Duration::from_secs(6 * 60 * 60));
+        ticker.tick().await;
+        loop {
+            ticker.tick().await;
+            if let Err(error) = run_sqlite_maintenance(&state).await {
+                tracing::warn!(error = %error, "sqlite maintenance tick failed");
+            }
+        }
+    });
+}
+
+async fn run_sqlite_maintenance(state: &state::AppState) -> anyhow::Result<()> {
+    state.db.optimize().await?;
+    if state.db.has_active_jobs().await? {
+        return Ok(());
+    }
+    state.db.wal_checkpoint_truncate().await?;
+    Ok(())
 }
 
 fn spawn_managed_override_recovery(state: std::sync::Arc<state::AppState>) {
@@ -376,6 +400,7 @@ async fn main() -> anyhow::Result<()> {
     state.snapshot_worker.spawn_gc_task();
 
     backup::spawn_cleanup_task(state.clone());
+    spawn_sqlite_maintenance(state.clone());
     if let Err(err) = discovery::run_scan(state.as_ref()).await {
         // A failed Docker enumeration must leave discovery state untouched. The
         // periodic task below will retry without turning a transient failure into

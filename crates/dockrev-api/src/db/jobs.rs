@@ -314,6 +314,17 @@ LIMIT 1
         let claim_started_at = Instant::now();
         let result = self
             .call(move |conn| {
+                let queued_exists = conn
+                    .query_row(
+                        "SELECT 1 FROM jobs WHERE type = ?1 AND status = 'queued' LIMIT 1",
+                        params![&query_job_type],
+                        |_| Ok(()),
+                    )
+                    .optional()?
+                    .is_some();
+                if !queued_exists {
+                    return Ok(None);
+                }
                 let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
                 let item: Option<JobListItem> = tx
                     .query_row(
