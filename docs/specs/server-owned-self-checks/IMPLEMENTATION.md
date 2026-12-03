@@ -2,8 +2,10 @@
 
 ## Current Status
 
-- Implementation: complete and ready for review on `th/server-owned-self-checks`.
-- Lifecycle: active.
+- Status: active
+- Lifecycle: active
+- Successor: -
+- Implementation: 持续演进；当前覆盖见下方记录。
 - Source decision: [ADR 0016](../../adr/0016-server-owned-self-checks.md).
 
 ## Implementation Coverage

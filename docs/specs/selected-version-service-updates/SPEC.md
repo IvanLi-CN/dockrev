@@ -1,5 +1,7 @@
 # Dockrev：服务版本列表指定版本更新
 
+> 当前有效规范以本文为准；实现覆盖与当前状态见 `./IMPLEMENTATION.md`，关键演进原因见 `./HISTORY.md`。
+
 ## Context and Scope
 
 - Context: 服务版本列表应允许将服务部署到用户选中的较新 release，即使该 release 不再是当前浮动标签指向的 candidate。
@@ -121,7 +123,7 @@ None
 
 - `./IMPLEMENTATION.md`
 - `./HISTORY.md`
-- `../ey4ar-service-detail-subpages/SPEC.md`
-- `../99egq-explicit-update-tag-contract/SPEC.md`
-- `../upjqw-compose-tag-stability/SPEC.md`
+- `../service-detail-subpages/SPEC.md`
+- `../explicit-update-tag-contract/SPEC.md`
+- `../compose-tag-stability/SPEC.md`
 - `../auto-update-candidate-settlement/SPEC.md`

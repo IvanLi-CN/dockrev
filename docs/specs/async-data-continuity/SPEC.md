@@ -141,7 +141,7 @@
 
 ## 参考
 
-- `docs/specs/r8kpa-web-pwa-offline-shell/SPEC.md`
-- `docs/specs/c2r2u-detail-route-service-navigation/SPEC.md`
-- `docs/specs/e3f83-ghcr-webhook-inbox-sse/SPEC.md`
-- `docs/specs/kdapc-version-inference-decouple/SPEC.md`
+- `docs/specs/web-pwa-offline-shell/SPEC.md`
+- `docs/specs/detail-route-service-navigation/SPEC.md`
+- `docs/specs/ghcr-webhook-inbox-sse/SPEC.md`
+- `docs/specs/version-inference-decouple/SPEC.md`

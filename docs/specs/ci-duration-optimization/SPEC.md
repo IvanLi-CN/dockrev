@@ -1,5 +1,7 @@
 # Dockrev CI Duration Optimization and Release Assurance
 
+> 当前有效规范以本文为准；实现覆盖与当前状态见 `./IMPLEMENTATION.md`，关键演进原因见 `./HISTORY.md`。
+
 ## Status
 
 Superseded by [ADR 0008](../../adr/0008-pr-label-release-identity.md). The candidate/readiness and FIFO release contract described here is retained as historical context only.
@@ -95,4 +97,4 @@ Superseded by [ADR 0008](../../adr/0008-pr-label-release-identity.md). The candi
 
 - `./IMPLEMENTATION.md`
 - `./HISTORY.md`
-- `../../48mh8-release-snapshot-queue-alignment/SPEC.md`
+- `../../release-snapshot-queue-alignment/SPEC.md`

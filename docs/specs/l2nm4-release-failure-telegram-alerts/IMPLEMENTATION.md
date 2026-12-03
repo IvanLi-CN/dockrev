@@ -1,4 +1,10 @@
-# l2nm4 Release failure Telegram alerts implementation
+# Dockrev：Release 失败 Telegram 告警 实现状态
+
+## Current Status
+
+- Lifecycle: active
+- Successor: -
+- Implementation: 持续演进；当前覆盖见下方记录。
 
 ## Coverage
 

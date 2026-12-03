@@ -14,7 +14,7 @@ cd web
 # bun:
 bun run dev [vite-options...]
 
-# legacy (until #0011 is done):
+# legacy (until `bun-migration` is done):
 npm run dev -- [vite-options...]
 ```
 
@@ -40,7 +40,7 @@ cd web
 # bun:
 bun run preview [vite-preview-options...]
 
-# legacy (until #0011 is done):
+# legacy (until `bun-migration` is done):
 npm run preview -- [vite-preview-options...]
 ```
 
@@ -66,7 +66,7 @@ cd web
 # bun:
 bun run storybook [storybook-options...]
 
-# legacy (until #0011 is done):
+# legacy (until `bun-migration` is done):
 npm run storybook -- [storybook-options...]
 ```
 
@@ -91,7 +91,7 @@ cd web
 # bun:
 bun run test-storybook [test-storybook-options...]
 
-# legacy (until #0011 is done):
+# legacy (until `bun-migration` is done):
 npm run test-storybook -- [test-storybook-options...]
 ```
 

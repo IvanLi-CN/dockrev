@@ -4,8 +4,9 @@
 
 ## Current Status
 
-- Implementation: 已实现
 - Lifecycle: active
+- Successor: -
+- Implementation: 持续演进；当前覆盖见下方记录。
 - Catalog note: fast-track；桌面侧栏、移动设置区、系统同步和 Storybook 证据在同一 PR 收敛
 
 ## Coverage / rollout summary
@@ -32,6 +33,17 @@
 - 无；PR 仍需按 fast-track 完成远端 CI/review 收敛，但本地实现与证据已闭环。
 
 ## Related Changes
+
+- None
+
+## 验收清单（Acceptance checklist）
+
+- [x] 核心路径的长期行为已被明确描述。
+- [x] 关键边界/错误场景已被覆盖。
+- [x] 涉及的接口/契约已写清楚或明确为 `None`。
+- [x] 相关验收条件已经可以用于实现与 review 对齐。
+
+## Related PRs
 
 - None
 

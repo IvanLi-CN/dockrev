@@ -2,8 +2,10 @@
 
 ## Current Status
 
-- Implementation: complete in the checked-in workflow, policy, helper, contract test, and documentation.
-- Lifecycle: active.
+- Status: active
+- Lifecycle: active
+- Successor: -
+- Implementation: 持续演进；当前覆盖见下方记录。
 - External delivery: Oidrune/OIDC caller contract is reused; gateway and OIDC allowlist changes remain owner actions outside this repository.
 
 ## Implementation Coverage

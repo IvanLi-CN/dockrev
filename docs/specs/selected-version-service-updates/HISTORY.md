@@ -9,7 +9,7 @@
 
 ## Replacements / Background
 
-- 服务详情页版本列表的呈现与导航由 `ey4ar-service-detail-subpages` 拥有；指定版本的服务端归属与部署语义由本主题拥有。
+- 服务详情页版本列表的呈现与导航由 `service-detail-subpages` 拥有；指定版本的服务端归属与部署语义由本主题拥有。
 
 ## Related Changes
 

@@ -139,7 +139,7 @@ settlement.
 ## Related Specs
 
 - [Auto-update candidate settlement](../specs/auto-update-candidate-settlement/SPEC.md)
-- [Version inference decoupling](../specs/kdapc-version-inference-decouple/SPEC.md)
-- [Version inference convergence](../specs/wczjc-version-inference-convergence/SPEC.md)
-- [New-version notification settlement](../specs/s4fqf-new-version-notify-event-settle-explicit-version/SPEC.md)
-- [Auto-deploy policy configurator](../specs/xyy72-auto-deploy-policy-configurator/SPEC.md)
+- [Version inference decoupling](../specs/version-inference-decouple/SPEC.md)
+- [Version inference convergence](../specs/version-inference-convergence/SPEC.md)
+- [New-version notification settlement](../specs/new-version-notify-event-settle-explicit-version/SPEC.md)
+- [Auto-deploy policy configurator](../specs/auto-deploy-policy-configurator/SPEC.md)

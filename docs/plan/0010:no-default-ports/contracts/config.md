@@ -1,4 +1,4 @@
-# Config（No Default Ports / #0010）
+# Config（No Default Ports / `no-default-ports`）
 
 本文件定义本计划新增/变更的配置项（主要为环境变量），用于统一“高位端口”策略。
 

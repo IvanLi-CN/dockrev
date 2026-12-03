@@ -1,4 +1,4 @@
-# CI/CD: Release prerelease channel (label-driven)（#mzqkx）
+# CI/CD: Release prerelease channel (label-driven)（`release-channel-selection`）
 
 ## 状态
 

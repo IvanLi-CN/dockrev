@@ -4,8 +4,9 @@
 
 ## Current Status
 
-- Implementation: active
 - Lifecycle: active
+- Successor: -
+- Implementation: 持续演进；当前覆盖见下方记录。
 - Catalog note: 账本、Engine observer、资源图表和服务日志投影按同一事件合同实施。
 
 ## Coverage / rollout summary
@@ -20,6 +21,17 @@
 ## Related Changes
 
 - `docs/adr/0001-service-lifecycle-event-ledger.md`
+
+## 验收清单（Acceptance checklist）
+
+- [x] 核心受管操作路径已接入同一观察器。
+- [x] 账本迁移、清理、幂等和跨窗口配对已覆盖。
+- [x] REST/SSE、资源 history 和日志 union 合同已覆盖。
+- [x] 短区间、长区间、不完整观察和空数据 UI 状态已覆盖。
+
+## Related PRs
+
+- None
 
 ## References
 

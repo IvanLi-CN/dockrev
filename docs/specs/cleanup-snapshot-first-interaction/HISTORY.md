@@ -11,7 +11,7 @@
 
 ## Replacements / Background
 
-- 本主题取代 `qynjg-docker-prune-cleanup-console` 中以下交互规则：
+- 本主题取代 `docker-prune-cleanup-console` 中以下交互规则：
   - 页面首次进入必须强制触发 `reason=page` 扫描；
   - 任一动作必须先完成 `reason=confirm` scoped scan 才能打开弹窗；
   - confirm 首次请求必须 `refresh=true` 并轮询到 ready；

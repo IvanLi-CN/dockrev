@@ -4,8 +4,9 @@
 
 ## Current Status
 
-- Implementation: 功能、当前候选自动验证、受控 Docker/Compose 行为验收和桌面/移动端视觉检查已完成
 - Lifecycle: active
+- Successor: -
+- Implementation: 持续演进；当前覆盖见下方记录。
 - Catalog note: 服务版本列表指定版本部署
 
 ## Implementation Coverage

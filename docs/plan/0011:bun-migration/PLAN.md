@@ -1,4 +1,4 @@
-# Dev/CI: Bun 迁移（替代 npm）（#0011）
+# Dev/CI: Bun 迁移（替代 npm）（`bun-migration`）
 
 ## 状态
 
@@ -128,7 +128,7 @@
 每次升级必须：
 
 - 在本计划 `Change log` 记录“为什么必须升级 + 升级范围（哪些包）+ 验证项（哪些 job/命令）”。
-- 保持命令契约与端口策略（#0010）不被破坏。
+- 保持命令契约与端口策略（`no-default-ports`）不被破坏。
 
 ### 代码库探索结论（Repo reconnaissance, minimal）
 

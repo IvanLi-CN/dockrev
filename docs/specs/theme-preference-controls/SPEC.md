@@ -100,13 +100,6 @@
 - Given 移动端任意 `/settings/**` 路由，When 查看顶部右侧，Then 显示图标按钮；其他移动业务路由不显示。
 - Given 图标按钮被右键、长按或键盘上下文操作，When 菜单打开，Then 纵向 radio 菜单可直接选择三种偏好。
 
-## 验收清单（Acceptance checklist）
-
-- [x] 核心路径的长期行为已被明确描述。
-- [x] 关键边界/错误场景已被覆盖。
-- [x] 涉及的接口/契约已写清楚或明确为 `None`。
-- [x] 相关验收条件已经可以用于实现与 review 对齐。
-
 ## 非功能性验收 / 质量门槛（Quality Gates）
 
 ### Testing
@@ -143,10 +136,6 @@
 - source_type: storybook_docs; target_program: mock-only; docs_entry_or_title: Components/ThemePreferenceControl; requested_viewport: none; scenario: icon button and expanded slider gallery; evidence_note: Storybook docs 展示可复用主题控件的两种形态。
   ![Theme preference control Storybook docs](./assets/storybook-theme-control-docs.png)
 
-## Related PRs
-
-- None
-
 ## 风险 / 开放问题 / 假设（Risks, Open Questions, Assumptions）
 
 - 风险：主题状态同时由系统事件、storage 事件和同页控件驱动，订阅清理不完整会产生重复更新或卸载后写入。
@@ -158,4 +147,4 @@
 - `web/src/theme.ts`
 - `web/src/Shell.tsx`
 - `web/src/components/ui/context-menu.tsx`
-- `docs/specs/bvxtm-supervisor-dark-theme-same-origin-share/SPEC.md`
+- `docs/specs/supervisor-dark-theme-same-origin-share/SPEC.md`

@@ -2,9 +2,11 @@
 
 ## Current Status
 
-- Implementation: complete in the checked-in policy, workflows, helpers,
+- Status: active
+- Lifecycle: active
+- Successor: -
+- Implementation: 持续演进；当前覆盖见下方记录。
   deterministic fixtures, and maintainer documentation.
-- Lifecycle: active.
 - Main allocation baseline: highest verified final GitHub Release.
 - Generic Style Playbook topic: unchanged. Only the Dockrev project snapshot
   and its catalog indexes are in scope for Style Playbook synchronization.

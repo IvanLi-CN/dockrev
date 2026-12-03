@@ -4,8 +4,9 @@
 
 ## Current Status
 
-- Implementation: 暗色与亮色 4:5 海报已实现；两个 2:1 社交图待实现。
 - Lifecycle: active
+- Successor: -
+- Implementation: 持续演进；当前覆盖见下方记录。
 - Catalog note: 四资产合同已建立；两个海报变体已交付。
 
 ## Coverage / rollout summary
@@ -24,6 +25,17 @@
 - `docs/branding/recolor_product_poster.py`
 - `docs/branding/generated/dockrev-product-poster-dark-imagegen-candidate.png`
 - `docs/branding/generated/dockrev-product-poster-light-imagegen-candidate.png`（仅保留生成溯源，不作为交付源）
+
+## 验收清单（Acceptance checklist）
+
+- [x] 核心路径的长期行为已被明确描述。
+- [x] 关键边界/错误场景已被覆盖。
+- [x] 涉及的接口/契约已明确为 `None`。
+- [x] 相关验收条件已经可以用于实现与 review 对齐。
+
+## Related PRs
+
+- [#301](https://github.com/IvanLi-CN/dockrev/pull/301)
 
 ## References
 

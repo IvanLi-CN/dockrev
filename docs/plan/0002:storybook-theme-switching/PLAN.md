@@ -1,4 +1,4 @@
-# Storybook：组件覆盖与主题切换（#0002）
+# Storybook：组件覆盖与主题切换（`storybook-theme-switching`）
 
 ## 状态
 

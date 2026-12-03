@@ -10,9 +10,9 @@
 
 ## Replacements / Background
 
-- `p2n8k-notification-event-switches-and-new-alerts` 继续拥有事件开关和外部渠道触发语义，本主题只定义这些正式事件进入应用内收件箱后的持久化与确认行为。
-- `4n5vr-new-version-notification-records` 继续拥有新版本候选的服务级 digest 去重身份，本主题将其作为收件箱 item identity 的输入。
-- `r8kpa-web-pwa-offline-shell` 继续拥有 PWA 壳和 Service Worker 生命周期；本主题接受其“不保证关闭页面后台周期更新”的边界。
+- `notification-event-switches-and-new-alerts` 继续拥有事件开关和外部渠道触发语义，本主题只定义这些正式事件进入应用内收件箱后的持久化与确认行为。
+- `new-version-notification-records` 继续拥有新版本候选的服务级 digest 去重身份，本主题将其作为收件箱 item identity 的输入。
+- `web-pwa-offline-shell` 继续拥有 PWA 壳和 Service Worker 生命周期；本主题接受其“不保证关闭页面后台周期更新”的边界。
 
 ## Related Changes
 

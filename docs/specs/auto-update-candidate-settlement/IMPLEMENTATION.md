@@ -2,8 +2,9 @@
 
 ## Current Status
 
-- Implementation: complete
 - Lifecycle: active
+- Successor: -
+- Implementation: 持续演进；当前覆盖见下方记录。
 - 已实现候选事实表、幂等 settlement、digest-bound SemVer 门禁、策略重评估、重试/周期 reconciliation 和兼容 API/UI 投影；迁移对不可证明历史采用 fail-closed 处理。
 - 自动策略 update job 先持久化为 queued，再通过候选有效性 CAS 转为 running；候选替代会取消尚未启动的 queued job，并在 apply 尚未提交时请求停止已运行 job。
 - 候选来源以结构化 provenance 保存为 schedule、github_webhook 或 unknown；unknown 历史只保留审计，不获得自动部署授权。
@@ -228,3 +229,12 @@ reload candidate and evaluate current policy
 - [x] Notification/history/API consume the same settlement.
 - [x] Existing updater safety boundaries remain intact.
 - [ ] Implementation-level validation and rollout evidence are complete. Local focused Rust checks and Clippy are complete; the shared-testbox Compose smoke still needs the existing metrics migration blocker resolved or explicitly waived before this item can be checked.
+
+- 本主题冻结领域合同、数据边界、验收标准与实现结果。
+
+## 实现前置条件
+
+- 本文与 [0011-auto-update-candidate-settlement](../../adr/0011-auto-update-candidate-settlement.md) 的状态模型和边界一致。
+- API 字段命名、来源枚举、retry reason、skipped reason 和 candidate 唯一键冻结。
+- 数据库迁移和旧 pending/notification 历史兼容策略冻结。
+- 实现必须遵循本合同；数据库迁移、前端改动和线上补偿必须分别经过对应的验证与授权门禁。

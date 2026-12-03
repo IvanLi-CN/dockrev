@@ -1,5 +1,7 @@
 # Dockrev release failure Telegram alerts
 
+> 当前有效规范以本文为准；实现覆盖与当前状态见 `./IMPLEMENTATION.md`，关键演进原因见 `./HISTORY.md`。
+
 ## Context and Scope
 
 ### Context
@@ -15,7 +17,7 @@ SHA.
 
 - `.github/workflows/notify-release-failure.yml`
 - `.github/scripts/release-channel-contract-check.sh`
-- `docs/specs/l2nm4-release-failure-telegram-alerts/`
+- `docs/specs/release-failure-telegram-alerts/`
 - The Oidrune reusable workflow reference and caller-side notification summary
 
 ### Out of scope

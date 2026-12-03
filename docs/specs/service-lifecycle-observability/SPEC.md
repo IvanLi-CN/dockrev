@@ -87,13 +87,6 @@
 - Given 图表区间投影小于 6px 或不少于 6px，When 渲染图表，Then 分别显示单线或区段，并能查看精确时间与持续时长。
 - Given 日志 tail 有或没有可解析时间，When 打开日志面板，Then 系统行分别按 tail 范围或最近 24 小时合并；Lifecycle 视图始终可查看 30 天。
 
-## 验收清单（Acceptance checklist）
-
-- [x] 核心受管操作路径已接入同一观察器。
-- [x] 账本迁移、清理、幂等和跨窗口配对已覆盖。
-- [x] REST/SSE、资源 history 和日志 union 合同已覆盖。
-- [x] 短区间、长区间、不完整观察和空数据 UI 状态已覆盖。
-
 ## 非功能性验收 / 质量门槛（Quality Gates）
 
 ### Testing
@@ -151,10 +144,6 @@ PR: include
   evidence_note: verifies distinct stopped and started lifecycle events render as neutral separators rather than log rows or INFO severity, while Docker log rows and severity counts remain unchanged.
   image:
   ![Lifecycle log union](./assets/lifecycle-logs.png)
-
-## Related PRs
-
-- None
 
 ## 风险 / 开放问题 / 假设（Risks, Open Questions, Assumptions）
 

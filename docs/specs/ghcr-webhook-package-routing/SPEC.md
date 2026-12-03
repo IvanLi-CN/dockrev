@@ -145,4 +145,4 @@ None
 
 - `./IMPLEMENTATION.md`
 - `./HISTORY.md`
-- `../z3mw5-ghcr-webhook-service-check/SPEC.md`
+- `../ghcr-webhook-service-check/SPEC.md`

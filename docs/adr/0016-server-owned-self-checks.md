@@ -58,10 +58,10 @@ Dockrev 的自检用于发现服务运行环境与功能配置问题。服务端
 - [报告读取接口](../../crates/dockrev-api/src/api/mod.rs) 在没有报告或报告超过有效期时自动排入检查；读取与触发检查需要解耦。
 - [服务端启动入口](../../crates/dockrev-api/src/main.rs) 创建了自检 worker，但没有主动排入启动自检。
 - 现有报告将部分已启用条件功能标记为 required，其失败会使整体结果成为 FAIL；[前端判定](../../web/src/deployCheck.ts) 又将整体 FAIL 当作阻断依据。不能直接沿用此结果制定新的展示和限制策略。
-- [EdgeOne 主题规范](../specs/dh3i9-edgeone-origin-timeout-hardening/SPEC.md) 中“无缓存安全阻断”“页面启动或前台恢复发起复核”“新 required core FAIL 强制进入门禁”等约束与本次需求冲突，后续主题规范同步需明确更新；其他主题约束不受影响。
+- [EdgeOne 主题规范](../specs/edgeone-origin-timeout-hardening/SPEC.md) 中“无缓存安全阻断”“页面启动或前台恢复发起复核”“新 required core FAIL 强制进入门禁”等约束与本次需求冲突，后续主题规范同步需明确更新；其他主题约束不受影响。
 
 ## 取舍
 
 保留完整 Loading 页面只能改善反馈，仍让用户为服务端运维诊断等待。仅将浏览器触发的复查移到后台，仍会让标签页数量和访问行为决定服务端检查次数。自检由服务端拥有，并按实际影响展示结果，可以同时消除入口等待、重复检查与无关操作被阻断的问题。
 
-本文记录已收敛的需求和职责决策，不包含执行计划；实现与验证状态由 `docs/specs/server-owned-self-checks/` 及其历史记录维护。
+本文记录已收敛的需求和职责决策，不包含执行计划；实现与验证状态由 `docs/specs/owned-self-checks/` 及其历史记录维护。

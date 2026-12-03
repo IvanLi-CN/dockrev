@@ -106,6 +106,6 @@ None
 
 - `./IMPLEMENTATION.md`
 - `./HISTORY.md`
-- `../../2jhm2-app-shell-sidebar-collapse-icons/SPEC.md`（superseded）
-- `../../c2r2u-detail-route-service-navigation/SPEC.md`（superseded）
+- `../../app-shell-sidebar-collapse-icons/SPEC.md`（superseded）
+- `../../detail-route-service-navigation/SPEC.md`（superseded）
 - `../../../CONTEXT.md` 的 Navigation Model

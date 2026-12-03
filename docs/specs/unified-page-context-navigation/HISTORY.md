@@ -15,5 +15,5 @@
 
 - `./SPEC.md`
 - `./IMPLEMENTATION.md`
-- `docs/specs/2jhm2-app-shell-sidebar-collapse-icons/HISTORY.md`
-- `docs/specs/c2r2u-detail-route-service-navigation/HISTORY.md`
+- `docs/specs/app-shell-sidebar-collapse-icons/HISTORY.md`
+- `docs/specs/detail-route-service-navigation/HISTORY.md`

@@ -78,7 +78,10 @@ cp /data/supervisor/self-upgrade.json /backup/self-upgrade.json.$(date +%F-%H%M%
 - 保留关键 job 日志（check/update/discovery）
 - 监控 401、409、500 的异常峰值
 - 监控 GHCR webhook 的 delivery 去重行为
-- 资源原始样本保留 7 天；终态任务及其日志保留 30 天。清理由启动后和每小时的有界批处理完成，不自动执行 SQLite `VACUUM`。
+- 资源原始样本保留 24 小时；终态任务（`success` / `failed` / `rolled_back`）及其日志保留 30 天，新版本通知积压同样保留 30 天。清理由启动后的周期任务每 60 秒以有界批处理完成，不自动执行 SQLite `VACUUM`。
+- 清理终态任务不会删除备份记录：关联的 `backups.job_id` 置为 `NULL`，备份审计与文件保留不变。
+- 队列与任务历史使用游标分页：`Queue` 默认 100 条、服务更新记录 20 条；非法游标返回 `400 invalid_jobs_cursor`。
+- 任务命令的实时输出是仅内存的 SSE，不写入数据库、不补播；断线或刷新后只能看到持久化的命令与结果摘要。
 - 仅在已批准的维护窗口执行 `VACUUM` 回收 SQLite 文件空闲页，并先确认备份和可接受的服务停顿。
 
 ## 共享测试机回归（可选）
