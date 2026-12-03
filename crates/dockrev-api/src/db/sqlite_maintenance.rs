@@ -38,7 +38,18 @@ impl Db {
             if active {
                 return Ok(());
             }
-            conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
+            let (busy, log, checkpointed): (i64, i64, i64) =
+                conn.query_row("PRAGMA wal_checkpoint(TRUNCATE);", [], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                })?;
+            if busy != 0 {
+                tracing::warn!(
+                    busy,
+                    log,
+                    checkpointed,
+                    "wal_checkpoint(TRUNCATE) was blocked; WAL not truncated"
+                );
+            }
             Ok(())
         })
         .await

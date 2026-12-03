@@ -775,3 +775,14 @@ async fn sqlite_write_pressure_pragmas_are_applied() {
     drop(db);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn empty_queue_claim_returns_none() {
+    let db = Db::open(Path::new(":memory:")).await.unwrap();
+    let claimed = db
+        .claim_next_queued_job_by_type(JobType::Check, "2026-01-01T00:00:00Z")
+        .await
+        .unwrap();
+
+    assert!(claimed.is_none());
+}
