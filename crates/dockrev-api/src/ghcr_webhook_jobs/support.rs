@@ -176,28 +176,17 @@ pub(super) async fn persist_progress(state: &Arc<AppState>, job_id: &str, progre
             return;
         }
     };
-    let _ = state.db.set_job_progress(job_id, &progress_json).await;
-
-    emit_job_event(
-        state,
-        job_id,
-        &json!({
-            "type": "job_progress",
-            "jobId": job_id,
-            "ts": progress.updated_at,
-            "phase": progress.phase,
-            "message": progress.message,
-            "current": progress.current,
-            "total": progress.total,
-            "percent": progress.percent,
-            "plannedCurrent": progress.planned_current,
-            "plannedTotal": progress.planned_total,
-            "plannedPercent": progress.planned_percent,
-            "currentTarget": progress.current_target,
-            "updatedAt": progress.updated_at,
-        }),
-    )
-    .await;
+    let event = match crate::job_progress::event_value(job_id, progress) {
+        Ok(event) => event,
+        Err(err) => {
+            tracing::warn!(job_id = %job_id, error = %err, "serialize ghcr progress event failed");
+            return;
+        }
+    };
+    let _ = state
+        .db
+        .set_job_progress_with_event(job_id, &progress_json, Some((&progress.updated_at, &event)))
+        .await;
 }
 
 pub(super) async fn emit_job_event(

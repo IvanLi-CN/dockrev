@@ -27,9 +27,17 @@ use sync::{
     repo_unregistration_in_progress, sync_enqueue_lock,
 };
 
-const WORKER_IDLE_POLL_MS: u64 = 400;
+const WORKER_IDLE_POLL_MS: u64 = 1000;
 const GHCR_SYNC_ALL_MAX_CONCURRENCY: usize = 5;
 const GHCR_SYNC_REPO_WORKERS: usize = 5;
+
+fn idle_poll_delay() -> Duration {
+    let jitter_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| u64::from(elapsed.subsec_millis()) % 250)
+        .unwrap_or(0);
+    Duration::from_millis(WORKER_IDLE_POLL_MS + jitter_ms)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GhcrWebhookOp {
@@ -473,7 +481,7 @@ async fn run_worker_loop(state: Arc<AppState>, job_type: JobType) {
                 }
             }
             Ok(None) => {
-                tokio::time::sleep(Duration::from_millis(WORKER_IDLE_POLL_MS)).await;
+                tokio::time::sleep(idle_poll_delay()).await;
             }
             Err(err) => {
                 tracing::error!(
@@ -481,7 +489,7 @@ async fn run_worker_loop(state: Arc<AppState>, job_type: JobType) {
                     job_type = %job_type.as_str(),
                     "ghcr webhook worker claim failed"
                 );
-                tokio::time::sleep(Duration::from_millis(WORKER_IDLE_POLL_MS)).await;
+                tokio::time::sleep(idle_poll_delay()).await;
             }
         }
     }

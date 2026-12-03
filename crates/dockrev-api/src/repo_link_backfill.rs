@@ -15,7 +15,15 @@ use crate::{
     state::AppState,
 };
 
-const WORKER_IDLE_POLL_MS: u64 = 750;
+const WORKER_IDLE_POLL_MS: u64 = 1000;
+
+fn idle_poll_delay() -> Duration {
+    let jitter_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| u64::from(elapsed.subsec_millis()) % 250)
+        .unwrap_or(0);
+    Duration::from_millis(WORKER_IDLE_POLL_MS + jitter_ms)
+}
 
 #[derive(Clone, Copy, Debug, Default)]
 struct RepoLinkBackfillCounters {
@@ -164,10 +172,10 @@ async fn run_worker_loop(state: Arc<AppState>) {
                     tracing::error!(error = %err, "repo link backfill job run failed");
                 }
             }
-            Ok(None) => tokio::time::sleep(Duration::from_millis(WORKER_IDLE_POLL_MS)).await,
+            Ok(None) => tokio::time::sleep(idle_poll_delay()).await,
             Err(err) => {
                 tracing::error!(error = %err, "repo link backfill worker claim failed");
-                tokio::time::sleep(Duration::from_millis(WORKER_IDLE_POLL_MS)).await;
+                tokio::time::sleep(idle_poll_delay()).await;
             }
         }
     }
