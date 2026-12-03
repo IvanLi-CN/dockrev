@@ -1,4 +1,4 @@
-# CLI Contracts（#0002）
+# CLI Contracts（`storybook-theme-switching`）
 
 本文件定义 Storybook 相关的本地命令接口（开发者入口）。执行目录均为 `web/`。
 

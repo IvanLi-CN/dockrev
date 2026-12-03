@@ -4,8 +4,9 @@
 
 ## Current Status
 
-- Implementation: Job Detail 本地实现、视觉确认与交互验证完成；进入 PR 收口
 - Lifecycle: active
+- Successor: -
+- Implementation: 持续演进；当前覆盖见下方记录。
 - Delivery flow: fast-track；目标为一个直接 PR 的 `Step 5C Ready`。
 
 ## Coverage / rollout summary

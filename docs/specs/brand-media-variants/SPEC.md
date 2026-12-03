@@ -86,13 +86,6 @@ None。资源文件路径是内部构建产物，不新增运行时 API。
 
 - Given 四个目标资源均已实现，When 对其执行尺寸检查和视觉检查，Then 两个海报均为 4:5、两个社交图均为 2:1，且每个亮/暗主题均可从图像内容辨识。
 
-## 验收清单（Acceptance checklist）
-
-- [x] 核心路径的长期行为已被明确描述。
-- [x] 关键边界/错误场景已被覆盖。
-- [x] 涉及的接口/契约已明确为 `None`。
-- [x] 相关验收条件已经可以用于实现与 review 对齐。
-
 ## 非功能性验收 / 质量门槛（Quality Gates）
 
 ### Testing
@@ -117,10 +110,6 @@ None。资源文件路径是内部构建产物，不新增运行时 API。
 ![暗色 4:5 海报](./assets/dockrev-product-poster-dark.png)
 
 ![亮色 4:5 海报](./assets/dockrev-product-poster-light.png)
-
-## Related PRs
-
-- [#301](https://github.com/IvanLi-CN/dockrev/pull/301)
 
 ## 风险 / 开放问题 / 假设（Risks, Open Questions, Assumptions）
 

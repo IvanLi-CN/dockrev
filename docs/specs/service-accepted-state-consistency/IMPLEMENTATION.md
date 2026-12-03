@@ -4,8 +4,10 @@
 
 ## Current Status
 
-- Implementation: active
-- Lifecycle: implementation candidate
+- Status: implementation candidate
+- Lifecycle: active
+- Successor: -
+- Implementation: 持续演进；当前覆盖见下方记录。
 - Catalog note: `docs/specs/README.md` records this canonical topic.
 - Diagnosis: production race confirmed from Job logs, source write paths, and persisted state history.
 - Existing focused baseline: `cargo test -p dockrev-api update_ --no-fail-fast` passes 68 tests with the accepted-state guard enabled.
@@ -116,6 +118,17 @@
 - `crates/dockrev-api/src/main.rs`
 - `crates/dockrev-api/src/api/tests/suite_09.rs`
 - `crates/dockrev-api/src/api/tests/support_02.rs`
+
+## 验收清单（Acceptance checklist）
+
+- [x] accepted state、瞬时观测与 mutation ownership 的长期行为已明确。
+- [x] 迟到写、registry 降级、取消、崩溃恢复和 orphan ownership 已覆盖。
+- [x] 数据库与内部事务接口已写入独立契约。
+- [x] 每项验收条件均可映射到确定性的实现测试。
+
+## Related PRs
+
+- None
 
 ## References
 

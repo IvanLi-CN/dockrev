@@ -1,10 +1,6 @@
 # Dockrev：自动更新候选收敛与发布边界
 
-## 状态
-
-- Status: 已完成
-- Lifecycle: active
-- 本主题冻结领域合同、数据边界、验收标准与实现结果。
+> 当前有效规范以本文为准；实现覆盖与当前状态见 `./IMPLEMENTATION.md`，关键演进原因见 `./HISTORY.md`。
 
 ## Visual Evidence
 
@@ -458,18 +454,11 @@ UI 至少表达以下不同状态：
 - 日志包含 candidate identity、source、settlement status、policy action、reason 和 update job identity；
 - 不引入需要跨实例锁或新的外部发布权限的运行时依赖。
 
-## 实现前置条件
-
-- 本文与 [0011-auto-update-candidate-settlement](../../adr/0011-auto-update-candidate-settlement.md) 的状态模型和边界一致。
-- API 字段命名、来源枚举、retry reason、skipped reason 和 candidate 唯一键冻结。
-- 数据库迁移和旧 pending/notification 历史兼容策略冻结。
-- 实现必须遵循本合同；数据库迁移、前端改动和线上补偿必须分别经过对应的验证与授权门禁。
-
 ## 相关主题
 
-- [版本推测采集解耦](../kdapc-version-inference-decouple/SPEC.md)
-- [版本推测收敛](../wczjc-version-inference-convergence/SPEC.md)
-- [版本推测可观测性](../e8kzr-version-inference-observability/SPEC.md)
-- [新版本通知事件驱动收敛](../s4fqf-new-version-notify-event-settle-explicit-version/SPEC.md)
-- [更新候选跨版本发现次数](../2hnkx-new-version-discovery-count/SPEC.md)
-- [自动部署策略配置器](../xyy72-auto-deploy-policy-configurator/SPEC.md)
+- [版本推测采集解耦](../version-inference-decouple/SPEC.md)
+- [版本推测收敛](../version-inference-convergence/SPEC.md)
+- [版本推测可观测性](../version-inference-observability/SPEC.md)
+- [新版本通知事件驱动收敛](../new-version-notify-event-settle-explicit-version/SPEC.md)
+- [更新候选跨版本发现次数](../new-version-discovery-count/SPEC.md)
+- [自动部署策略配置器](../auto-deploy-policy-configurator/SPEC.md)

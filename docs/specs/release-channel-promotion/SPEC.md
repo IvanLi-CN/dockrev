@@ -1,5 +1,7 @@
 # Dockrev Manual Version Release Delivery
 
+> 当前有效规范以本文为准；实现覆盖与当前状态见 `./IMPLEMENTATION.md`，关键演进原因见 `./HISTORY.md`。
+
 ## Context and Scope
 
 Dockrev release decisions are made through one manual `target` input, then

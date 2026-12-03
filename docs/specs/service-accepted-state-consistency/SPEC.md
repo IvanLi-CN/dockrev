@@ -120,13 +120,6 @@ Job 是否仍为 active 不能独立解决该问题：一个观测可以在更�
 - Given 进程在 generation 为奇数时退出，When 启动恢复完成，Then 先恢复 runtime/override 并 settlement，再发布终态；事实不足时保持 fenced 且有可重试诊断。
 - Given 两个无交集 Service 同时运行 mutation 或 observer，When 执行各自事务，Then 二者不因全局 Service 状态锁相互阻塞。
 
-## 验收清单（Acceptance checklist）
-
-- [x] accepted state、瞬时观测与 mutation ownership 的长期行为已明确。
-- [x] 迟到写、registry 降级、取消、崩溃恢复和 orphan ownership 已覆盖。
-- [x] 数据库与内部事务接口已写入独立契约。
-- [x] 每项验收条件均可映射到确定性的实现测试。
-
 ## 非功能性验收 / 质量门槛（Quality Gates）
 
 ### Testing
@@ -156,13 +149,9 @@ Job 是否仍为 active 不能独立解决该问题：一个观测可以在更�
 - 风险：Stack discovery 的全有或全无 defer 会延迟无关 Service 的配置发现，但避免 Compose 与 Service 部分同步；下一次扫描可自然恢复。
 - 假设：SQLite `IMMEDIATE` 事务仍是 Job 接受和 settlement 的唯一数据库一致性边界。
 
-## Related PRs
-
-- None
-
 ## 参考（References）
 
 - `CONTEXT.md`
-- `docs/specs/uupfm-update-status-settle-after-finish/SPEC.md`
+- `docs/specs/update-status-settle-after-finish/SPEC.md`
 - `docs/specs/update-rollback-diagnostics/SPEC.md`
 - `docs/specs/service-lifecycle-observability/SPEC.md`

@@ -8,7 +8,7 @@ SQLite 作为单机默认存储；后续如需迁移到 Postgres，应通过清�
 
 - 范围（Scope）: internal
 - 变更（Change）: New
-- 影响表（Affected tables）: `stacks`, `services`, `images`, `candidates`, `ignore_rules`, `jobs`, `job_logs`, `notification_settings`, `web_push_subscriptions`
+- 影响表（Affected tables）: `stacks`, `services`, `split-images`, `candidates`, `ignore_rules`, `jobs`, `job_logs`, `notification_settings`, `web_push_subscriptions`
   - 追加：`backups`, `settings`
 
 ### Schema delta（结构变更）

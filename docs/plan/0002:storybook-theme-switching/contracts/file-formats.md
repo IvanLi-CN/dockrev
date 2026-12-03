@@ -1,4 +1,4 @@
-# File / Config Contracts（#0002）
+# File / Config Contracts（`storybook-theme-switching`）
 
 本文件定义 Storybook 配置文件与 stories 文件的“可持续约定”（路径、命名、主题切换口径），用于让后续新增组件/页面可稳定接入。
 

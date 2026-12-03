@@ -4,8 +4,9 @@
 
 ## Current Status
 
-- Implementation: 已完成（backend + tests）
 - Lifecycle: active
+- Successor: -
+- Implementation: 持续演进；当前覆盖见下方记录。
 - Catalog note: package identity primary; backend routing and webhook regression tests complete; runtime rollout pending.
 
 ## Implementation Coverage

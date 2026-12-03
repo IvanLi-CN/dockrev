@@ -4,8 +4,9 @@
 
 ## Current Status
 
-- Implementation: 通知摘要整改与桌面/移动收件箱视觉验收已完成
 - Lifecycle: active
+- Successor: -
+- Implementation: 持续演进；当前覆盖见下方记录。
 - Catalog note: 任务、新版本和 GHCR 异常摘要已统一为可读文案；运行时代码、数据库迁移、API、Push 与 AppShell 保持既有边界。
 
 ## Implementation Coverage
@@ -20,9 +21,9 @@
 
 ## Existing Foundations
 
-- `docs/specs/p2n8k-notification-event-switches-and-new-alerts/SPEC.md` 已定义三类正式通知事件及事件开关。
-- `docs/specs/4n5vr-new-version-notification-records/SPEC.md` 已定义新版本候选的 `service + candidate digest` 去重身份。
-- `docs/specs/r8kpa-web-pwa-offline-shell/SPEC.md` 已定义 PWA 壳、Service Worker、Push 和关闭页面后台同步的边界。
+- `docs/specs/notification-event-switches-and-new-alerts/SPEC.md` 已定义三类正式通知事件及事件开关。
+- `docs/specs/new-version-notification-records/SPEC.md` 已定义新版本候选的 `service + candidate digest` 去重身份。
+- `docs/specs/web-pwa-offline-shell/SPEC.md` 已定义 PWA 壳、Service Worker、Push 和关闭页面后台同步的边界。
 - 当前 `GET/PUT /api/notifications` 与 `POST /api/notifications/test` 继续归属于通知设置，不被收件箱 API 替换。
 
 ## Verification Commands

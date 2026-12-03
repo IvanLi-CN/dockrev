@@ -2,8 +2,9 @@
 
 ## Current Status
 
-- Implementation: implemented; remote timing evidence remains a release acceptance step
 - Lifecycle: active
+- Successor: -
+- Implementation: 持续演进；当前覆盖见下方记录。
 - Catalog note: Fast gate, source gate, exact-SHA candidate readiness, restricted oldest-first recovery, and FIFO release consumption are implemented together.
 
 ## Implementation Coverage

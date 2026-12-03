@@ -221,8 +221,8 @@
 
 ## References
 
-- [Existing notification event switches](../p2n8k-notification-event-switches-and-new-alerts/SPEC.md)
-- [New-version notification identity](../4n5vr-new-version-notification-records/SPEC.md)
-- [Web PWA shell and Push boundary](../r8kpa-web-pwa-offline-shell/SPEC.md)
+- [Existing notification event switches](../notification-event-switches-and-new-alerts/SPEC.md)
+- [New-version notification identity](../new-version-notification-records/SPEC.md)
+- [Web PWA shell and Push boundary](../web-pwa-offline-shell/SPEC.md)
 - `./IMPLEMENTATION.md`
 - `./HISTORY.md`

@@ -1,4 +1,4 @@
-# Dockrev: 运行态版本漂移自动发现（runtime diff scan + SSE）（#8xt2t）
+# Dockrev: 运行态版本漂移自动发现（runtime diff scan + SSE）（`runtime-drift-scan-sse`）
 
 ## 状态
 

@@ -266,7 +266,7 @@
 
 ## References
 
-- [Docker Prune 清理控制台](../qynjg-docker-prune-cleanup-console/SPEC.md)
-- [Cleanup apply 指纹稳定化](../hw3pb-cleanup-apply-fingerprint-stability/SPEC.md)
+- [Docker Prune 清理控制台](../docker-prune-cleanup-console/SPEC.md)
+- [Cleanup apply 指纹稳定化](../cleanup-apply-fingerprint-stability/SPEC.md)
 - `./IMPLEMENTATION.md`
 - `./HISTORY.md`

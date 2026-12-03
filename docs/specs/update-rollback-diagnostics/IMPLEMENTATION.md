@@ -4,8 +4,9 @@
 
 ## Current Status
 
-- Implementation: complete locally; delivery gates remain
 - Lifecycle: active
+- Successor: -
+- Implementation: 持续演进；当前覆盖见下方记录。
 - Catalog note: `docs/specs/README.md` records this topic in the canonical catalog.
 
 ## Coverage / Rollout Summary

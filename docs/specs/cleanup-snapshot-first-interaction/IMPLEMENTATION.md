@@ -4,8 +4,9 @@
 
 ## Current Status
 
-- Implementation: 已实现，待 PR
 - Lifecycle: active
+- Successor: -
+- Implementation: 持续演进；当前覆盖见下方记录。
 - Catalog note: 服务端合同、前端弹窗、Storybook 证据与验证已完成
 
 ## Implementation Coverage

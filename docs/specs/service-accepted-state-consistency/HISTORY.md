@@ -9,7 +9,7 @@
 
 ## Replacements / Background
 
-- This topic extends the success-only settlement boundary in `uupfm-update-status-settle-after-finish` to all terminal outcomes, concurrent observers and every managed runtime mutation.
+- This topic extends the success-only settlement boundary in `update-status-settle-after-finish` to all terminal outcomes, concurrent observers and every managed runtime mutation.
 - The established update and rollback behavior remains intact; the new boundary defines when its result becomes accepted Service state.
 
 ## Decision Trace
@@ -30,4 +30,4 @@
 - `./SPEC.md`
 - `./IMPLEMENTATION.md`
 - `../../adr/0003-service-accepted-state-generation.md`
-- `../uupfm-update-status-settle-after-finish/SPEC.md`
+- `../update-status-settle-after-finish/SPEC.md`

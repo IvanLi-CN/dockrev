@@ -2,8 +2,9 @@
 
 ## Current Status
 
-- Implementation: in progress
 - Lifecycle: active
+- Successor: -
+- Implementation: 持续演进；当前覆盖见下方记录。
 - Delivery flow: fast-track；当前进入 PR 收敛，目标为 merge-ready PR；本次不执行合并。
 
 ## Coverage
