@@ -9,7 +9,7 @@ const storybookDir = path.join(repoRoot, 'web', 'storybook-static')
 const shots = [
   {
     id: 'components-githubreleasedrawer--anonymous-located',
-    raw: path.join(repoRoot, 'docs/specs/4fhgd-github-release-drawer/assets/release-drawer-scrollable.raw.png'),
+    raw: path.join(repoRoot, 'docs/specs/github-release-drawer/assets/release-drawer-scrollable.raw.png'),
     waitFor: '[data-release-tag="1.39.5"]',
     hoverInfo: true,
     drawerHeight: 'min(860px, calc(100vh - 32px))',
@@ -17,7 +17,7 @@ const shots = [
   },
   {
     id: 'components-githubreleasedrawer--pat-authenticated-short-list',
-    raw: path.join(repoRoot, 'docs/specs/4fhgd-github-release-drawer/assets/release-drawer-short-list.raw.png'),
+    raw: path.join(repoRoot, 'docs/specs/github-release-drawer/assets/release-drawer-short-list.raw.png'),
     waitFor: '[data-release-drawer="true"]',
     hoverInfo: false,
     drawerHeight: 'min(860px, calc(100vh - 32px))',

@@ -20,7 +20,7 @@
       "reasoning": "The API adds an optional estimateBasis response field. Persisted snapshots add an estimate version and preserve legacy reads by treating old image estimates as unknown and rescanning; no destructive migration is introduced.",
       "assessed_at": "2026-10-03T17:21:37Z",
       "evidence": [
-        "docs/specs/qynjg-docker-prune-cleanup-console/contracts/http-apis.md",
+        "docs/specs/docker-prune-cleanup-console/contracts/http-apis.md",
         "C4: estimateBasis is optional and missing snapshot version defaults to 0"
       ]
     },
@@ -45,7 +45,7 @@
       "evidence": [
         "cargo test -p dockrev-api cleanup::tests",
         "cargo test -p dockrev-api api::tests::cleanup_",
-        "docs/specs/qynjg-docker-prune-cleanup-console/contracts/http-apis.md"
+        "docs/specs/docker-prune-cleanup-console/contracts/http-apis.md"
       ]
     }
   },
@@ -55,7 +55,7 @@
       "supported_consumer_range": "Existing cleanup API consumers; estimateBasis is optional and request/apply fields are unchanged.",
       "evidence": [
         "web/src/api/types.ts: estimateBasis is optional",
-        "docs/specs/qynjg-docker-prune-cleanup-console/contracts/http-apis.md: older clients may omit or ignore estimateBasis"
+        "docs/specs/docker-prune-cleanup-console/contracts/http-apis.md: older clients may omit or ignore estimateBasis"
       ]
     },
     "persistent_state": {

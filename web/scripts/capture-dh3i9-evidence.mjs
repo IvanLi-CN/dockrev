@@ -61,7 +61,7 @@ async function main() {
   const repoRoot = path.resolve(process.cwd(), '..')
   const outDir = path.resolve(
     args.outdir ??
-      path.join(repoRoot, 'docs/specs/dh3i9-edgeone-origin-timeout-hardening/assets'),
+      path.join(repoRoot, 'docs/specs/edgeone-origin-timeout-hardening/assets'),
   )
   await mkdir(outDir, { recursive: true })
 

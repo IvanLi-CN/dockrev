@@ -507,25 +507,25 @@ fn telegram_card_renderer_generates_all_notification_cards() {
 #[test]
 fn telegram_card_template_assets_match_accepted_design_templates() {
     assert_eq!(
-        include_bytes!("../../../../docs/specs/tgc9m-telegram-dynamic-notification-cards/assets/job-finished-design-reference.png")
+        include_bytes!("../../../../docs/specs/telegram-dynamic-notification-cards/assets/job-finished-design-reference.png")
             .as_slice(),
         include_bytes!("../../assets/telegram-card-template-job-finished.png").as_slice()
     );
 
     assert_eq!(
-        include_bytes!("../../../../docs/specs/tgc9m-telegram-dynamic-notification-cards/assets/imagegen-design-reference.png")
+        include_bytes!("../../../../docs/specs/telegram-dynamic-notification-cards/assets/imagegen-design-reference.png")
             .as_slice(),
         include_bytes!("../../assets/telegram-card-template-new-version.png").as_slice()
     );
 
     assert_eq!(
-        include_bytes!("../../../../docs/specs/tgc9m-telegram-dynamic-notification-cards/assets/ghcr-anomaly-design-reference.png")
+        include_bytes!("../../../../docs/specs/telegram-dynamic-notification-cards/assets/ghcr-anomaly-design-reference.png")
             .as_slice(),
         include_bytes!("../../assets/telegram-card-template-ghcr-anomaly.png").as_slice()
     );
 
     assert_eq!(
-        include_bytes!("../../../../docs/specs/tgc9m-telegram-dynamic-notification-cards/assets/test-notification-design-reference.png")
+        include_bytes!("../../../../docs/specs/telegram-dynamic-notification-cards/assets/test-notification-design-reference.png")
             .as_slice(),
         include_bytes!("../../assets/telegram-card-template-test.png").as_slice()
     );
@@ -537,25 +537,25 @@ fn telegram_card_template_assets_pixel_match_accepted_design_templates() {
         assert_png_pixel_equal(
             "job_finished",
             include_bytes!("../../assets/telegram-card-template-job-finished.png").as_slice(),
-            include_bytes!("../../../../docs/specs/tgc9m-telegram-dynamic-notification-cards/assets/job-finished-design-reference.png")
+            include_bytes!("../../../../docs/specs/telegram-dynamic-notification-cards/assets/job-finished-design-reference.png")
                 .as_slice(),
         ),
         assert_png_pixel_equal(
             "new_version",
             include_bytes!("../../assets/telegram-card-template-new-version.png").as_slice(),
-            include_bytes!("../../../../docs/specs/tgc9m-telegram-dynamic-notification-cards/assets/imagegen-design-reference.png")
+            include_bytes!("../../../../docs/specs/telegram-dynamic-notification-cards/assets/imagegen-design-reference.png")
                 .as_slice(),
         ),
         assert_png_pixel_equal(
             "ghcr_anomaly",
             include_bytes!("../../assets/telegram-card-template-ghcr-anomaly.png").as_slice(),
-            include_bytes!("../../../../docs/specs/tgc9m-telegram-dynamic-notification-cards/assets/ghcr-anomaly-design-reference.png")
+            include_bytes!("../../../../docs/specs/telegram-dynamic-notification-cards/assets/ghcr-anomaly-design-reference.png")
                 .as_slice(),
         ),
         assert_png_pixel_equal(
             "notification_test",
             include_bytes!("../../assets/telegram-card-template-test.png").as_slice(),
-            include_bytes!("../../../../docs/specs/tgc9m-telegram-dynamic-notification-cards/assets/test-notification-design-reference.png")
+            include_bytes!("../../../../docs/specs/telegram-dynamic-notification-cards/assets/test-notification-design-reference.png")
                 .as_slice(),
         ),
     ];
@@ -630,7 +630,7 @@ fn telegram_card_design_fixture_cards_render_accepted_designs() {
             CardTemplate::JobFinished,
             "job-finished-dynamic-parity-card.png",
             "job-finished-dynamic-parity-diff.png",
-            include_bytes!("../../../../docs/specs/tgc9m-telegram-dynamic-notification-cards/assets/job-finished-design-reference.png")
+            include_bytes!("../../../../docs/specs/telegram-dynamic-notification-cards/assets/job-finished-design-reference.png")
                 .as_slice(),
         ),
         (
@@ -638,7 +638,7 @@ fn telegram_card_design_fixture_cards_render_accepted_designs() {
             CardTemplate::NewVersion,
             "new-version-dynamic-parity-card.png",
             "new-version-dynamic-parity-diff.png",
-            include_bytes!("../../../../docs/specs/tgc9m-telegram-dynamic-notification-cards/assets/imagegen-design-reference.png")
+            include_bytes!("../../../../docs/specs/telegram-dynamic-notification-cards/assets/imagegen-design-reference.png")
                 .as_slice(),
         ),
         (
@@ -646,7 +646,7 @@ fn telegram_card_design_fixture_cards_render_accepted_designs() {
             CardTemplate::GhcrAnomaly,
             "ghcr-anomaly-dynamic-parity-card.png",
             "ghcr-anomaly-dynamic-parity-diff.png",
-            include_bytes!("../../../../docs/specs/tgc9m-telegram-dynamic-notification-cards/assets/ghcr-anomaly-design-reference.png")
+            include_bytes!("../../../../docs/specs/telegram-dynamic-notification-cards/assets/ghcr-anomaly-design-reference.png")
                 .as_slice(),
         ),
         (
@@ -654,7 +654,7 @@ fn telegram_card_design_fixture_cards_render_accepted_designs() {
             CardTemplate::TestNotification,
             "test-notification-dynamic-parity-card.png",
             "test-notification-dynamic-parity-diff.png",
-            include_bytes!("../../../../docs/specs/tgc9m-telegram-dynamic-notification-cards/assets/test-notification-design-reference.png")
+            include_bytes!("../../../../docs/specs/telegram-dynamic-notification-cards/assets/test-notification-design-reference.png")
                 .as_slice(),
         ),
     ];
