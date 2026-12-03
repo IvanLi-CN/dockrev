@@ -12,7 +12,7 @@
 ## Terms and Interfaces
 
 - `empty claim write`: 队列为空时仍开启 `BEGIN IMMEDIATE` 并提交的领取尝试；它不改变任务状态，只增加 SQLite 写队列压力。
-- `progress tick`: 一次需要持久化的任务进度更新，对应 `jobs.summary_json.progress` 与一条 `job_logs` event。
+- `progress tick`: 一次需要持久化的任务进度更新。参与 durable event 的路径（operations、discovery、runtime scan、cleanup、GHCR support）对应 `jobs.summary_json.progress` 与一条 `job_logs` event；repo-link backfill 的 summary-only progress 不生成 event。
 - `terminal job`: `status` 为 `success`、`failed`、`cancelled` 或 `rolled_back` 的任务。
 - Interface: `Db::claim_next_queued_job_by_type`、各 progress 持久化入口、SQLite startup PRAGMAs 与维护任务。
 
@@ -32,7 +32,7 @@
 
 ### REQ-SWB-003
 
-- The system MUST 在同一 SQLite 事务中更新 `jobs.summary_json` 的 progress 并插入对应的 `job_logs` event 行；不得出现只更新摘要未写 event，或只写 event 未更新摘要。
+- The system MUST 对参与 durable event 的 progress 路径，在同一 SQLite 事务中更新 `jobs.summary_json` 的 progress 并插入对应的 `job_logs` event 行；不得出现只更新摘要未写 event，或只写 event 未更新摘要。repo-link backfill 的 summary-only progress 不在此条范围内，必须保持单次 summary 写入，不得合成 event。
 - Inputs: `job_id`、progress JSON、event JSON。
 - Outputs: 原子提交的 progress 摘要与 event 日志。
 
@@ -45,6 +45,7 @@
 ### REQ-SWB-005
 
 - The system MUST 让 operations、discovery、runtime scan、cleanup 与 GHCR support 的 progress 持久化共用同一原子方法；live hub/SSE 的即时事件语义保持不变。
+- repo-link backfill MUST 继续使用 summary-only 写入，不属于上述五条 event 路径。
 - Inputs: 各任务的 progress 更新。
 - Outputs: 所有路径每次 tick 只产生一个事务；SSE 仍先收到内存事件。
 
@@ -78,7 +79,7 @@
 
 - Method: DB/集成测试对一次 progress tick 统计事务、摘要与 `job_logs` 行。
 - covers: `REQ-SWB-003`
-- Pass condition: 一次 tick 恰好一次摘要更新与一条 event 行；失败时两者都不提交。
+- Pass condition: event-emitting tick 恰好一次摘要更新与一条 event 行，失败时两者都不提交；summary-only repo-link 保持单次摘要写入。
 
 ### VER-SWB-004
 

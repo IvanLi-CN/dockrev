@@ -738,30 +738,40 @@ async fn active_jobs_are_detected_for_checkpoint_gating() {
 
 #[tokio::test]
 async fn sqlite_write_pressure_pragmas_are_applied() {
-    let db = Db::open(Path::new(":memory:")).await.unwrap();
-    let synchronous: i64 = db
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("dockrev-pragmas-{}-{unique}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let db_path = dir.join("dockrev.sqlite3");
+    let db = Db::open(&db_path).await.unwrap();
+    let (journal_mode, synchronous, cache_size, mmap_size, journal_size_limit) = db
         .call(|conn| {
-            let value = conn.query_row("PRAGMA synchronous", [], |row| row.get(0))?;
-            Ok::<_, anyhow::Error>(value)
-        })
-        .await
-        .unwrap();
-    let cache_size: i64 = db
-        .call(|conn| {
-            let value = conn.query_row("PRAGMA cache_size", [], |row| row.get(0))?;
-            Ok::<_, anyhow::Error>(value)
-        })
-        .await
-        .unwrap();
-    let journal_size_limit: i64 = db
-        .call(|conn| {
-            let value = conn.query_row("PRAGMA journal_size_limit", [], |row| row.get(0))?;
-            Ok::<_, anyhow::Error>(value)
+            let journal_mode: String =
+                conn.query_row("PRAGMA journal_mode", [], |row| row.get(0))?;
+            let synchronous: i64 = conn.query_row("PRAGMA synchronous", [], |row| row.get(0))?;
+            let cache_size: i64 = conn.query_row("PRAGMA cache_size", [], |row| row.get(0))?;
+            let mmap_size: i64 = conn.query_row("PRAGMA mmap_size", [], |row| row.get(0))?;
+            let journal_size_limit: i64 =
+                conn.query_row("PRAGMA journal_size_limit", [], |row| row.get(0))?;
+            Ok::<_, anyhow::Error>((
+                journal_mode,
+                synchronous,
+                cache_size,
+                mmap_size,
+                journal_size_limit,
+            ))
         })
         .await
         .unwrap();
 
+    assert_eq!(journal_mode, "wal");
     assert_eq!(synchronous, 1);
     assert_eq!(cache_size, -65536);
+    assert_eq!(mmap_size, 268_435_456);
     assert_eq!(journal_size_limit, 67_108_864);
+
+    drop(db);
+    let _ = std::fs::remove_dir_all(&dir);
 }

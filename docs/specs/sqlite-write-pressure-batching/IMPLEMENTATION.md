@@ -13,7 +13,8 @@
 - Requirement coverage:
   - `REQ-SWB-001`: `db/jobs.rs` 在 `BEGIN IMMEDIATE` 前执行只读 `EXISTS` 预检查。
   - `REQ-SWB-002`: `ghcr_webhook_jobs.rs` 与 `repo_link_backfill.rs` 空闲轮询改为 `1000ms + jitter`。
-  - `REQ-SWB-003` / `REQ-SWB-004` / `REQ-SWB-005`: `db/job_summaries.rs` 的 `set_job_progress_with_event` 单事务写入，`job_progress.rs` 统一 event 构造，五条 progress 路径已切换。
+  - `REQ-SWB-003` / `REQ-SWB-004` / `REQ-SWB-005`: `db/job_summaries.rs` 的 `set_job_progress_with_event` 单事务写入，`job_progress.rs` 统一 event 构造，operations、discovery、runtime scan、cleanup 与 GHCR support 五条 event 路径已切换。
+  - `REQ-SWB-003` exception: `repo_link_backfill.rs` 继续通过 `set_job_progress` 只写 summary，不生成 event；这是显式的 summary-only 路径。
   - `REQ-SWB-006` / `REQ-SWB-007`: `db/mod.rs` 应用写入 PRAGMA，`db/sqlite_maintenance.rs` 提供 optimize/checkpoint 方法，`main.rs` 每 6 小时在无活动任务时执行。
 - Verification commands:
   - `cargo test -p dockrev-api db::jobs::tests`：16 passed。

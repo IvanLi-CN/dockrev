@@ -11,7 +11,7 @@ This contract extends the baseline SQLite runtime requirements in [`../../overvi
 
 ## Progress persistence
 
-- One progress tick MUST update `jobs.summary_json.progress` and insert one `job_logs` event row in the same SQLite transaction.
+- One progress tick that emits a durable event MUST update `jobs.summary_json.progress` and insert one `job_logs` event row in the same SQLite transaction. Repo-link backfill remains summary-only and MUST NOT synthesize an event.
 - A terminal job (`success`, `failed`, `cancelled`, `rolled_back`) MUST NOT receive a progress summary update or a progress event insert.
 - All progress entry points (operations, discovery, runtime scan, cleanup, GHCR support) MUST use the same atomic DB method. The in-memory live hub and SSE delivery order remain unchanged.
 

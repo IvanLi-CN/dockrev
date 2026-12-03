@@ -50,6 +50,7 @@ mod state;
 mod ui;
 mod update_stop;
 mod updater;
+mod worker_poll;
 
 use anyhow::Context as _;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
