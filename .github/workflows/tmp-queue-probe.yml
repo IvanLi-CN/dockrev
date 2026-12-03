@@ -1,0 +1,19 @@
+name: tmp queue probe
+
+on:
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: tmp-queue-probe-${{ github.event.pull_request.number }}
+  queue: max
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: tmp queue probe job
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ok
