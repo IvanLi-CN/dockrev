@@ -42,6 +42,8 @@ services:
     let stack_id = seed_stack_from_compose(&state, "demo", &compose_path).await;
     let current_digest = "sha256:0000000000000000000000000000000000000000000000000000000000000001";
     let candidate_digest = "sha256:0000000000000000000000000000000000000000000000000000000000000002";
+    let recovered_digest = "sha256:0000000000000000000000000000000000000000000000000000000000000003";
+    let orphan_digest = "sha256:0000000000000000000000000000000000000000000000000000000000000004";
     let service_id = set_single_service_check_result(
         &state,
         &stack_id,
@@ -156,14 +158,85 @@ END;
         writes, 0,
         "process_due_pending must not rewrite already-hydrated candidates on every tick"
     );
-
-    let deleted = probe
-        .execute(
-            "DELETE FROM auto_update_candidates WHERE service_id = ?1 AND candidate_digest = ?2",
-            rusqlite::params![&service_id, candidate_digest],
+    let max_id: i64 = probe
+        .query_row(
+            "SELECT COALESCE(MAX(id), 0) FROM service_new_version_discoveries",
+            [],
+            |row| row.get(0),
         )
         .unwrap();
-    assert_eq!(deleted, 1, "test setup must remove the candidate");
+    let watermark: i64 = probe
+        .query_row(
+            "SELECT watermark FROM auto_update_hydration_state WHERE id = 1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        watermark, max_id,
+        "guard should advance the watermark when no missing candidate remains"
+    );
+
+    let invalid = probe
+        .execute(
+            "INSERT INTO service_new_version_discoveries (service_id, image_ref, source_job_id, discovered_at, current_digest, current_display_tag, current_tag, candidate_tag, candidate_digest, candidate_display_tag) VALUES (?1, 'ghcr.io/acme/web:latest', 'chk_hydration_probe', ?2, ?3, '1.0.0', 'latest', '1.1.0', 'sha256:abc', '1.1.0')",
+            rusqlite::params![&service_id, now, current_digest],
+        )
+        .unwrap();
+    assert_eq!(invalid, 1, "test setup must insert one invalid digest");
+    let orphan = probe
+        .execute(
+            "INSERT INTO service_new_version_discoveries (service_id, image_ref, source_job_id, discovered_at, current_digest, current_display_tag, current_tag, candidate_tag, candidate_digest, candidate_display_tag) VALUES ('missing-service', 'ghcr.io/acme/web:latest', 'chk_hydration_probe', ?1, ?2, '1.0.0', 'latest', '1.1.0', ?3, '1.1.0')",
+            rusqlite::params![now, current_digest, orphan_digest],
+        )
+        .unwrap();
+    assert_eq!(orphan, 1, "test setup must insert one orphan discovery");
+    probe
+        .execute("UPDATE auto_update_candidate_write_probe SET n = 0", [])
+        .unwrap();
+
+    crate::auto_update::process_due_pending(&state, &now, 50)
+        .await
+        .unwrap();
+
+    let writes_after_filtered: i64 = probe
+        .query_row("SELECT n FROM auto_update_candidate_write_probe", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(
+        writes_after_filtered, 0,
+        "invalid and orphan discoveries must not trigger a full rewrite"
+    );
+    let max_id: i64 = probe
+        .query_row(
+            "SELECT COALESCE(MAX(id), 0) FROM service_new_version_discoveries",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let watermark: i64 = probe
+        .query_row(
+            "SELECT watermark FROM auto_update_hydration_state WHERE id = 1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        watermark, max_id,
+        "invalid and orphan discoveries must not keep the watermark behind"
+    );
+
+    let recovered_inserted = probe
+        .execute(
+            "INSERT INTO service_new_version_discoveries (service_id, image_ref, source_job_id, discovered_at, current_digest, current_display_tag, current_tag, candidate_tag, candidate_digest, candidate_display_tag) VALUES (?1, 'ghcr.io/acme/web:latest', 'chk_hydration_probe', ?2, ?3, '1.0.0', 'latest', '1.2.0', ?4, '1.2.0')",
+            rusqlite::params![&service_id, now, current_digest, recovered_digest],
+        )
+        .unwrap();
+    assert_eq!(
+        recovered_inserted, 1,
+        "test setup must insert one recoverable discovery"
+    );
     probe
         .execute("UPDATE auto_update_candidate_write_probe SET n = 0", [])
         .unwrap();
@@ -175,7 +248,7 @@ END;
     let recovered: i64 = probe
         .query_row(
             "SELECT COUNT(*) FROM auto_update_candidates WHERE service_id = ?1 AND candidate_digest = ?2",
-            rusqlite::params![&service_id, candidate_digest],
+            rusqlite::params![&service_id, recovered_digest],
             |row| row.get(0),
         )
         .unwrap();
@@ -188,5 +261,23 @@ END;
     assert!(
         recovery_writes > 0,
         "recovery hydration must write the missing candidate"
+    );
+    let max_id: i64 = probe
+        .query_row(
+            "SELECT COALESCE(MAX(id), 0) FROM service_new_version_discoveries",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let watermark: i64 = probe
+        .query_row(
+            "SELECT watermark FROM auto_update_hydration_state WHERE id = 1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        watermark, max_id,
+        "hydration should advance the watermark after recovery"
     );
 }
