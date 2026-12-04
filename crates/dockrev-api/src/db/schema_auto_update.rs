@@ -84,6 +84,8 @@ CREATE INDEX IF NOT EXISTS idx_auto_update_candidates_status_retry
   ON auto_update_candidates(status, retry_at);
 CREATE INDEX IF NOT EXISTS idx_auto_update_candidates_service_discovered
   ON auto_update_candidates(service_id, discovered_at DESC);
+CREATE TABLE IF NOT EXISTS auto_update_hydration_state (id INTEGER PRIMARY KEY CHECK (id = 1), watermark INTEGER NOT NULL DEFAULT 0);
+INSERT OR IGNORE INTO auto_update_hydration_state (id, watermark) VALUES (1, 0);
 "#,
     )?;
     Ok(())

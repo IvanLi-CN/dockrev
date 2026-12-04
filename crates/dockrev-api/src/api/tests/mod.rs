@@ -55,6 +55,7 @@ include!("suite_31_cleanup_estimate_version.rs");
 include!("suite_32_missing_stack_record.rs");
 include!("suite_33_missing_preflight.rs");
 include!("suite_20.rs");
+include!("suite_36_auto_update_hydration.rs");
 include!("suite_21.rs");
 include!("suite_22.rs");
 include!("suite_23.rs");

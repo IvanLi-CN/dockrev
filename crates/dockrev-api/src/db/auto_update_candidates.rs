@@ -100,11 +100,60 @@ impl Db {
             let hydrated = super::auto_update_hydration::hydrate_auto_update_candidates_tx(
                 &tx, &now,
             )?;
+            tx.execute(
+                r#"
+UPDATE auto_update_hydration_state
+SET watermark = COALESCE((SELECT MAX(id) FROM service_new_version_discoveries), 0)
+WHERE id = 1
+"#,
+                [],
+            )?;
             tx.commit()?;
             Ok(hydrated.len())
         })
         .await
         .context("hydrate auto update candidates")
+    }
+
+    pub async fn has_unhydrated_new_version_discoveries(&self) -> anyhow::Result<bool> {
+        let candidate_digest = super::strict_canonical_digest_sql("c.candidate_digest");
+        let discovery_digest = super::strict_canonical_digest_sql("d.candidate_digest");
+        let sql = format!(
+            r#"
+SELECT EXISTS (
+  SELECT 1
+  FROM service_new_version_discoveries d
+  JOIN services s ON s.id = d.service_id
+  WHERE d.id > COALESCE((SELECT watermark FROM auto_update_hydration_state WHERE id = 1), 0)
+    AND ({discovery_digest}) IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1
+      FROM auto_update_candidates c
+      WHERE c.service_id = d.service_id
+        AND {candidate_digest} = {discovery_digest}
+    )
+)
+"#
+        );
+        self.call(move |conn| {
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let exists: bool = tx.query_row(&sql, [], |row| row.get(0))?;
+            if !exists {
+                tx.execute(
+                    r#"
+UPDATE auto_update_hydration_state
+SET watermark = (SELECT COALESCE(MAX(id), 0) FROM service_new_version_discoveries)
+WHERE id = 1
+  AND watermark < (SELECT COALESCE(MAX(id), 0) FROM service_new_version_discoveries)
+"#,
+                    [],
+                )?;
+            }
+            tx.commit()?;
+            Ok(exists)
+        })
+        .await
+        .context("check for unhydrated new version discoveries")
     }
 
     pub async fn list_candidate_hydration_diagnostics(
