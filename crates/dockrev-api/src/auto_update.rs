@@ -1426,9 +1426,12 @@ pub async fn process_due_pending(
     now: &str,
     limit: usize,
 ) -> anyhow::Result<usize> {
-    // Legacy candidates are hydrated once by schema migration 0020. Re-running the
-    // full hydration on every poll rewrites every candidate/index and serializes
-    // behind the single SQLite connection, stalling job claims.
+    // Migration 0020 hydrates legacy candidates once. Keep a cheap guard so a
+    // discovery committed before its candidate upsert can still recover without
+    // rewriting every candidate/index on every poll.
+    if state.db.has_unhydrated_new_version_discoveries().await? {
+        state.db.hydrate_auto_update_candidates(now).await?;
+    }
     let stale_before = subtract_seconds(now, 300);
     state
         .db

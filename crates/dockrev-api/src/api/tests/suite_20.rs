@@ -1,3 +1,13 @@
+struct HydrationProbeCleanup(Vec<std::path::PathBuf>);
+
+impl Drop for HydrationProbeCleanup {
+    fn drop(&mut self) {
+        for path in &self.0 {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
 #[tokio::test]
 async fn stack_and_service_auto_update_policy_settings_roundtrip_and_validate() {
     let state = test_state(":memory:").await;
@@ -601,17 +611,27 @@ services:
 }
 
 #[tokio::test]
-async fn process_due_pending_does_not_rewrite_superseded_candidates() {
+async fn process_due_pending_skips_hydrated_candidates_and_recovers_missing_ones() {
     let db_path = format!(
         "/tmp/dockrev-auto-update-hydration-probe-{}.sqlite3",
         ulid::Ulid::new()
     );
-    let state = test_state(&db_path).await;
-    let now = test_now_rfc3339();
+    let metrics_path = std::path::PathBuf::from(&db_path).with_extension("metrics.sqlite3");
     let compose_path = format!(
         "/tmp/dockrev-auto-update-hydration-probe-{}.yml",
         ulid::Ulid::new()
     );
+    let _cleanup = HydrationProbeCleanup(vec![
+        std::path::PathBuf::from(&db_path),
+        std::path::PathBuf::from(format!("{db_path}-wal")),
+        std::path::PathBuf::from(format!("{db_path}-shm")),
+        metrics_path.clone(),
+        std::path::PathBuf::from(format!("{}-wal", metrics_path.display())),
+        std::path::PathBuf::from(format!("{}-shm", metrics_path.display())),
+        std::path::PathBuf::from(&compose_path),
+    ]);
+    let state = test_state(&db_path).await;
+    let now = test_now_rfc3339();
     std::fs::write(
         &compose_path,
         r#"
@@ -661,12 +681,32 @@ services:
     .unwrap();
 
     let probe = rusqlite::Connection::open(&db_path).unwrap();
-    probe
+    let candidate_count: i64 = probe
+        .query_row(
+            "SELECT COUNT(*) FROM auto_update_candidates WHERE service_id = ?1 AND candidate_digest = ?2",
+            rusqlite::params![&service_id, candidate_digest],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        candidate_count, 1,
+        "test setup must create exactly one candidate"
+    );
+    let inserted = probe
         .execute(
             "INSERT INTO service_new_version_discoveries (service_id, image_ref, source_job_id, discovered_at, current_digest, current_display_tag, current_tag, candidate_tag, candidate_digest, candidate_display_tag) VALUES (?1, 'ghcr.io/acme/web:latest', 'chk_hydration_probe', ?2, ?3, '1.0.0', 'latest', '1.1.0', ?4, '1.1.0')",
             rusqlite::params![service_id, now, current_digest, candidate_digest],
         )
         .unwrap();
+    assert_eq!(inserted, 1, "test setup must insert one discovery row");
+    let history_count: i64 = probe
+        .query_row(
+            "SELECT COUNT(*) FROM service_new_version_discoveries WHERE service_id = ?1 AND source_job_id = 'chk_hydration_probe'",
+            rusqlite::params![&service_id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(history_count, 1, "test setup must create one discovery row");
     probe
         .execute_batch(
             r#"
@@ -685,12 +725,22 @@ END;
 "#,
         )
         .unwrap();
-    probe
+    let superseded = probe
         .execute(
             "UPDATE auto_update_candidates SET status = 'superseded', reason = 'test', policy_status = 'skipped', policy_reason = 'test', updated_at = ?1 WHERE service_id = ?2 AND candidate_digest = ?3",
             rusqlite::params![now, service_id, candidate_digest],
         )
         .unwrap();
+    assert_eq!(superseded, 1, "test setup must supersede the candidate");
+    let (status, stored_digest): (String, String) = probe
+        .query_row(
+            "SELECT status, candidate_digest FROM auto_update_candidates WHERE service_id = ?1 AND candidate_digest = ?2",
+            rusqlite::params![&service_id, candidate_digest],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(status, "superseded");
+    assert_eq!(stored_digest, candidate_digest);
     probe
         .execute("UPDATE auto_update_candidate_write_probe SET n = 0", [])
         .unwrap();
@@ -707,6 +757,39 @@ END;
     assert_eq!(
         writes, 0,
         "process_due_pending must not rewrite already-hydrated candidates on every tick"
+    );
+
+    let deleted = probe
+        .execute(
+            "DELETE FROM auto_update_candidates WHERE service_id = ?1 AND candidate_digest = ?2",
+            rusqlite::params![&service_id, candidate_digest],
+        )
+        .unwrap();
+    assert_eq!(deleted, 1, "test setup must remove the candidate");
+    probe
+        .execute("UPDATE auto_update_candidate_write_probe SET n = 0", [])
+        .unwrap();
+
+    crate::auto_update::process_due_pending(&state, &now, 50)
+        .await
+        .unwrap();
+
+    let recovered: i64 = probe
+        .query_row(
+            "SELECT COUNT(*) FROM auto_update_candidates WHERE service_id = ?1 AND candidate_digest = ?2",
+            rusqlite::params![&service_id, candidate_digest],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(recovered, 1, "missing candidate should be hydrated");
+    let recovery_writes: i64 = probe
+        .query_row("SELECT n FROM auto_update_candidate_write_probe", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert!(
+        recovery_writes > 0,
+        "recovery hydration must write the missing candidate"
     );
 }
 

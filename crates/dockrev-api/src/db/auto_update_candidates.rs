@@ -107,6 +107,32 @@ impl Db {
         .context("hydrate auto update candidates")
     }
 
+    pub async fn has_unhydrated_new_version_discoveries(&self) -> anyhow::Result<bool> {
+        let candidate_digest = super::canonical_digest_sql("c.candidate_digest");
+        let discovery_digest = super::canonical_digest_sql("d.candidate_digest");
+        let sql = format!(
+            r#"
+SELECT EXISTS (
+  SELECT 1
+  FROM service_new_version_discoveries d
+  WHERE TRIM(d.candidate_digest) <> ''
+    AND NOT EXISTS (
+      SELECT 1
+      FROM auto_update_candidates c
+      WHERE c.service_id = d.service_id
+        AND {candidate_digest} = {discovery_digest}
+    )
+)
+"#
+        );
+        self.call(move |conn| {
+            let exists: bool = conn.query_row(&sql, [], |row| row.get(0))?;
+            Ok(exists)
+        })
+        .await
+        .context("check for unhydrated new version discoveries")
+    }
+
     pub async fn list_candidate_hydration_diagnostics(
         &self,
         service_ids: &[String],
