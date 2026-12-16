@@ -52,11 +52,19 @@ const THEME_ITEMS: Array<{ preference: ThemePreference; title: string; icon: typ
  * Everything here is derivable from the current route, so no page has to wire it.
  */
 export function useBaseCommands(route: Route): CommandItem[] {
-  const { installCapability, requestPwaInstall, applyUpdate, checkForUpdates, updatePromptVisible } = usePwaStatus()
+  const { installCapability, requestPwaInstall, applyUpdate, checkForUpdates, updatePhase } = usePwaStatus()
   const currentTheme = getThemePreference()
 
   return useMemo(() => {
     const commands: CommandItem[] = []
+
+    // A row that points at the current location would only append a duplicate
+    // history entry: `navigate` always pushes, and the route snapshot is the
+    // pathname, so Back would land on the same URL and appear dead.
+    const goTo = (target: Route) => {
+      if (href(target) === href(route)) return
+      navigate(target)
+    }
 
     commands.push(
       {
@@ -66,7 +74,7 @@ export function useBaseCommands(route: Route): CommandItem[] {
         keywords: ['overview', 'home', '首页', '概览'],
         hint: href({ name: 'overview' }),
         icon: LayoutDashboard,
-        run: () => navigate({ name: 'overview' }),
+        run: () => goTo({ name: 'overview' }),
       },
       {
         id: 'navigate-queue',
@@ -75,7 +83,7 @@ export function useBaseCommands(route: Route): CommandItem[] {
         keywords: ['queue', 'jobs', '任务', '队列'],
         hint: href({ name: 'queue' }),
         icon: ListChecks,
-        run: () => navigate({ name: 'queue' }),
+        run: () => goTo({ name: 'queue' }),
       },
       {
         id: 'navigate-services',
@@ -84,7 +92,7 @@ export function useBaseCommands(route: Route): CommandItem[] {
         keywords: ['services', 'stacks', '服务', '大盘'],
         hint: href({ name: 'services' }),
         icon: Gauge,
-        run: () => navigate({ name: 'services' }),
+        run: () => goTo({ name: 'services' }),
       },
       {
         id: 'navigate-cleanup',
@@ -93,7 +101,7 @@ export function useBaseCommands(route: Route): CommandItem[] {
         keywords: ['cleanup', 'prune', '清理'],
         hint: href({ name: 'cleanup' }),
         icon: Trash2,
-        run: () => navigate({ name: 'cleanup' }),
+        run: () => goTo({ name: 'cleanup' }),
       },
       {
         id: 'navigate-settings',
@@ -102,7 +110,7 @@ export function useBaseCommands(route: Route): CommandItem[] {
         keywords: ['settings', '设置'],
         hint: href({ name: 'settings' }),
         icon: Settings,
-        run: () => navigate({ name: 'settings' }),
+        run: () => goTo({ name: 'settings' }),
       },
     )
 
@@ -113,7 +121,7 @@ export function useBaseCommands(route: Route): CommandItem[] {
         group: 'settings',
         keywords: entry.keywords,
         hint: href({ name: 'settings', section: entry.section }),
-        run: () => navigate({ name: 'settings', section: entry.section }),
+        run: () => goTo({ name: 'settings', section: entry.section }),
       })
     }
 
@@ -124,7 +132,7 @@ export function useBaseCommands(route: Route): CommandItem[] {
         group: 'navigate',
         keywords: ['version-inference', '镜像', '推测'],
         hint: href({ name: 'version-inference' }),
-        run: () => navigate({ name: 'version-inference' }),
+        run: () => goTo({ name: 'version-inference' }),
       },
       {
         id: 'queue-ghcr-webhooks',
@@ -132,7 +140,7 @@ export function useBaseCommands(route: Route): CommandItem[] {
         group: 'navigate',
         keywords: ['ghcr', 'webhook', '队列'],
         hint: href({ name: 'ghcr-webhooks' }),
-        run: () => navigate({ name: 'ghcr-webhooks' }),
+        run: () => goTo({ name: 'ghcr-webhooks' }),
       },
       {
         id: 'queue-ghcr-webhook-inbox',
@@ -140,7 +148,7 @@ export function useBaseCommands(route: Route): CommandItem[] {
         group: 'navigate',
         keywords: ['ghcr', 'webhook', 'inbox', '收件箱'],
         hint: href({ name: 'ghcr-webhook-inbox' }),
-        run: () => navigate({ name: 'ghcr-webhook-inbox' }),
+        run: () => goTo({ name: 'ghcr-webhook-inbox' }),
       },
       {
         id: 'settings-ghcr-webhook-registry',
@@ -148,15 +156,15 @@ export function useBaseCommands(route: Route): CommandItem[] {
         group: 'settings',
         keywords: ['ghcr', 'webhook', 'registry', '维护'],
         hint: href({ name: 'ghcr-webhook-registry' }),
-        run: () => navigate({ name: 'ghcr-webhook-registry' }),
+        run: () => goTo({ name: 'ghcr-webhook-registry' }),
       },
       {
         id: 'navigate-deploy-check',
         title: '部署检查',
-        group: 'page',
+        group: 'navigate',
         keywords: ['deploy-check', '部署', '自检'],
         hint: href({ name: 'deploy-check' }),
-        run: () => navigate({ name: 'deploy-check' }),
+        run: () => goTo({ name: 'deploy-check' }),
       },
     )
 
@@ -198,7 +206,9 @@ export function useBaseCommands(route: Route): CommandItem[] {
       title: '立即应用更新',
       group: 'prefs',
       keywords: ['pwa', 'update', '更新', '刷新'],
-      disabled: !updatePromptVisible,
+      // The bubble is visible for every non-idle phase, but `applyUpdate` only
+      // acts on `ready`; the row follows the command, not the bubble.
+      disabled: updatePhase !== 'ready',
       disabledReason: '当前没有待应用的更新',
       run: () => {
         void applyUpdate()
@@ -225,7 +235,7 @@ export function useBaseCommands(route: Route): CommandItem[] {
           keywords: [...entry.keywords, 'section', '分区'],
           hint: entry.section === currentSection ? '当前' : undefined,
           run: () =>
-            navigate({
+            goTo({
               name: 'service',
               stackId,
               serviceId,
@@ -277,5 +287,5 @@ export function useBaseCommands(route: Route): CommandItem[] {
     }
 
     return commands
-  }, [applyUpdate, checkForUpdates, currentTheme, installCapability, requestPwaInstall, route, updatePromptVisible])
+  }, [applyUpdate, checkForUpdates, currentTheme, installCapability, requestPwaInstall, route, updatePhase])
 }

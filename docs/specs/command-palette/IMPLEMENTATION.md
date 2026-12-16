@@ -41,7 +41,9 @@
 - 意图协议由 `web/tests/serviceActionIntent.test.ts` 覆盖：只被命名的服务读到、写入时带创建时间、未知动作被丢弃并清除、过期意图被丢弃并清除。`useServiceActionIntent` 的挂载行为（就绪前不消费、只触发一次）没有单测，属于 storybook 交互测试之外的空档。
 - `CommandPalette` story：drilldown 段断言二级层级为扁平渲染且无分组容器；panel 段断言点击/右键只打开面板、`data-command-panel` 已置位、视图按 `matchMedia('(max-width: 960px)')` 分别校验挤压（面板宽度 = 预留内边距）或覆盖（内边距 0 且面板宽度等于 `dialog.clientWidth`）、`Esc` 先关面板、`Enter` 在面板内只执行一次并关闭面板。
 - 挤压与覆盖各有其运行位置：story 校验它所在视口的那一支，覆盖模式另由 `test-storybook.mjs` 的交互段在 390×844 下真实打开面板校验；story 在 1280 下永远走不到覆盖分支。对话框有边框，覆盖比对用 `clientWidth`，用外框宽度会差 2px。
+- 面板绑定命令 id 而不是行下标：`PanelReorder` story 在面板打开时让页面重新注册一组命令（插到面板所属行之前），断言面板关闭、`data-command-panel` 不再为 `open`、且没有执行任何命令。该断言可证伪——把 `activePanel` 改回只判断 `panelId !== null` 并取 `activeItem.panel`，`bun run test-storybook` 报 `1/441` 失败并正好在该断言处抛出。
 - 匹配排序、分词命中与禁用项跳过由 `web/tests/commandPalette.test.ts` 覆盖。
+- 基础命令的守卫与命令本身对齐：导航行经 `goTo` 比较 `href(target)` 与当前 `href(route)`，相同即不导航，避免压入重复历史让"返回"看似失效；"立即应用更新"以 `updatePhase` 为 `ready` 为条件（与 `applyUpdate` 的早退判断一致），而不是跟随 `updatePromptVisible`——后者在每个非 idle 阶段都为真，下载中与失败时那一行会显示为可用却静默不生效。部署检查改为归入"导航"分组，与同为全局页面的兄弟行一致。
 - 首页在窄屏与受限宽度下不再挂载搜索输入，改由外壳触发按钮进入面板：`OverviewPage` story 断言窄屏下顶栏触发按钮 `display: none`、抽屉底部触发按钮有可见盒（`getClientRects()`），`test-storybook` 交互段再按可见性断言。裸 `querySelector` 会同时命中被 CSS 隐藏的顶栏按钮与常驻抽屉里的按钮，那种断言恒真。
 - 更新 / 预览 / 回滚的守卫仍由服务详情页既有 handler 与其场景覆盖保证；面板侧只验证意图投递与跳转，没有新增执行路径。
 
