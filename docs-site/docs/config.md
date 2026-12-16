@@ -82,7 +82,7 @@ description: Dockrev API 与 Supervisor 运行参数说明。
 | `DOCKREV_SUPERVISOR_HTTP_ADDR` | `0.0.0.0:50884` | Supervisor API 地址 |
 | `DOCKREV_SUPERVISOR_BASE_PATH` | `/supervisor` | 挂载路径 |
 | `DOCKREV_AUTH_MODE` | 必填 | 认证方案，必须与 API 一致 |
-| `DOCKREV_DB_PATH` | 空 | 指向 API 共用的同一份 SQLite；`oidc` 下只读校验登录会话 |
+| `DOCKREV_DB_PATH` | `./data/dockrev.sqlite3` | 指向 API 共用的同一份 SQLite；`oidc` 下只读校验登录会话 |
 | `DOCKREV_AUTH_FORWARD_HEADER_NAME` | `X-Forwarded-User` | Supervisor 读取的 Forward Auth 用户头名 |
 | `DOCKREV_AUTH_GROUP_HEADER_NAME` | `Remote-Groups` | Supervisor 读取的 Forward Auth 组头名 |
 | `DOCKREV_AUTH_ALLOWED_USER` | 空 | Supervisor 允许的单个用户名 |

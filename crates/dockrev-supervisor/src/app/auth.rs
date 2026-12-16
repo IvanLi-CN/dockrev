@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::sync::{Arc, Mutex};
 
 use axum::http::{HeaderMap, HeaderName};
 use rusqlite::{Connection, OpenFlags, OptionalExtension as _};
@@ -9,76 +8,66 @@ use dockrev_common::auth_session as session;
 
 use super::{App, errors::ApiError};
 
-/// Reads Dockrev login sessions from the shared database.
+/// The identity a stored session proves, plus the issuer that minted it.
+type SessionIdentity = (Option<String>, Vec<String>, String);
+
+/// Reads the row the API wrote for this session.
 ///
-/// The console must stay reachable while the API restarts, which is exactly when a
-/// self-upgrade happens, so this never asks the API to validate a session.
-#[derive(Clone, Default)]
-pub(crate) struct SessionStore {
-    connection: Arc<Mutex<Option<Connection>>>,
-}
+/// The console must stay reachable while the API restarts, which is exactly when a self-upgrade
+/// happens, so this never asks the API to validate a session. The connection is opened per
+/// lookup: a cached handle would keep reading a database file that a restore or a re-created
+/// volume replaced underneath it, and that would lock every administrator out until a restart.
+fn active_identity(path: &Path, token_hash: &str) -> Result<Option<SessionIdentity>, ApiError> {
+    let connection =
+        Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|error| {
+            tracing::error!(
+                path = %path.display(),
+                error = %error,
+                "cannot open the Dockrev database for session lookups"
+            );
+            ApiError::internal(anyhow::anyhow!(
+                "cannot read the Dockrev database; login sessions cannot be validated"
+            ))
+        })?;
 
-/// The identity a stored session proves: its username and groups.
-type SessionIdentity = (Option<String>, Vec<String>);
-
-impl SessionStore {
-    fn active_identity(
-        &self,
-        path: &Path,
-        token_hash: &str,
-    ) -> Result<Option<SessionIdentity>, ApiError> {
-        let mut guard = self
-            .connection
-            .lock()
-            .map_err(|_| ApiError::auth_required())?;
-        if guard.is_none() {
-            let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-                .map_err(|error| {
-                    tracing::error!(
-                        path = %path.display(),
-                        error = %error,
-                        "cannot open the Dockrev database for session lookups"
-                    );
-                    ApiError::auth_required()
-                })?;
-            *guard = Some(connection);
-        }
-        let connection = guard.as_ref().expect("connection was just initialised");
-
-        let row = connection
-            .query_row(
-                r#"
-SELECT username, groups_json, created_at, last_seen_at
+    let row = connection
+        .query_row(
+            r#"
+SELECT username, groups_json, created_at, last_seen_at, issuer
 FROM auth_sessions
 WHERE token_hash = ?1
 "#,
-                [token_hash],
-                |row| {
-                    Ok((
-                        row.get::<_, Option<String>>(0)?,
-                        row.get::<_, String>(1)?,
-                        row.get::<_, String>(2)?,
-                        row.get::<_, String>(3)?,
-                    ))
-                },
-            )
-            .optional()
-            .map_err(|error| {
-                tracing::error!(error = %error, "Dockrev session lookup failed");
-                ApiError::auth_required()
-            })?;
+            [token_hash],
+            |row| {
+                Ok((
+                    row.get::<_, Option<String>>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, String>(4)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(|error| {
+            tracing::error!(error = %error, "Dockrev session lookup failed");
+            ApiError::internal(anyhow::anyhow!("the Dockrev session lookup failed"))
+        })?;
 
-        let Some((username, groups_json, created_at, last_seen_at)) = row else {
-            return Ok(None);
-        };
-        if !session::is_active(&created_at, &last_seen_at, session::now()) {
-            return Ok(None);
-        }
-        Ok(Some((
-            username,
-            serde_json::from_str::<Vec<String>>(&groups_json).unwrap_or_default(),
-        )))
+    let Some((username, groups_json, created_at, last_seen_at, issuer)) = row else {
+        return Ok(None);
+    };
+    if !session::is_active(&created_at, &last_seen_at, session::now()) {
+        return Ok(None);
     }
+    let groups = match serde_json::from_str::<Vec<String>>(&groups_json) {
+        Ok(groups) => groups,
+        Err(error) => {
+            tracing::warn!(error = %error, "ignoring an unreadable stored session group list");
+            Vec::new()
+        }
+    };
+    Ok(Some((username, groups, issuer)))
 }
 
 pub(crate) fn require_user(app: &App, headers: &HeaderMap) -> Result<String, ApiError> {
@@ -119,12 +108,21 @@ fn require_forward_user(app: &App, headers: &HeaderMap) -> Result<String, ApiErr
 pub(crate) fn require_session_user(app: &App, headers: &HeaderMap) -> Result<String, ApiError> {
     let token =
         read_cookie(headers, session::SESSION_COOKIE).ok_or_else(ApiError::auth_required)?;
-    let Some((user, groups)) = app
-        .sessions
-        .active_identity(&app.cfg.auth_db_path, &session::hash_token(&token))?
+    let Some((user, groups, issuer)) =
+        active_identity(&app.cfg.auth_db_path, &session::hash_token(&token))?
     else {
         return Err(ApiError::auth_required());
     };
+
+    // A row minted by an identity provider this deployment no longer trusts authorizes nothing.
+    let configured_issuer = app
+        .cfg
+        .auth_oidc_issuer
+        .as_deref()
+        .map(|value| value.trim_end_matches('/'));
+    if configured_issuer != Some(issuer.trim_end_matches('/')) {
+        return Err(ApiError::auth_required());
+    }
 
     if app.cfg.auth_allowed_user.is_none() && app.cfg.auth_allowed_group.is_none() {
         return Err(ApiError::auth_required());
@@ -138,6 +136,9 @@ pub(crate) fn require_session_user(app: &App, headers: &HeaderMap) -> Result<Str
         && groups.iter().any(|group| group == allowed_group)
     {
         return Ok(user.unwrap_or_else(|| format!("group:{allowed_group}")));
+    }
+    if user.is_none() && groups.is_empty() {
+        return Err(ApiError::auth_required());
     }
     Err(ApiError::forbidden())
 }

@@ -81,7 +81,7 @@ When a runtime digest is already known, Docker Hub manifest checks use `HEAD` fi
 | `DOCKREV_SUPERVISOR_HTTP_ADDR` | `0.0.0.0:50884` | Supervisor bind address |
 | `DOCKREV_SUPERVISOR_BASE_PATH` | `/supervisor` | Mounted base path |
 | `DOCKREV_AUTH_MODE` | required | Auth scheme; must match the API |
-| `DOCKREV_DB_PATH` | empty | Shared SQLite database; under `oidc` the supervisor validates login sessions read-only |
+| `DOCKREV_DB_PATH` | `./data/dockrev.sqlite3` | Shared SQLite database; under `oidc` the supervisor validates login sessions read-only |
 | `DOCKREV_AUTH_FORWARD_HEADER_NAME` | `X-Forwarded-User` | Supervisor Forward Auth user header name |
 | `DOCKREV_AUTH_GROUP_HEADER_NAME` | `Remote-Groups` | Supervisor Forward Auth group header name |
 | `DOCKREV_AUTH_ALLOWED_USER` | empty | Single allowed Supervisor username |
@@ -99,4 +99,4 @@ When a runtime digest is already known, Docker Hub manifest checks use `HEAD` fi
 - Under `forward`, ensure trusted Forward Auth header injection
 - Persist DB/state on durable volumes
 - Reduce Docker socket exposure (or use socket proxy)
-- After changes, run `GET /api/deploy-check/report` and `GET /supervisor/health` with an allowlist-matching forwarded identity
+- After changes, run `GET /api/deploy-check/report` and `GET /supervisor/health` as an allowlist-matching identity: a forwarded header under `forward`, or a completed login under `oidc`

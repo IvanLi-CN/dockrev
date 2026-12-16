@@ -49,6 +49,11 @@
       "state_description": "<state that survives program versions or not applicable>",
       "source_program_compatibility_range": "<program versions whose compatibility was evaluated>",
       "evidence": []
+    },
+    "runtime_config": {
+      "change": "<none, compatible, or breaking>",
+      "supported_configuration_range": "<configuration range whose compatibility was evaluated>",
+      "evidence": []
     }
   },
   "release_unit": {

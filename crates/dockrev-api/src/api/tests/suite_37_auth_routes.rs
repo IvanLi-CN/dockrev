@@ -25,22 +25,49 @@ async fn oidc_state(db_path: &str, allowed_user: Option<&str>, issuer: &str) -> 
     state
 }
 
-async fn store_session(state: &Arc<AppState>, token: &str, username: &str) {
-    let stamp = crate::auth_session::format_timestamp(crate::auth_session::now()).unwrap();
+fn session_cookie(token: &str) -> String {
+    format!("{}={token}", crate::auth_session::SESSION_COOKIE)
+}
+
+/// Stores the row the API would have written, aged by the two windows that decide usability.
+async fn store_session_at(
+    state: &Arc<AppState>,
+    token: &str,
+    username: &str,
+    created_ago_seconds: i64,
+    last_seen_ago_seconds: i64,
+) {
+    let now = crate::auth_session::now();
+    let created_at =
+        crate::auth_session::format_timestamp(now - time::Duration::seconds(created_ago_seconds))
+            .unwrap();
+    let last_seen_at =
+        crate::auth_session::format_timestamp(now - time::Duration::seconds(last_seen_ago_seconds))
+            .unwrap();
+    let issuer = state
+        .config
+        .auth_oidc
+        .as_ref()
+        .map(|oidc| oidc.issuer.clone())
+        .unwrap_or_default();
     state
         .db
         .insert_auth_session(crate::auth_session::AuthSessionRecord {
             token_hash: crate::auth_session::hash_token(token),
-            issuer: "https://idp.test".to_string(),
+            issuer,
             subject: format!("subject-{username}"),
             username: Some(username.to_string()),
             groups: Vec::new(),
             avatar_url: None,
-            created_at: stamp.clone(),
-            last_seen_at: stamp,
+            created_at,
+            last_seen_at,
         })
         .await
         .unwrap();
+}
+
+async fn store_session(state: &Arc<AppState>, token: &str, username: &str) {
+    store_session_at(state, token, username, 0, 0).await;
 }
 
 /// Login routes exist only where a login can happen, so a deployment that never logs in must not
@@ -224,4 +251,133 @@ async fn oidc_logout_revokes_the_session_it_was_called_with() {
     assert_eq!(after.status(), 401);
     let body = response_json(after).await;
     assert_eq!(body["error"]["details"]["reason"], "identity_missing");
+}
+
+/// A session goes stale after the idle window even while its absolute lifetime has days left.
+#[tokio::test]
+async fn an_idle_session_is_rejected_before_its_absolute_lifetime_ends() {
+    let state = oidc_state(":memory:", Some("alice"), "https://idp.test").await;
+    let token = "idle-session-token";
+    // Created two hours ago, so the seven-day lifetime is untouched; last seen thirteen hours ago.
+    store_session_at(&state, token, "alice", 2 * 3600, 13 * 3600).await;
+    let app = api::router(state);
+
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/settings")
+                .header("Cookie", session_cookie(token))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 401);
+    let body = response_json(resp).await;
+    assert_eq!(body["error"]["details"]["reason"], "identity_missing");
+}
+
+/// The absolute lifetime applies even to a session that stayed busy the whole time.
+#[tokio::test]
+async fn a_session_past_its_absolute_lifetime_is_rejected_while_still_fresh() {
+    let state = oidc_state(":memory:", Some("alice"), "https://idp.test").await;
+    let token = "aged-session-token";
+    store_session_at(&state, token, "alice", 8 * 24 * 3600, 0).await;
+    let app = api::router(state);
+
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/settings")
+                .header("Cookie", session_cookie(token))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 401);
+}
+
+/// Pointing the deployment at another identity provider must retire the sessions it did not mint.
+#[tokio::test]
+async fn a_session_from_another_issuer_is_rejected_and_forgotten() {
+    let state = oidc_state(":memory:", Some("alice"), "https://idp.test").await;
+    let token = "foreign-issuer-token";
+    let stamp = crate::auth_session::format_timestamp(crate::auth_session::now()).unwrap();
+    state
+        .db
+        .insert_auth_session(crate::auth_session::AuthSessionRecord {
+            token_hash: crate::auth_session::hash_token(token),
+            issuer: "https://previous-idp.test".to_string(),
+            subject: "subject-alice".to_string(),
+            username: Some("alice".to_string()),
+            groups: Vec::new(),
+            avatar_url: None,
+            created_at: stamp.clone(),
+            last_seen_at: stamp,
+        })
+        .await
+        .unwrap();
+    let app = api::router(state.clone());
+
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/settings")
+                .header("Cookie", session_cookie(token))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 401);
+
+    // The row is dropped instead of being re-checked on every request.
+    assert!(
+        state
+            .db
+            .load_auth_session(&crate::auth_session::hash_token(token))
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+/// An authorized request moves the idle deadline forward.
+#[tokio::test]
+async fn an_authorized_request_moves_last_seen_forward() {
+    let state = oidc_state(":memory:", Some("alice"), "https://idp.test").await;
+    let token = "touched-session-token";
+    // One hour into the lifetime, last seen six minutes ago: past the touch interval but usable.
+    store_session_at(&state, token, "alice", 3600, 6 * 60).await;
+    let hash = crate::auth_session::hash_token(token);
+    let before = state
+        .db
+        .load_auth_session(&hash)
+        .await
+        .unwrap()
+        .unwrap()
+        .last_seen_at;
+    let app = api::router(state.clone());
+
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/settings")
+                .header("Cookie", session_cookie(token))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+
+    let after = state
+        .db
+        .load_auth_session(&hash)
+        .await
+        .unwrap()
+        .unwrap()
+        .last_seen_at;
+    assert_ne!(after, before);
 }

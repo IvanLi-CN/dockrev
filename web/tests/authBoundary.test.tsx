@@ -202,6 +202,9 @@ describe('unauthorized page follows the declared scheme', () => {
         details={{
           scheme: 'oidc',
           reason: 'authz_not_administrator',
+          // The server sends the login URL with both conclusions; only a missing identity may
+          // offer the action, so a 403 must render without it.
+          loginUrl: '/api/auth/login',
           currentUser: 'bob',
           currentGroups: ['ops'],
           allowedGroupMasked: 'dockrev-admins',
@@ -216,6 +219,7 @@ describe('unauthorized page follows the declared scheme', () => {
     expect(html).toContain('bob')
     expect(html).toContain('重新加载')
     expect(html).not.toContain('用户头')
+    expect(html).not.toContain('使用身份提供方登录')
   })
 
   test('authz_config_missing names the missing allowlist under every scheme', () => {

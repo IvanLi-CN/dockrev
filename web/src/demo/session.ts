@@ -98,6 +98,7 @@ function demoSchemeFields(scheme: DemoAuthScheme) {
       return {
         scheme,
         authorizationMode: 'user_or_group',
+        allowAnonymousInDev: false,
         loginUrl: '/api/auth/login',
         logoutUrl: '/api/auth/logout',
         identityProviderIssuer: 'https://idp.demo.example.com/realms/dockrev',
@@ -106,6 +107,7 @@ function demoSchemeFields(scheme: DemoAuthScheme) {
       return {
         scheme,
         authorizationMode: 'public_mode',
+        allowAnonymousInDev: false,
         loginUrl: null,
         logoutUrl: null,
         identityProviderIssuer: null,
@@ -114,6 +116,7 @@ function demoSchemeFields(scheme: DemoAuthScheme) {
       return {
         scheme,
         authorizationMode: 'user_or_group',
+        allowAnonymousInDev: true,
         loginUrl: null,
         logoutUrl: null,
         identityProviderIssuer: null,

@@ -58,13 +58,13 @@ The hook installer writes a shared Git `post-checkout` hook for linked worktrees
 Backend:
 
 ```bash
-DOCKREV_HTTP_ADDR=127.0.0.1:50883 DOCKREV_DB_PATH=/tmp/dockrev.sqlite3 cargo run -p dockrev-api --bin dockrev
+DOCKREV_AUTH_MODE=public DOCKREV_HTTP_ADDR=127.0.0.1:50883 DOCKREV_DB_PATH=/tmp/dockrev.sqlite3 cargo run -p dockrev-api --bin dockrev
 ```
 
 Supervisor (self-upgrade console):
 
 ```bash
-DOCKREV_SUPERVISOR_HTTP_ADDR=127.0.0.1:50884 cargo run -p dockrev-supervisor --bin dockrev-supervisor
+DOCKREV_AUTH_MODE=public DOCKREV_SUPERVISOR_HTTP_ADDR=127.0.0.1:50884 cargo run -p dockrev-supervisor --bin dockrev-supervisor
 ```
 
 Front-end:
@@ -162,6 +162,8 @@ Environment variables (Supervisor):
 
 - `DOCKREV_SUPERVISOR_HTTP_ADDR` (default `0.0.0.0:50884`)
 - `DOCKREV_SUPERVISOR_BASE_PATH` (default `/supervisor`)
+- `DOCKREV_AUTH_MODE` (required) the same single scheme as the API; unset or invalid values fail startup
+- `DOCKREV_DB_PATH` (default `./data/dockrev.sqlite3`) the API database the console validates login sessions against
 - `DOCKREV_SUPERVISOR_TARGET_IMAGE_REPO` (default `ghcr.io/ivanli-cn/dockrev`)
 - `DOCKREV_SUPERVISOR_TARGET_CONTAINER_ID` (optional) override auto-match
 - `DOCKREV_SUPERVISOR_TARGET_COMPOSE_PROJECT` / `DOCKREV_SUPERVISOR_TARGET_COMPOSE_SERVICE` / `DOCKREV_SUPERVISOR_TARGET_COMPOSE_FILES` (optional overrides)

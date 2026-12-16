@@ -26,11 +26,12 @@ ADR 0023 已经固定了产品语义：鉴权只有"已授权"与"未授权"两�
 5. `oidc` 下身份断言来自身份提供方签发的 claim：用户名 claim 由 `DOCKREV_AUTH_OIDC_USER_CLAIM` 指定（默认 `preferred_username`），组 claim 由 `DOCKREV_AUTH_OIDC_GROUPS_CLAIM` 指定（默认 `groups`）。
 6. 多名**管理员**通过组表达；命名单个管理员通过用户名表达。不引入逗号列表。
 7. `forward` 下仍只读请求头；`DOCKREV_AUTH_FORWARD_HEADER_NAME` 与 `DOCKREV_AUTH_GROUP_HEADER_NAME` 保留，只在 `forward` 下有意义。
+8. `oidc` 下必须至少配置一项允许名单，否则启动失败。没有它，身份提供方确认了访问者也永远无法通过判定，实例会稳定地拒绝所有人，而控制台仍提供登录入口——一个只会循环的配置错误。
 
 ### 公开与开发旁路
 
-8. `DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV` 保留，默认值从 `true` 改为 `false`，且只在 `MODE=forward` 下生效。文档把它写成开发期逃生口，不是可部署的鉴权路径。
-9. 开发期无鉴权启动由根 `package.json` 的 `api:dev` 脚本承担，它设置 `DOCKREV_AUTH_MODE=public`，不使用匿名旁路。
+9. `DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV` 保留，默认值从 `true` 改为 `false`，且只在 `MODE=forward` 下生效。文档把它写成开发期逃生口，不是可部署的鉴权路径。
+10. 开发期无鉴权启动由根 `package.json` 的 `api:dev` 脚本承担，它设置 `DOCKREV_AUTH_MODE=public`，不使用匿名旁路。
 
 ### OIDC
 
@@ -77,7 +78,8 @@ ADR 0023 已经固定了产品语义：鉴权只有"已授权"与"未授权"两�
 - 允许名单仍为单值：需要多名管理员时必须依赖身份提供方下发组；身份提供方不下发组 claim 时，只有用户名那一项能命中。
 - supervisor 新增 `rusqlite` 依赖并绑定 `auth_sessions` 表结构，两份二进制共享一张表；列集必须保持最小。
 - 前端多处写死 "Forward Auth" 的文案（身份来源标签、未授权页说明、设置页卡片）必须改为随方案变化，否则 `MODE=oidc` 或 `MODE=public` 下界面在说谎。
-- `deploy/docker-compose.yml` 中显式写 `DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV: "false"` 的行在默认值翻转后成为冗余。
+- `deploy/docker-compose.yml` 那套本地拓扑前面没有身份提供方，所以它的 mode 与匿名旁路都写成可覆盖的插值（默认 `forward` + `false`），把本地可用性变成显式选择而不是隐式默认。
+- 会话记录的身份提供方必须与当前配置一致：把 `DOCKREV_AUTH_OIDC_ISSUER` 指向另一个提供方后，旧会话在下一次请求即失效，而不是继续有效到其生命周期结束。
 
 ## Verification
 
@@ -86,6 +88,8 @@ ADR 0023 已经固定了产品语义：鉴权只有"已授权"与"未授权"两�
 - `MODE=oidc`：未带会话的请求 `401`；完成一次登录后同一浏览器可用；认证成功但不在名单内的身份 `403 forbidden`；登出后立即 `401`。
 - `MODE=public`：任意请求可用，`/api/settings` 的 `authorizationMode` 为 `public_mode`，顶栏显示来源为公开模式。
 - `MODE=oidc` 下重启 Dockrev 后既有会话仍有效；自升级期间 supervisor 页面可达且鉴权结论与 API 一致。
+- `MODE=oidc` 未配置允许名单时进程启动失败，报错指出缺少的变量。
+- 一次登录换取会话的 token 请求用标准 Base64 携带客户端凭据；严格实现的 token 端点可以接受。
 - 前端对 `401 auth_required` 与 `403 forbidden` 都渲染阻断页，且文案随方案变化。
 
 ## References

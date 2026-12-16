@@ -142,6 +142,17 @@ impl Config {
             );
         }
 
+        // A login that can never be authorized is a configuration mistake, not a state to run in:
+        // the identity provider would confirm the visitor and every request would still be refused.
+        if auth_scheme == AuthScheme::Oidc
+            && auth_allowed_user.is_none()
+            && auth_allowed_group.is_none()
+        {
+            return Err(anyhow::anyhow!(
+                "DOCKREV_AUTH_MODE=oidc requires DOCKREV_AUTH_ALLOWED_USER or DOCKREV_AUTH_ALLOWED_GROUP"
+            ));
+        }
+
         let auth_oidc = oidc_config_from_env(auth_scheme, auth_allowed_group.is_some())?;
 
         let self_upgrade_url = match std::env::var("DOCKREV_SELF_UPGRADE_URL") {

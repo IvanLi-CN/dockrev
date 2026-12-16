@@ -19,7 +19,9 @@ mkdir -p data
 cp ~/.docker/config.json data/docker-config.json
 # If you rely on Docker contexts, point DOCKREV_DOCKER_CONFIG at a real config.json path instead of a renamed copy.
 
-docker compose up --build
+# Nothing in front of this gateway supplies an identity, so the local topology runs in the
+# explicitly declared public mode. A real deployment uses forward with an allowlist, or oidc.
+DOCKREV_AUTH_MODE=public docker compose up --build
 ```
 
 Open:

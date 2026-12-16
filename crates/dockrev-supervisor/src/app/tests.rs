@@ -648,31 +648,22 @@ async fn test_app_for_session_auth(
 fn insert_session_row(
     db_path: &std::path::Path,
     token: &str,
+    issuer: &str,
     created_at: &str,
     last_seen_at: &str,
 ) {
     let connection = rusqlite::Connection::open(db_path).unwrap();
     connection
-        .execute_batch(
-            "CREATE TABLE IF NOT EXISTS auth_sessions (
-  token_hash TEXT PRIMARY KEY NOT NULL,
-  issuer TEXT NOT NULL,
-  subject TEXT NOT NULL,
-  username TEXT,
-  groups_json TEXT NOT NULL,
-  avatar_url TEXT,
-  created_at TEXT NOT NULL,
-  last_seen_at TEXT NOT NULL
-);",
-        )
+        .execute_batch(dockrev_common::auth_session::SESSION_SCHEMA_SQL)
         .unwrap();
     connection
         .execute(
             "INSERT INTO auth_sessions
              (token_hash, issuer, subject, username, groups_json, avatar_url, created_at, last_seen_at)
-             VALUES (?1, 'https://idp.test', 'subject-1', 'alice', '[]', NULL, ?2, ?3)",
+             VALUES (?1, ?2, 'subject-1', 'alice', '[]', NULL, ?3, ?4)",
             rusqlite::params![
                 dockrev_common::auth_session::hash_token(token),
+                issuer,
                 created_at,
                 last_seen_at
             ],
@@ -729,7 +720,7 @@ async fn supervisor_auth_reads_an_active_oidc_session_from_the_shared_database()
 
     let now = dockrev_common::auth_session::now();
     let stamp = dockrev_common::auth_session::format_timestamp(now).unwrap();
-    insert_session_row(&db_path, "active-token", &stamp, &stamp);
+    insert_session_row(&db_path, "active-token", "https://idp.test", &stamp, &stamp);
 
     let mut headers = HeaderMap::new();
     headers.insert(
@@ -761,25 +752,55 @@ async fn supervisor_auth_reads_an_active_oidc_session_from_the_shared_database()
     // Past its absolute lifetime a stored row stops being a usable session.
     let expired =
         dockrev_common::auth_session::format_timestamp(now - time::Duration::days(8)).unwrap();
-    insert_session_row(&db_path, "expired-token", &expired, &expired);
-    let mut expired_headers = HeaderMap::new();
-    expired_headers.insert(
-        "Cookie",
-        format!(
-            "{}={}",
-            dockrev_common::auth_session::SESSION_COOKIE,
-            "expired-token"
-        )
-        .parse()
-        .unwrap(),
+    insert_session_row(
+        &db_path,
+        "expired-token",
+        "https://idp.test",
+        &expired,
+        &expired,
     );
-    let app = test_app_for_session_auth(db_path, Some("alice")).await;
-    assert_eq!(
-        require_session_user(app.as_ref(), &expired_headers)
-            .unwrap_err()
-            .code,
-        "auth_required"
+    // Idle past the window while the absolute lifetime still has days left.
+    let created_earlier =
+        dockrev_common::auth_session::format_timestamp(now - time::Duration::hours(2)).unwrap();
+    let last_seen_earlier =
+        dockrev_common::auth_session::format_timestamp(now - time::Duration::hours(13)).unwrap();
+    insert_session_row(
+        &db_path,
+        "idle-token",
+        "https://idp.test",
+        &created_earlier,
+        &last_seen_earlier,
     );
+    // A row minted by another identity provider authorizes nothing here.
+    insert_session_row(
+        &db_path,
+        "foreign-token",
+        "https://other.test",
+        &stamp,
+        &stamp,
+    );
+
+    for (token, reason) in [
+        ("expired-token", "past its absolute lifetime"),
+        ("idle-token", "idle past its idle window"),
+        ("foreign-token", "minted by another issuer"),
+    ] {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "Cookie",
+            format!("{}={token}", dockrev_common::auth_session::SESSION_COOKIE)
+                .parse()
+                .unwrap(),
+        );
+        let app = test_app_for_session_auth(db_path.clone(), Some("alice")).await;
+        assert_eq!(
+            require_session_user(app.as_ref(), &headers)
+                .unwrap_err()
+                .code,
+            "auth_required",
+            "{token} should be rejected because it is {reason}",
+        );
+    }
 }
 
 #[tokio::test]

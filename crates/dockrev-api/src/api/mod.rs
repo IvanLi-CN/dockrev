@@ -1057,6 +1057,17 @@ async fn current_assertion(
         let _ = state.db.delete_auth_session(&token_hash).await;
         return Ok(IdentityAssertion::default());
     }
+    // A session minted by an identity provider this deployment no longer trusts must not keep
+    // working for the rest of its lifetime, so the stored issuer has to match the configured one.
+    let configured_issuer = state
+        .config
+        .auth_oidc
+        .as_ref()
+        .map(|oidc| oidc.issuer.trim_end_matches('/'));
+    if configured_issuer != Some(record.issuer.trim_end_matches('/')) {
+        let _ = state.db.delete_auth_session(&token_hash).await;
+        return Ok(IdentityAssertion::default());
+    }
     if auth_session::needs_touch(&record.last_seen_at, now)
         && let Some(stamp) = auth_session::format_timestamp(now)
     {
@@ -1088,6 +1099,7 @@ fn authz_error(state: &AppState, failure: AuthzFailure) -> ApiError {
         "avatarUrl": failure.avatar_url,
         "authorizationMode": auth_view.authorization_mode,
         "loginUrl": auth_view.login_url,
+        "identityProviderIssuer": auth_view.identity_provider_issuer,
     });
 
     match failure.conclusion {

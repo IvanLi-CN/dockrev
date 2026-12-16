@@ -71,13 +71,13 @@ bun run bootstrap:worktree
 ### 后端
 
 ```bash
-DOCKREV_HTTP_ADDR=127.0.0.1:50883 DOCKREV_DB_PATH=/tmp/dockrev.sqlite3 cargo run -p dockrev-api --bin dockrev
+DOCKREV_AUTH_MODE=public DOCKREV_HTTP_ADDR=127.0.0.1:50883 DOCKREV_DB_PATH=/tmp/dockrev.sqlite3 cargo run -p dockrev-api --bin dockrev
 ```
 
 ### Supervisor
 
 ```bash
-DOCKREV_SUPERVISOR_HTTP_ADDR=127.0.0.1:50884 cargo run -p dockrev-supervisor --bin dockrev-supervisor
+DOCKREV_AUTH_MODE=public DOCKREV_SUPERVISOR_HTTP_ADDR=127.0.0.1:50884 cargo run -p dockrev-supervisor --bin dockrev-supervisor
 ```
 
 ### 前端
@@ -97,4 +97,4 @@ bun run dev
 
 - 容器启动失败：`docker compose logs --tail=200`
 - API 不通：确认 `50883` 未被占用（`lsof -iTCP:50883 -sTCP:LISTEN -n -P`）
-- 页面 401：检查反向代理是否注入了 `X-Forwarded-User`（以及你配置的组头，如 `Remote-Groups`），并确认 Dockrev 允许的用户/组配置正确
+-- 页面 401：按 `DOCKREV_AUTH_MODE` 排查——`forward` 检查入口代理是否注入了 `X-Forwarded-User`（以及组头，如 `Remote-Groups`），`oidc` 检查登录会话与 allowlist，`public` 下不应出现认证拒绝

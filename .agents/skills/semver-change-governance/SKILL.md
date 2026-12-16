@@ -16,7 +16,7 @@ Use this project policy when a release unit may change a public API or durable s
 
 ## Workflow
 
-1. Define the release unit and record separate `public_api` and `persistent_state` impacts in `assets/templates/version-impact-record.example.json`.
+1. Define the release unit and record separate `public_api`, `persistent_state`, and `runtime_config` impacts in `assets/templates/version-impact-record.example.json`.
 2. Classify each contract as `patch`, `minor`, or `major` using compatibility evidence. Reclassify when scope or supported versions change.
 3. Before release, verify every member and set the release unit to the highest verified impact.
 

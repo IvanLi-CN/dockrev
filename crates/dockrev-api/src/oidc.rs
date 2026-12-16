@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
 use base64::Engine as _;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use ring::digest;
 use ring::rand::{SecureRandom as _, SystemRandom};
 use ring::signature::{
@@ -28,6 +28,9 @@ const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(10);
 const LOGIN_ATTEMPT_TTL: Duration = Duration::from_secs(10 * 60);
 const MAX_LOGIN_ATTEMPTS: usize = 128;
 const CLOCK_LEEWAY_SECONDS: i64 = 60;
+/// Minimum gap between two signing-key fetches. A token with a bad signature refreshes the cache
+/// once, and this bound keeps that from becoming an unauthenticated fetch amplifier.
+const SIGNING_KEY_REFRESH_MIN_INTERVAL: Duration = Duration::from_secs(60);
 
 /// The identity an ID token proved, before any allowlist decision.
 pub struct LoginIdentity {
@@ -103,6 +106,7 @@ pub struct OidcProvider {
     http: reqwest::Client,
     discovery: RwLock<Option<Arc<DiscoveryDocument>>>,
     signing_keys: RwLock<Option<Arc<Vec<Jwk>>>>,
+    keys_fetched_at: Mutex<Option<Instant>>,
     attempts: Mutex<HashMap<String, PendingLogin>>,
 }
 
@@ -120,6 +124,7 @@ impl OidcProvider {
             http,
             discovery: RwLock::new(None),
             signing_keys: RwLock::new(None),
+            keys_fetched_at: Mutex::new(None),
             attempts: Mutex::new(HashMap::new()),
         })
     }
@@ -169,21 +174,11 @@ impl OidcProvider {
             ("code_verifier", &pending.pkce_verifier),
             ("client_id", &self.config.client_id),
         ];
-        let credentials = format!(
-            "{}:{}",
-            url::form_urlencoded::byte_serialize(self.config.client_id.as_bytes())
-                .collect::<String>(),
-            url::form_urlencoded::byte_serialize(self.config.client_secret.as_bytes())
-                .collect::<String>(),
-        );
-
+        let authorization = basic_authorization(&self.config.client_id, &self.config.client_secret);
         let response = self
             .http
             .post(&document.token_endpoint)
-            .header(
-                reqwest::header::AUTHORIZATION,
-                format!("Basic {}", URL_SAFE_NO_PAD.encode(credentials.as_bytes())),
-            )
+            .header(reqwest::header::AUTHORIZATION, authorization)
             .header(reqwest::header::ACCEPT, "application/json")
             .form(&form)
             .send()
@@ -245,8 +240,20 @@ impl OidcProvider {
     }
 
     async fn signing_keys(&self, refresh: bool) -> anyhow::Result<Arc<Vec<Jwk>>> {
-        if !refresh && let Some(keys) = self.signing_keys.read().await.as_ref() {
-            return Ok(Arc::clone(keys));
+        let cached = self.signing_keys.read().await.clone();
+        if let Some(keys) = cached {
+            // Refreshing is only worth a request once the cache has aged: callers use it to pick up
+            // rotated material, and an unauthenticated caller must not turn that into one fetch
+            // per request.
+            let stale = self
+                .keys_fetched_at
+                .lock()
+                .ok()
+                .and_then(|fetched| *fetched)
+                .is_none_or(|fetched| fetched.elapsed() >= SIGNING_KEY_REFRESH_MIN_INTERVAL);
+            if !refresh || !stale {
+                return Ok(keys);
+            }
         }
         let document = self.discovery().await?;
         let published: JwksDocument = self
@@ -273,6 +280,9 @@ impl OidcProvider {
         }
         let mut guard = self.signing_keys.write().await;
         *guard = Some(Arc::clone(&keys));
+        if let Ok(mut fetched) = self.keys_fetched_at.lock() {
+            *fetched = Some(Instant::now());
+        }
         Ok(keys)
     }
 
@@ -290,7 +300,7 @@ impl OidcProvider {
         let kid = parts.header.get("kid").and_then(Value::as_str);
 
         let mut keys = self.signing_keys(false).await?;
-        let key = match select_key(&keys, kid, &algorithm) {
+        let mut key = match select_key(&keys, kid, &algorithm) {
             Some(key) => key,
             None => {
                 // The identity provider may have rotated its keys since the last fetch.
@@ -300,7 +310,18 @@ impl OidcProvider {
                 })?
             }
         };
-        key.verify(parts.signing_input.as_bytes(), &parts.signature)?;
+        if key
+            .verify(parts.signing_input.as_bytes(), &parts.signature)
+            .is_err()
+        {
+            // A provider may publish rotated material under a `kid` it already used, which shows up
+            // as a signature failure rather than a missing key. Re-fetch once and retry.
+            keys = self.signing_keys(true).await?;
+            key = select_key(&keys, kid, &algorithm).ok_or_else(|| {
+                anyhow::anyhow!("identity provider has no signing key for this ID token")
+            })?;
+            key.verify(parts.signing_input.as_bytes(), &parts.signature)?;
+        }
 
         validate_claims(
             &parts.claims,
@@ -422,6 +443,20 @@ impl JwsParts {
                 .ok_or_else(|| anyhow::anyhow!("ID token signature is not base64url"))?,
         })
     }
+}
+
+/// The `Authorization: Basic` value for the token endpoint.
+///
+/// RFC 7617 carries the client credentials in standard Base64 (RFC 4648 section 4, the `+`/`/`
+/// alphabet with padding). The token form only repeats the client id, so this header is the only
+/// place a token endpoint learns the secret.
+fn basic_authorization(client_id: &str, client_secret: &str) -> String {
+    let credentials = format!(
+        "{}:{}",
+        url::form_urlencoded::byte_serialize(client_id.as_bytes()).collect::<String>(),
+        url::form_urlencoded::byte_serialize(client_secret.as_bytes()).collect::<String>(),
+    );
+    format!("Basic {}", STANDARD.encode(credentials.as_bytes()))
 }
 
 fn select_key(keys: &[Jwk], kid: Option<&str>, algorithm: &str) -> Option<Jwk> {
@@ -743,5 +778,16 @@ mod tests {
         );
         assert!(string_list_claim(&json!({"groups": 42}), "groups").is_empty());
         assert!(string_list_claim(&json!({}), "groups").is_empty());
+    }
+
+    #[test]
+    fn basic_authorization_uses_standard_base64_with_padding() {
+        let header = basic_authorization("dockrev", "secret");
+        let encoded = header.strip_prefix("Basic ").expect("basic scheme");
+        // Fourteen credential bytes encode to twenty characters including the padding the standard
+        // alphabet requires. base64url omits it, and a strict token endpoint rejects that.
+        assert_eq!(encoded.len() % 4, 0);
+        let decoded = STANDARD.decode(encoded).expect("standard base64");
+        assert_eq!(decoded, b"dockrev:secret");
     }
 }

@@ -19,6 +19,24 @@ pub const SESSION_IDLE_SECONDS: i64 = 12 * 60 * 60;
 /// Minimum gap between two `last_seen_at` writes for the same session.
 pub const SESSION_TOUCH_SECONDS: i64 = 5 * 60;
 
+/// The `auth_sessions` table as every consumer sees it.
+///
+/// The API owns the migration, but the supervisor opens the same rows read-only and its tests
+/// build the table directly, so one definition keeps all three in step.
+pub const SESSION_SCHEMA_SQL: &str = r#"
+CREATE TABLE IF NOT EXISTS auth_sessions (
+  token_hash TEXT PRIMARY KEY NOT NULL,
+  issuer TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  username TEXT,
+  groups_json TEXT NOT NULL,
+  avatar_url TEXT,
+  created_at TEXT NOT NULL,
+  last_seen_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_auth_sessions_last_seen_at ON auth_sessions (last_seen_at);
+"#;
+
 /// Creates a new opaque session token. Only the hash is ever stored.
 pub fn new_token() -> Option<String> {
     let mut bytes = [0u8; 32];

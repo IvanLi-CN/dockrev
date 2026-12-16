@@ -55,6 +55,7 @@ export function mockAuthzRejection(
           currentGroups: auth?.currentGroups ?? [],
           avatarUrl: null,
           authorizationMode: auth?.authorizationMode ?? 'user_or_group',
+          identityProviderIssuer: auth?.identityProviderIssuer ?? null,
         },
       },
     },

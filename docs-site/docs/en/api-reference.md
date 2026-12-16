@@ -30,7 +30,17 @@ This page documents every HTTP route exposed in:
 | GET | `/api/health` | Public | Health probe | `200` |
 | GET | `/api/version` | Public | Effective app version | `200` |
 
-### 2) Stacks / Services / Version inference
+### 2) Authentication (present only under `DOCKREV_AUTH_MODE=oidc`)
+
+None of the three routes checks an identity: login must stay reachable anonymously, and logout only clears the session the caller already has.
+
+| Method | Path | Auth | Purpose | Key status codes |
+| --- | --- | --- | --- | --- |
+| GET | `/api/auth/login` | Public (oidc only) | Redirect to the identity provider with `state`, `nonce`, and a PKCE challenge | `303` |
+| GET | `/api/auth/callback` | Public (oidc only) | Verify the authorization code and ID token, store the session, set the cookie | `303` `400` |
+| POST | `/api/auth/logout` | Public (oidc only) | Delete the current login session and clear the cookie | `303` |
+
+### 3) Stacks / Services / Version inference
 
 | Method | Path | Auth | Purpose | Key status codes |
 | --- | --- | --- | --- | --- |
@@ -49,7 +59,7 @@ This page documents every HTTP route exposed in:
 | GET | `/api/version-inference/overview` | Protected | Version inference overview | `200` `401` |
 | GET | `/api/version-inference/events` | Protected | Version inference SSE stream | `200` `401` |
 
-### 3) Discovery / Check / Runtime scan / Update
+### 4) Discovery / Check / Runtime scan / Update
 
 | Method | Path | Auth | Purpose | Key status codes |
 | --- | --- | --- | --- | --- |
@@ -72,7 +82,7 @@ This page documents every HTTP route exposed in:
   - `POST /api/services/{service_id}/lifecycle` accepts `{ "action": "start" | "stop" | "restart" }`. Compose V2 starts with `up -d --pull never --no-recreate --no-deps`; Compose V1 uses `start`, which only starts an existing container. Neither path pulls an image, replaces an existing container, or starts dependencies. Start is unavailable under Compose V1 when no container exists. Stop and restart use their corresponding Compose commands.
   - Updates, rollbacks, and lifecycle tasks are serialized per service. Conflicts return `409` with `existingJobId`. The Dockrev service does not expose this lifecycle operation.
 
-### 4) Jobs / Events
+### 5) Jobs / Events
 
 | Method | Path | Auth | Purpose | Key status codes |
 | --- | --- | --- | --- | --- |
@@ -81,7 +91,7 @@ This page documents every HTTP route exposed in:
 | GET | `/api/jobs/{job_id}` | Protected | Get single job | `200` `404` `401` |
 | GET | `/api/jobs/{job_id}/events` | Protected | Single job SSE stream | `200` `404` `401` |
 
-### 5) Ignores / Service settings / Notifications / Settings
+### 6) Ignores / Service settings / Notifications / Settings
 
 | Method | Path | Auth | Purpose | Key status codes |
 | --- | --- | --- | --- | --- |
@@ -102,7 +112,7 @@ This page documents every HTTP route exposed in:
   - Web Push adds `title/body` as display-oriented top-level fields for service-worker notifications;
   - rendering is capability-aware: Telegram/Email include code blocks, Web Push is natural-language only (no code blocks).
 
-### 6) GitHub Packages (GHCR) integration
+### 7) GitHub Packages (GHCR) integration
 
 | Method | Path | Auth | Purpose | Key status codes |
 | --- | --- | --- | --- | --- |
@@ -117,7 +127,7 @@ This page documents every HTTP route exposed in:
 | POST | `/api/github-packages/resolve` | Protected | Resolve input to repo candidates | `200` `400` `401` `422` |
 | POST | `/api/github-packages/sync` | Protected | Sync webhook state with GitHub | `200` `400` `401` |
 
-### 7) Web Push / Webhooks / Deploy checks
+### 8) Web Push / Webhooks / Deploy checks
 
 | Method | Path | Auth | Purpose | Key status codes |
 | --- | --- | --- | --- | --- |

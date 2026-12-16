@@ -52,7 +52,10 @@ export function UnauthorizedPage(props: {
 }) {
   const auth = props.details ?? null
   const scheme = normalizeAuthScheme(auth?.scheme)
-  const loginTarget = authNavigationUrl(auth?.loginUrl)
+  // A confirmed identity that is not an administrator cannot fix itself by signing in again, and
+  // the server sends the login URL with both conclusions, so only the missing-identity case offers
+  // the action.
+  const loginTarget = props.status === 403 ? null : authNavigationUrl(auth?.loginUrl)
 
   return (
     <div className="deployWelcomeRoot">

@@ -74,6 +74,16 @@ impl Config {
         let auth_oidc_issuer = std::env::var("DOCKREV_AUTH_OIDC_ISSUER")
             .ok()
             .and_then(non_empty);
+        // Without an allowlist a validated session can never be authorized, so the console would
+        // refuse every request no matter who signs in.
+        if auth_scheme == AuthScheme::Oidc
+            && auth_allowed_user.is_none()
+            && auth_allowed_group.is_none()
+        {
+            return Err(anyhow::anyhow!(
+                "DOCKREV_AUTH_MODE=oidc requires DOCKREV_AUTH_ALLOWED_USER or DOCKREV_AUTH_ALLOWED_GROUP"
+            ));
+        }
         // Session validation reads the same database the API writes; it never calls the API, which
         // is restarting exactly when this console must stay reachable.
         let auth_db_path = std::env::var("DOCKREV_DB_PATH")

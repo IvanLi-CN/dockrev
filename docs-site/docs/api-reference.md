@@ -30,7 +30,17 @@ description: Dockrev API 与 Supervisor API 的全量接口清单。
 | GET | `/api/health` | 公开 | 健康探针 | `200` |
 | GET | `/api/version` | 公开 | 返回 APP 有效版本 | `200` |
 
-### 2) Stacks / Services / Version inference
+### 2) 认证（仅 `DOCKREV_AUTH_MODE=oidc` 下存在）
+
+三个路由都不校验身份：登录要能匿名访问，登出只清除调用方已有的会话。
+
+| 方法 | 路径 | 鉴权 | 用途 | 关键状态码 |
+| --- | --- | --- | --- | --- |
+| GET | `/api/auth/login` | 公开（仅 `oidc`） | 跳转到身份提供方，携带 `state`、`nonce` 与 PKCE 挑战 | `303` |
+| GET | `/api/auth/callback` | 公开（仅 `oidc`） | 校验授权码与 ID token，写入登录会话并下发 cookie | `303` `400` |
+| POST | `/api/auth/logout` | 公开（仅 `oidc`） | 删除当前登录会话并清除 cookie | `303` |
+
+### 3) Stacks / Services / Version inference
 
 | 方法 | 路径 | 鉴权 | 用途 | 关键状态码 |
 | --- | --- | --- | --- | --- |
@@ -51,7 +61,7 @@ description: Dockrev API 与 Supervisor API 的全量接口清单。
 | GET | `/api/version-inference/overview` | 受保护 | 版本推断总览 | `200` `401` |
 | GET | `/api/version-inference/events` | 受保护 | 版本推断事件流（SSE） | `200` `401` |
 
-### 3) Discovery / Check / Runtime scan / Update
+### 4) Discovery / Check / Runtime scan / Update
 
 | 方法 | 路径 | 鉴权 | 用途 | 关键状态码 |
 | --- | --- | --- | --- | --- |
@@ -77,7 +87,7 @@ description: Dockrev API 与 Supervisor API 的全量接口清单。
   - `POST /api/services/{service_id}/lifecycle` 请求体为 `{ "action": "start" | "stop" | "restart" }`。Compose V2 启动执行 `up -d --pull never --no-recreate --no-deps`，Compose V1 执行 `start`（仅启动已有容器）；两者都不会拉取镜像、替换已有容器或启动依赖服务。Compose V1 不存在容器时返回不可用。停止和重启分别执行对应 Compose 命令。
   - Stack 生命周期锁定其中全部服务，与 update、rollback 和 service lifecycle 双向互斥；冲突返回 `409` 和 `existingJobId`。Dockrev 自身服务以及包含 Dockrev 的 Stack 不支持普通生命周期接口。
 
-### 4) Jobs / Events
+### 5) Jobs / Events
 
 | 方法 | 路径 | 鉴权 | 用途 | 关键状态码 |
 | --- | --- | --- | --- | --- |
@@ -86,7 +96,7 @@ description: Dockrev API 与 Supervisor API 的全量接口清单。
 | GET | `/api/jobs/{job_id}` | 受保护 | 单作业详情 | `200` `404` `401` |
 | GET | `/api/jobs/{job_id}/events` | 受保护 | 单作业事件流（SSE） | `200` `404` `401` |
 
-### 5) Ignores / Service settings / Notifications / Settings
+### 6) Ignores / Service settings / Notifications / Settings
 
 | 方法 | 路径 | 鉴权 | 用途 | 关键状态码 |
 | --- | --- | --- | --- | --- |
@@ -107,7 +117,7 @@ description: Dockrev API 与 Supervisor API 的全量接口清单。
   - Web Push 会额外附带顶层 `title/body`，用于 Service Worker 直接展示通知。
   - 文本渲染按通道能力：Telegram/Email 带代码块，Web Push 仅自然语言（无代码块）。
 
-### 6) GitHub Packages (GHCR) integration
+### 7) GitHub Packages (GHCR) integration
 
 | 方法 | 路径 | 鉴权 | 用途 | 关键状态码 |
 | --- | --- | --- | --- | --- |
@@ -133,7 +143,7 @@ description: Dockrev API 与 Supervisor API 的全量接口清单。
 - 未提供 cursor 时，默认 tail-follow：从当前最新 delivery event id 开始，仅追随后续新事件。
 - 建议前端在收到 delivery 事件或 error 事件后重新请求当前收件箱列表，以保持分页、筛选和 summary 一致。
 
-### 7) Web Push / Webhooks / Deploy checks
+### 8) Web Push / Webhooks / Deploy checks
 
 | 方法 | 路径 | 鉴权 | 用途 | 关键状态码 |
 | --- | --- | --- | --- | --- |
