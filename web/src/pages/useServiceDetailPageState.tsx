@@ -884,11 +884,8 @@ export function useServiceDetailPageState(props: {
     // not gated by the deploy check, which judges a real update.
     const common = busy || applySubmitting ? '服务正在执行其他操作，稍后再试。' : undefined
     const blocked =
-      // Dockrev upgrades itself through the supervisor, so the page never offers
-      // these three actions for that service; the palette must not either.
-      (service && isDockrevService(service)
-        ? '该服务使用自我升级入口，请改用「升级 Dockrev」。'
-        : undefined) ??
+      // Dockrev upgrades through the supervisor, so its rows never reach here.
+      (service && isDockrevService(service) ? '该服务使用自我升级入口，请改用「升级 Dockrev」。' : undefined) ??
       (request.action === 'preview'
         ? (common ?? serviceCandidateBlockedReason(service))
         : (serviceOperationBusyReason(activeOperationOwner, activeOperation?.action) ??
