@@ -80,8 +80,12 @@ function decayFactor(elapsedMs: number): number {
 export function recordCommandUse(key: string, now: number = Date.now()) {
   const all = readMerged()
   const previous = all[key]
-  const uses = previous ? previous.uses * decayFactor(now - previous.at) : 0
-  writeAll({ ...all, [key]: { uses: uses + 1, at: now } })
+  // A clock that steps backwards would make the exponent positive and multiply
+  // the count instead of decaying it; the stored stamp stays monotonic because
+  // the cross-tab merge picks the newer entry by it.
+  const at = previous ? Math.max(now, previous.at) : now
+  const uses = previous ? previous.uses * decayFactor(at - previous.at) : 0
+  writeAll({ ...all, [key]: { uses: uses + 1, at } })
 }
 
 /** Current scores, decayed to `now`. Missing kinds score 0. */
@@ -89,7 +93,7 @@ export function commandUsageScores(now: number = Date.now()): Record<string, num
   const all = readAll()
   const scores: Record<string, number> = {}
   for (const [key, entry] of Object.entries(all)) {
-    scores[key] = entry.uses * decayFactor(now - entry.at)
+    scores[key] = entry.uses * decayFactor(Math.max(0, now - entry.at))
   }
   return scores
 }

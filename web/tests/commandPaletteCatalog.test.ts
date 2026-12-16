@@ -171,6 +171,15 @@ describe('command palette catalog', () => {
     expect(order.indexOf('settings')).toBeLessThan(order.indexOf('backup'))
   })
 
+  test('a clock that steps backwards cannot inflate a count', () => {
+    const start = 2_000_000
+    recordCommandUse('logs', start)
+    // Two half-lives earlier: a negative elapsed multiplies instead of decaying.
+    recordCommandUse('logs', start - 2 * COMMAND_USAGE_HALF_LIFE_MS)
+
+    expect(commandUsageScores(start).logs).toBeCloseTo(2, 6)
+  })
+
   test('drills a service into its actions and routes them through the injected actions', () => {
     const deps = actions()
     const [service] = buildCatalogCommands([navItem('api', 'web', { href: 'https://api.test' })], deps)
