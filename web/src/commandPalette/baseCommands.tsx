@@ -195,7 +195,9 @@ export function useBaseCommands(route: Route): CommandItem[] {
       group: 'prefs',
       keywords: ['install', 'pwa', '安装'],
       disabled: !installCapability,
-      disabledReason: '当前浏览器不支持应用安装',
+      // The same null covers an unsupported browser and an already-installed
+      // app, so the reason must not claim only the first.
+      disabledReason: '应用已安装，或当前浏览器不支持安装',
       run: () => {
         void requestPwaInstall()
       },
