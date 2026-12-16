@@ -10,7 +10,7 @@ const DEFAULT_OUTDIR = path.resolve(SCRIPT_DIR, "../storybook-static");
 const DEFAULT_PORT = 50887;
 const STORIES_REQUIRING_PLAY_SUCCESS = [
   "components-commandpalette--interaction",
-  "components-commandpalette--drilldown",
+  "components-commandpalette--drill-down",
   "components-commandpalette--panel",
   "components-commandpalette--scroll",
   "components-notificationcenter--desktop",

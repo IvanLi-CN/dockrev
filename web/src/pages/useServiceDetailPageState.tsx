@@ -15,12 +15,12 @@ import { imageRepoFromImageRef } from '../imageRepo'
 import { publishServiceTreeRefresh } from '../serviceTreeRefresh'
 import { useServiceActionIntent } from '../serviceActionIntent'
 import { describeServiceOperationProgress } from '../serviceOperationProgress'
-import { activeServiceOperation, conflictingJobId, dockrevSelfUpgradeBusyReason, errorMessage, isDockrevService, normalizeMaybeDigest, openSelfUpgradeUrl, rollbackTargetMatchesServiceDigest, rollbackUnavailableReasonLabel, ROLLBACK_TARGET_REFRESH_HINT, scanHasFailures, scanIsComplete, serviceOperationOwner, svcTone, useRollbackTargetInvariantWarning } from './serviceDetailUtils'
+import { activeServiceOperation, conflictingJobId, dockrevSelfUpgradeBusyReason, errorMessage, isDockrevService, normalizeMaybeDigest, openSelfUpgradeUrl, rollbackTargetMatchesServiceDigest, rollbackUnavailableReasonLabel, ROLLBACK_TARGET_REFRESH_HINT, scanHasFailures, scanIsComplete, serviceCandidateBlockedReason, serviceOperationBusyReason, serviceOperationOwner, svcTone, useRollbackTargetInvariantWarning } from './serviceDetailUtils'
 import { navigate } from '../routes'
 import { selfUpgradeBaseUrl } from '../runtimeConfig'
 import { Button, Mono } from '../ui'
 import { UPDATE_JOB_SETTLED_EVENT, resolveUpdateActionTargetKey, useUpdateActionTracker, type UpdateActionTargetKey, type UpdateJobSettledDetail } from '../updateActionTracking'
-import { blockedReasonFor, isSemverDowngradeAnomaly, serviceRowStatus } from '../updateStatus'
+import { isSemverDowngradeAnomaly, serviceRowStatus } from '../updateStatus'
 import { buildUpdateServiceTarget } from '../updateTargets'
 import { useManagementEventBatch } from '../managementEvents'
 import { usePageResumeRefresh } from '../usePageResumeRefresh'
@@ -872,6 +872,22 @@ export function useServiceDetailPageState(props: {
   // The command palette asks for an action instead of reaching into this page's
   // guards: it navigates here, then these handlers decide whether it may run.
   useServiceActionIntent(serviceId, service !== null, (request) => {
+    // The palette only knows the catalog snapshot, so the page re-applies its own
+    // pre-submit restrictions instead of trusting the row the operator picked.
+    const blocked =
+      serviceOperationBusyReason(activeOperationOwner, activeOperation?.action) ??
+      (busy || applySubmitting ? '服务正在执行其他操作，稍后再试。' : undefined) ??
+      (request.action === 'rollback'
+        ? rollbackTarget?.available
+          ? undefined
+          : (rollbackUnavailableReasonLabel(rollbackTarget?.unavailableReason) ?? '当前没有可用的回滚目标')
+        : (serviceCandidateBlockedReason(service) ??
+          deployCheckOperationImpactReason(deployCheckReport, 'update', [serviceId, stackId])))
+    if (blocked) {
+      const label = request.action === 'rollback' ? '回滚服务' : request.action === 'update' ? '更新服务' : '预览更新'
+      setError(`命令面板的「${label}」未执行：${blocked}`)
+      return
+    }
     const skipConfirm = request.confirmed
     if (request.action === 'update') requestApplyUpdate({ skipConfirm })
     else if (request.action === 'preview') requestPreviewUpdate()
@@ -898,17 +914,7 @@ export function useServiceDetailPageState(props: {
         </>
       )
     }
-    const candidateReason = !service
-      ? '服务信息加载中'
-      : service.ignore?.matched
-        ? service.ignore.reason ?? '被阻止'
-        : serviceRowStatus(service) === 'blocked'
-          ? blockedReasonFor(service) ?? '被阻止'
-        : !service.candidate
-          ? '无候选版本'
-          : service.candidate.archMatch === 'mismatch'
-            ? '架构不匹配（仅提示，不允许更新）'
-            : undefined
+    const candidateReason = serviceCandidateBlockedReason(service)
     const deployCheckUpdateReason = deployCheckOperationImpactReason(deployCheckReport, 'update', [serviceId, stackId])
     const deployCheckRollbackReason = deployCheckOperationImpactReason(deployCheckReport, 'rollback', [serviceId, stackId])
     const previewDisabled = busy || Boolean(candidateReason)
@@ -924,13 +930,7 @@ export function useServiceDetailPageState(props: {
       ? rollbackActiveJobStatus === 'queued' ? '回滚排队中…' : '回滚中…'
       : rollbackTargetRefreshing ? '回滚信息刷新中…' : '回滚'
     const rollbackDisabled = !activeRollbackJob && (busy || rollbackTargetRefreshing || !rollbackTarget?.available)
-    const operationBusyReason = activeOperationOwner === 'update'
-      ? '服务正在更新，完成后才能启动、停止或重启。'
-      : activeOperationOwner === 'rollback'
-        ? '服务正在回滚，完成后才能启动、停止或重启。'
-        : activeOperationOwner === 'lifecycle'
-          ? `服务正在${activeOperation?.action === 'start' ? '启动' : activeOperation?.action === 'stop' ? '停止' : '重启'}，完成后才能更新或回滚。`
-          : undefined
+    const operationBusyReason = serviceOperationBusyReason(activeOperationOwner, activeOperation?.action)
     const updateGroupDisabledReason = activeOperationOwner === 'lifecycle' ? operationBusyReason : undefined
     const lifecycleGroupDisabledReason = activeOperationOwner === 'update' || activeOperationOwner === 'rollback' ? operationBusyReason : undefined
     const updateItems = [

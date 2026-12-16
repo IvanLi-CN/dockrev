@@ -25,6 +25,14 @@ export type ServiceActionIntentPeek = {
 
 const SERVICE_ACTION_INTENT_KEY = 'dockrev:service:action-intent'
 
+/**
+ * How long a queued intent stays valid. Navigation plus a page load is seconds;
+ * anything older belongs to a visit that never happened and must not fire.
+ */
+export const SERVICE_ACTION_INTENT_TTL_MS = 60_000
+
+type StoredIntent = ServiceActionIntent & { createdAt: number }
+
 export const SERVICE_ACTION_INTENT_EVENT = 'dockrev:service-action-intent'
 
 function storage(): Storage | null {
@@ -46,7 +54,7 @@ function isIntentAction(value: unknown): value is ServiceIntentAction {
  * already showing the service receives the event instead.
  */
 export function requestServiceActionIntent(intent: ServiceActionIntent) {
-  storage()?.setItem(SERVICE_ACTION_INTENT_KEY, JSON.stringify(intent))
+  storage()?.setItem(SERVICE_ACTION_INTENT_KEY, JSON.stringify({ ...intent, createdAt: Date.now() }))
   if (typeof window === 'undefined') return
   window.dispatchEvent(new CustomEvent<ServiceActionIntent>(SERVICE_ACTION_INTENT_EVENT, { detail: intent }))
 }
@@ -54,14 +62,26 @@ export function requestServiceActionIntent(intent: ServiceActionIntent) {
 export function peekServiceActionIntent(serviceId: string): ServiceActionIntentPeek | null {
   const raw = storage()?.getItem(SERVICE_ACTION_INTENT_KEY)
   if (!raw) return null
+  let parsed: Partial<StoredIntent> | null
   try {
-    const parsed = JSON.parse(raw) as Partial<ServiceActionIntent>
-    if (parsed.serviceId !== serviceId) return null
-    if (!isIntentAction(parsed.action)) return null
-    return { action: parsed.action, confirmed: parsed.confirmed === true }
+    parsed = JSON.parse(raw) as Partial<StoredIntent>
   } catch {
+    parsed = null
+  }
+  // Unreadable, unknown or stale: dropped instead of reused. A stale one would
+  // fire an unconfirmed update on an unrelated later visit.
+  if (
+    !parsed ||
+    !isIntentAction(parsed.action) ||
+    typeof parsed.createdAt !== 'number' ||
+    Date.now() - parsed.createdAt > SERVICE_ACTION_INTENT_TTL_MS
+  ) {
+    clearServiceActionIntent()
     return null
   }
+  // Another service's intent belongs to a page that has not mounted yet.
+  if (parsed.serviceId !== serviceId) return null
+  return { action: parsed.action, confirmed: parsed.confirmed === true }
 }
 
 export function clearServiceActionIntent() {
@@ -92,8 +112,11 @@ export function useServiceActionIntent(
       }
     }
     const onIntent = (event: Event) => {
-      const intent = (event as CustomEvent<ServiceActionIntent>).detail
-      if (!intent || intent.serviceId !== serviceId) return
+      // A page that is still loading takes the intent from storage once it is
+      // ready; consuming it here would drop the confirmation on the floor.
+      if (!ready) return
+      const intent = (event as CustomEvent<Partial<ServiceActionIntent>>).detail
+      if (!intent || intent.serviceId !== serviceId || !isIntentAction(intent.action)) return
       clearServiceActionIntent()
       handlerRef.current({ action: intent.action, confirmed: intent.confirmed === true })
     }

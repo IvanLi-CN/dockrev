@@ -26,24 +26,41 @@ function isEntry(value: unknown): value is UsageEntry {
   return typeof entry.uses === 'number' && Number.isFinite(entry.uses) && typeof entry.at === 'number'
 }
 
+function parseStored(): Record<string, UsageEntry> {
+  const parsed: Record<string, UsageEntry> = {}
+  const raw = storage()?.getItem(STORAGE_KEY)
+  if (!raw) return parsed
+  try {
+    const decoded: unknown = JSON.parse(raw)
+    if (typeof decoded === 'object' && decoded !== null) {
+      for (const [key, value] of Object.entries(decoded)) {
+        if (isEntry(value)) parsed[key] = value
+      }
+    }
+  } catch {
+    return {}
+  }
+  return parsed
+}
+
 function readAll(): Record<string, UsageEntry> {
   if (cache) return cache
-  const raw = storage()?.getItem(STORAGE_KEY)
-  let parsed: Record<string, UsageEntry> = {}
-  if (raw) {
-    try {
-      const decoded: unknown = JSON.parse(raw)
-      if (typeof decoded === 'object' && decoded !== null) {
-        for (const [key, value] of Object.entries(decoded)) {
-          if (isEntry(value)) parsed[key] = value
-        }
-      }
-    } catch {
-      parsed = {}
-    }
-  }
+  const parsed = parseStored()
   cache = parsed
   return cache
+}
+
+/**
+ * Newest entry per kind across this tab's cache and what is stored. Another tab
+ * persists the whole map, so recording from a stale cache would erase its kinds.
+ */
+function readMerged(): Record<string, UsageEntry> {
+  const merged = parseStored()
+  for (const [key, entry] of Object.entries(readAll())) {
+    const other = merged[key]
+    if (!other || entry.at >= other.at) merged[key] = entry
+  }
+  return merged
 }
 
 function writeAll(next: Record<string, UsageEntry>) {
@@ -61,7 +78,7 @@ function decayFactor(elapsedMs: number): number {
 
 /** Fold the elapsed decay into the stored count, then add one use. */
 export function recordCommandUse(key: string, now: number = Date.now()) {
-  const all = readAll()
+  const all = readMerged()
   const previous = all[key]
   const uses = previous ? previous.uses * decayFactor(now - previous.at) : 0
   writeAll({ ...all, [key]: { uses: uses + 1, at: now } })

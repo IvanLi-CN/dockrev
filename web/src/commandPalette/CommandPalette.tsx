@@ -142,6 +142,9 @@ function CommandOption(props: {
       )}
       onMouseMove={props.onActivate}
       onMouseDown={(event) => {
+        // Only the primary button activates; a right click on a row without a
+        // panel must not run it, and the panel gesture has its own handler.
+        if (event.button !== 0) return
         event.preventDefault()
         props.onRun()
       }}
@@ -179,7 +182,10 @@ function CommandPaletteDialog() {
   const [trail, setTrail] = useState<readonly ScopeEntry[]>([])
   const [busyId, setBusyId] = useState<string | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
-  const [panelOpen, setPanelOpen] = useState(false)
+  // Which row owns the open panel, not a boolean: the panel belongs to a row, so
+  // moving the cursor closes it by construction instead of leaving a flag that
+  // would swallow the next Escape.
+  const [panelIndex, setPanelIndex] = useState<number | null>(null)
   const listRef = useRef<HTMLDivElement | null>(null)
   const cursorRef = useRef(0)
   // Mouse clicks land on a row that is already on screen, so following them
@@ -220,7 +226,7 @@ function CommandPaletteDialog() {
   const activeItem = visible[selectedIndex]
   // The panel follows the cursor, so moving between rows swaps its content
   // instead of leaving a stale panel behind.
-  const activePanel = panelOpen ? activeItem?.panel : undefined
+  const activePanel = panelIndex === selectedIndex ? activeItem?.panel : undefined
 
   // Keyboard movement has to reveal what comes next, not just the row it lands
   // on; the direction decides whether that look-ahead goes below or above.
@@ -245,7 +251,7 @@ function CommandPaletteDialog() {
     setQuery('')
     setTrail([])
     setFailure(null)
-    setPanelOpen(false)
+    setPanelIndex(null)
   }
 
   const push = (folder: CommandFolder) => {
@@ -253,7 +259,7 @@ function CommandPaletteDialog() {
     setQuery('')
     setActiveIndex(0)
     setFailure(null)
-    setPanelOpen(false)
+    setPanelIndex(null)
     // The replaced list is unrelated to the old scroll offset; keep its head.
     if (listRef.current) listRef.current.scrollTop = 0
     cursorRef.current = 0
@@ -265,7 +271,7 @@ function CommandPaletteDialog() {
     setTrail(trail.slice(0, -1))
     setActiveIndex(0)
     setFailure(null)
-    setPanelOpen(false)
+    setPanelIndex(null)
     if (listRef.current) listRef.current.scrollTop = 0
     cursorRef.current = 0
   }
@@ -317,7 +323,7 @@ function CommandPaletteDialog() {
     if (!item || item.disabled || busyId) return
     if (item.panel) {
       // The panel is the confirmation step, so opening it is the first Enter.
-      setPanelOpen(true)
+      setPanelIndex(index)
       return
     }
     runAt(index)
@@ -329,24 +335,28 @@ function CommandPaletteDialog() {
       active={row.index === selectedIndex}
       busy={busyId === row.item.id}
       row={row}
-      onActivate={() => setActiveIndex(row.index)}
+      onActivate={() => {
+        // A disabled row cannot hold the cursor, so hovering one must not
+        // teleport the selection to the first row.
+        if (!row.item.disabled) setActiveIndex(row.index)
+      }}
       onRun={() => activate(row.index)}
       onEnterPanel={() => {
         setActiveIndex(row.index)
-        setPanelOpen(true)
+        setPanelIndex(row.index)
       }}
     />
   )
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (panelOpen && event.key === 'Enter') {
+    if (activePanel && event.key === 'Enter') {
       event.preventDefault()
       runAt(selectedIndex)
       return
     }
-    if (panelOpen && event.key === 'ArrowLeft') {
+    if (activePanel && event.key === 'ArrowLeft') {
       event.preventDefault()
-      setPanelOpen(false)
+      setPanelIndex(null)
       return
     }
     if (scope && (event.key === 'ArrowLeft' || (event.key === 'Backspace' && query === ''))) {
@@ -361,7 +371,7 @@ function CommandPaletteDialog() {
         push(item)
       } else if (item?.panel) {
         event.preventDefault()
-        setPanelOpen(true)
+        setPanelIndex(selectedIndex)
       }
       return
     }
@@ -408,9 +418,12 @@ function CommandPaletteDialog() {
         // Radix listens for Escape on the document in the capture phase, so the
         // dialog would close before the input sees the key. Each layer is decided
         // here: the side panel first, then one level, then the dialog itself.
-        if (panelOpen) {
+        if (activePanel) {
           event.preventDefault()
-          setPanelOpen(false)
+          setPanelIndex(null)
+          // The panel held the caret; hand it back so the keys keep working.
+          const input = document.getElementById('command-palette-input')
+          if (input instanceof HTMLInputElement) input.focus()
           return
         }
         if (trail.length === 0) return
@@ -443,7 +456,7 @@ function CommandPaletteDialog() {
           onChange={(event) => {
             setQuery(event.target.value)
             setActiveIndex(0)
-            setPanelOpen(false)
+            setPanelIndex(null)
           }}
           onKeyDown={onKeyDown}
         />
@@ -497,7 +510,7 @@ function CommandPaletteDialog() {
         aria-live="polite"
         className={cn(
           'flex items-center gap-3 border-t border-border px-3 py-2 text-[11px]',
-          failure ? 'text-[color:var(--error)]' : 'text-muted-foreground',
+          failure ? 'text-[color:var(--color-error)]' : 'text-muted-foreground',
         )}
       >
         {failure ? (
@@ -546,7 +559,7 @@ function CommandPaletteDialog() {
               aria-label="关闭面板"
               className="inline-flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => {
-                setPanelOpen(false)
+                setPanelIndex(null)
                 // Overlay mode hides the search field, so closing has to hand the
                 // caret back or the palette feels unresponsive.
                 const input = document.getElementById('command-palette-input')

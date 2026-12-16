@@ -15,7 +15,13 @@ import type { CommandFolder, CommandItem } from '../src/commandPalette/types'
 function navItem(
   serviceId: string,
   stackId: string,
-  extra: { serviceName?: string; stackName?: string; href?: string | null; imageRef?: string } = {},
+  extra: {
+    serviceName?: string
+    stackName?: string
+    href?: string | null
+    imageRef?: string
+    candidate?: boolean
+  } = {},
 ): HomepageNavItem {
   return {
     serviceId,
@@ -24,6 +30,10 @@ function navItem(
     stackName: extra.stackName ?? stackId,
     imageRef: extra.imageRef ?? `ghcr.io/acme/${serviceId}:1.0`,
     homepage: { name: extra.serviceName ?? serviceId, href: extra.href ?? null },
+    candidate:
+      extra.candidate === false
+        ? null
+        : { tag: '1.1', resolvedTag: '1.1', digest: 'sha256:candidate', archMatch: 'match', arch: ['amd64'] },
   } as unknown as HomepageNavItem
 }
 
@@ -114,6 +124,26 @@ describe('command palette catalog', () => {
     expect(orders.every((order) => order.length === 13)).toBe(true)
     expect(new Set(orders.map((order) => order.join('|'))).size).toBe(1)
     expect(new Set(orders[0]).size).toBe(13)
+  })
+
+  test('orders the drilled-in rows by recorded use, not by a fixed list', () => {
+    for (let run = 0; run < 5; run += 1) recordCommandUse('copy')
+
+    const [service] = buildCatalogCommands([navItem('api', 'web')], actions())
+    const rows = childrenOf(service)
+
+    expect(rows.slice(0, 2).map((row) => row.title)).toEqual(['打开站点', '打开服务详情'])
+    expect(rows[2]?.title).toBe('复制镜像引用')
+  })
+
+  test('disables update and preview when the service has no candidate', () => {
+    const [service] = buildCatalogCommands([navItem('api', 'web', { candidate: false })], actions())
+    const rows = childrenOf(service)
+
+    expect(find(rows, '更新服务')?.disabled).toBe(true)
+    expect(find(rows, '更新服务')?.disabledReason).toBe('暂无候选版本，无法更新')
+    expect(find(rows, '预览更新')?.disabled).toBe(true)
+    expect(find(rows, '回滚服务')?.disabled).toBe(false)
   })
 
   test('records a use when a row actually runs', () => {

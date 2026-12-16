@@ -364,7 +364,7 @@ export const Panel: Story = {
     expectStory(
       narrow
         ? padding === 0 && Math.abs(panelRect.width - dialogRect.width) < 1
-        : Math.abs(dialogRect.width - panelRect.width - padding) < 1,
+        : Math.abs(panelRect.width - padding) < 1,
       'expected the panel to cover the list on narrow viewports and squeeze it on wide ones',
     )
 

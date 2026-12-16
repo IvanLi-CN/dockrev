@@ -902,7 +902,7 @@ async function main() {
       setup: async (page) => {
         await page.getByRole('button', { name: '打开页面内导航' }).click()
         await page
-          .locator('#mobileDockrevMenu .mobileMenuEmbeddedContent .homepageDrawerSearchSlot')
+          .locator('#mobileDockrevMenu .mobileDrawerFooter [data-command-palette-trigger]')
           .waitFor({ state: 'visible', timeout: STORY_TIMEOUT_MS })
         await page
           .locator('#mobileDockrevMenu .mobileMenuEmbeddedContent .homepageDrawerBottomSummary')

@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, test } from 'bun:test'
 
 import {
+  SERVICE_ACTION_INTENT_TTL_MS,
   clearServiceActionIntent,
   peekServiceActionIntent,
   requestServiceActionIntent,
 } from '../src/serviceActionIntent'
+
+const INTENT_KEY = 'dockrev:service:action-intent'
 
 function memoryStorage(): Storage {
   const map = new Map<string, string>()
@@ -30,6 +33,15 @@ beforeEach(() => {
   clearServiceActionIntent()
 })
 
+function storeIntent(value: Record<string, unknown>) {
+  window.sessionStorage.setItem(INTENT_KEY, JSON.stringify(value))
+}
+
+function readStoredIntent(): unknown {
+  const raw = window.sessionStorage.getItem(INTENT_KEY)
+  return raw === null ? null : JSON.parse(raw)
+}
+
 describe('service action intent', () => {
   test('a queued intent is only readable by the service it names', () => {
     requestServiceActionIntent({ stackId: 'stack-a', serviceId: 'svc-a', action: 'update', confirmed: true })
@@ -38,14 +50,33 @@ describe('service action intent', () => {
     expect(peekServiceActionIntent('svc-a')).toEqual({ action: 'update', confirmed: true })
   })
 
+  test('a queued intent is stamped with its creation time', () => {
+    requestServiceActionIntent({ stackId: 'stack-a', serviceId: 'svc-a', action: 'preview' })
+
+    expect(readStoredIntent()).toMatchObject({ action: 'preview', serviceId: 'svc-a' })
+    const stored = readStoredIntent() as { createdAt?: unknown }
+    expect(typeof stored.createdAt).toBe('number')
+  })
+
   test('clearing drops the intent, and an unknown action is ignored', () => {
     clearServiceActionIntent()
     expect(peekServiceActionIntent('svc-a')).toBeNull()
 
-    window.sessionStorage.setItem(
-      'dockrev:service:action-intent',
-      JSON.stringify({ stackId: 'stack-a', serviceId: 'svc-a', action: 'destroy' }),
-    )
+    storeIntent({ stackId: 'stack-a', serviceId: 'svc-a', action: 'destroy', createdAt: Date.now() })
     expect(peekServiceActionIntent('svc-a')).toBeNull()
+    expect(readStoredIntent()).toBeNull()
+  })
+
+  test('an intent older than the navigation window is dropped instead of firing later', () => {
+    storeIntent({
+      stackId: 'stack-a',
+      serviceId: 'svc-a',
+      action: 'rollback',
+      confirmed: true,
+      createdAt: Date.now() - SERVICE_ACTION_INTENT_TTL_MS - 1,
+    })
+
+    expect(peekServiceActionIntent('svc-a')).toBeNull()
+    expect(readStoredIntent()).toBeNull()
   })
 })
