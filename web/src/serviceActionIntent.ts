@@ -1,3 +1,5 @@
+import { useEffect, useRef } from 'react'
+
 /**
  * A guarded service operation requested from outside the service page, such as
  * the command palette. The page keeps its own guards (busy, candidate, rollback
@@ -64,4 +66,38 @@ export function peekServiceActionIntent(serviceId: string): ServiceActionIntentP
 
 export function clearServiceActionIntent() {
   storage()?.removeItem(SERVICE_ACTION_INTENT_KEY)
+}
+
+/**
+ * Consume intents for one service page: an intent left before navigation is
+ * taken once the service is loaded, later ones arrive as events. The handler is
+ * read through a ref, so a new closure does not re-subscribe the listener.
+ */
+export function useServiceActionIntent(
+  serviceId: string,
+  ready: boolean,
+  handler: (request: ServiceActionIntentPeek) => void,
+) {
+  const handlerRef = useRef(handler)
+  useEffect(() => {
+    handlerRef.current = handler
+  })
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    if (ready) {
+      const pending = peekServiceActionIntent(serviceId)
+      if (pending) {
+        clearServiceActionIntent()
+        handlerRef.current(pending)
+      }
+    }
+    const onIntent = (event: Event) => {
+      const intent = (event as CustomEvent<ServiceActionIntent>).detail
+      if (!intent || intent.serviceId !== serviceId) return
+      clearServiceActionIntent()
+      handlerRef.current({ action: intent.action, confirmed: intent.confirmed === true })
+    }
+    window.addEventListener(SERVICE_ACTION_INTENT_EVENT, onIntent)
+    return () => window.removeEventListener(SERVICE_ACTION_INTENT_EVENT, onIntent)
+  }, [ready, serviceId])
 }

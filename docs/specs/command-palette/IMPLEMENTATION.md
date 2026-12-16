@@ -19,7 +19,7 @@
 - `serviceActionIntent.ts` 的意图新增 `confirmed`；`useServiceDetailPageState` 的 `requestApplyUpdate` / `requestRollback` 接受 `{ skipConfirm }`，为真时跳过 `confirm()` 后继续原有执行路径。
 - `commandPalette/catalog.ts` 为 update / rollback / preview / site 构造面板内容（`updatePanel` / `rollbackPanel` / `previewPanel` / `sitePanel`），数据取自 `HomepageNavItem` 的 `candidate`、`imageRef`、`homepage`。
 - `serviceActionIntent.ts` 提供 `requestServiceActionIntent` / `peekServiceActionIntent` / `clearServiceActionIntent`，页面未挂载时经 `sessionStorage` 传递，已挂载时经自定义事件传递。
-- `pages/useServiceDetailPageState.tsx` 消费意图并调用页面自身的三个 guarded handler，不新增执行路径。
+- `pages/useServiceDetailPageState.tsx` 经 `useServiceActionIntent` 消费意图并调用页面自身的三个 guarded handler，不新增执行路径。该 hook 留在 `serviceActionIntent.ts`，与意图协议同处一文件；回滚确认体在 `components/RollbackConfirmDetails.tsx`。两处抽出同时把页面 hook 压回 1200 行预算内（抽出前 1239 行）。
 - `Shell.tsx` 挂载 `CommandPaletteHost`；顶栏触发按钮由 CSS 媒体查询控制显隐，避免与 Tailwind 工具类同权重覆盖。
 - `pages/OverviewPage.tsx` 只保留"筛选首页服务"查询提供者与清除命令，服务条目改由共享目录提供。
 - 首页旧的 `HomepageSearchForm`、抽屉搜索槽位与对应样式已删除。
@@ -35,7 +35,7 @@
 ## Current Coverage
 
 - 两级展开、返回、查询恢复、禁用原因与"选中即执行一次"由 `CommandPalette` story 的 play 覆盖。
-- 目录树的层级、固定两行、频率上移、跨服务行序一致、衰减、执行即记录、面板与 `skipConfirm`、禁用原因与二级关键词检索由 `web/tests/commandPaletteCatalog.test.ts` 覆盖。
+- 目录树的层级、固定两行、频率上移、跨服务行序一致、衰减、执行即记录、面板与 `skipConfirm`、禁用原因与二级关键词检索由 `web/tests/commandPaletteCatalog.test.ts` 覆盖；意图只被它命名的服务读到、读取后清除、未知动作被忽略由 `web/tests/serviceActionIntent.test.ts` 覆盖。
 - `CommandPalette` story：drilldown 段断言二级层级为扁平渲染且无分组容器；panel 段断言点击/右键只打开面板、`data-command-panel` 已置位、视图按 `matchMedia('(max-width: 960px)')` 分别校验挤压（内边距 + 面板宽度 = 对话框宽度）或覆盖（内边距 0 且面板宽度等于对话框宽度）、`Esc` 先关面板、`Enter` 在面板内只执行一次并关闭面板。
 - 匹配排序、分词命中与禁用项跳过由 `web/tests/commandPalette.test.ts` 覆盖。
 - 首页在窄屏与受限宽度下不再挂载搜索输入，改由外壳触发按钮进入面板，由 `OverviewPage` story 与 `test-storybook` 布局断言覆盖。

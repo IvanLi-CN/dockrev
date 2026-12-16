@@ -6,20 +6,16 @@ import { candidateResolvedVersion } from '../candidateVersionState'
 import { normalizeDigest } from '../components/digest'
 import { backupSummaryValue, summarizeServiceOperationBackups } from '../components/serviceOperationBackupSummary'
 import { ServiceUpdateConfirmDetails } from '../components/ServiceUpdateConfirmDetails'
+import { RollbackConfirmDetails } from '../components/RollbackConfirmDetails'
 import { ServiceMobileActionMenu, ServiceSplitActionButton, ServiceStackDetailAction } from '../components/ServiceSplitActionButton'
 import { useConfirm } from '../confirm'
 import { DIGEST_SNAPSHOT_UPDATED_EVENT, type DigestSnapshotUpdatedDetail } from '../digestInferenceTracker'
 import { normalizeExternalHttpUrl } from '../imageLinks'
 import { imageRepoFromImageRef } from '../imageRepo'
 import { publishServiceTreeRefresh } from '../serviceTreeRefresh'
-import {
-  SERVICE_ACTION_INTENT_EVENT,
-  clearServiceActionIntent,
-  peekServiceActionIntent,
-  type ServiceActionIntent,
-} from '../serviceActionIntent'
+import { useServiceActionIntent } from '../serviceActionIntent'
 import { describeServiceOperationProgress } from '../serviceOperationProgress'
-import { activeServiceOperation, conflictingJobId, dockrevSelfUpgradeBusyReason, errorMessage, isDockrevService, normalizeMaybeDigest, openSelfUpgradeUrl, rollbackTargetMatchesServiceDigest, rollbackUnavailableReasonLabel, rollbackVersionLabel, ROLLBACK_TARGET_REFRESH_HINT, scanHasFailures, scanIsComplete, serviceOperationOwner, shortDigest, svcTone, useRollbackTargetInvariantWarning } from './serviceDetailUtils'
+import { activeServiceOperation, conflictingJobId, dockrevSelfUpgradeBusyReason, errorMessage, isDockrevService, normalizeMaybeDigest, openSelfUpgradeUrl, rollbackTargetMatchesServiceDigest, rollbackUnavailableReasonLabel, ROLLBACK_TARGET_REFRESH_HINT, scanHasFailures, scanIsComplete, serviceOperationOwner, svcTone, useRollbackTargetInvariantWarning } from './serviceDetailUtils'
 import { navigate } from '../routes'
 import { selfUpgradeBaseUrl } from '../runtimeConfig'
 import { Button, Mono } from '../ui'
@@ -569,46 +565,11 @@ export function useServiceDetailPageState(props: {
         const accepted = await confirm({
           title: `确认回滚服务 ${service.name}？`,
           body: (
-            <>
-              <div className="modalLead">将把该服务回滚到上次升级前的版本。</div>
-              <div className="modalKvGrid">
-                <div className="modalKvLabel">范围</div>
-                <div className="modalKvValue">
-                  <Mono>service</Mono>
-                </div>
-                <div className="modalKvLabel">目标</div>
-                <div className="modalKvValue">
-                  <Mono>{`${stack?.name ?? stackId}/${service.name}`}</Mono>
-                </div>
-                <div className="modalKvLabel">当前版本</div>
-                <div className="modalKvValue">
-                  <span>{rollbackVersionLabel(rollbackTarget.currentDisplayTag, rollbackTarget.currentDigest)}</span>
-                  <span className="muted">{` · ${shortDigest(rollbackTarget.currentDigest)}`}</span>
-                </div>
-                <div className="modalKvLabel">回滚目标</div>
-                <div className="modalKvValue">
-                  <span>{rollbackVersionLabel(rollbackTarget.targetDisplayTag, rollbackTarget.targetDigest)}</span>
-                  <span className="muted">{` · ${shortDigest(rollbackTarget.targetDigest)}`}</span>
-                </div>
-                <div className="modalKvLabel">来源任务</div>
-                <div className="modalKvValue">
-                  <Mono>{rollbackTarget.sourceUpdateJobId ?? '-'}</Mono>
-                </div>
-                {rollbackBackupValue ? (
-                  <>
-                    <div className="modalKvLabel">来源备份</div>
-                    <div className="modalKvValue">
-                      <span>{rollbackBackupValue}</span>
-                    </div>
-                  </>
-                ) : null}
-                <div className="modalKvLabel">完成时间</div>
-                <div className="modalKvValue">
-                  <Mono>{rollbackTarget.sourceFinishedAt ?? '-'}</Mono>
-                </div>
-              </div>
-              <div className="modalDivider" />
-            </>
+            <RollbackConfirmDetails
+              servicePath={`${stack?.name ?? stackId}/${service.name}`}
+              target={rollbackTarget}
+              backupValue={rollbackBackupValue}
+            />
           ),
           confirmText: '执行回滚',
           cancelText: '取消',
@@ -910,31 +871,12 @@ export function useServiceDetailPageState(props: {
 
   // The command palette asks for an action instead of reaching into this page's
   // guards: it navigates here, then these handlers decide whether it may run.
-  useEffect(() => {
-    if (typeof window === 'undefined') return
-    const run = (intent: ServiceActionIntent) => {
-      if (intent.serviceId !== serviceId) return
-      // A confirmed palette panel already showed the facts, so the page only
-      // runs its guards and the request, not a second dialog.
-      const skipConfirm = intent.confirmed === true
-      if (intent.action === 'update') requestApplyUpdate({ skipConfirm })
-      else if (intent.action === 'preview') requestPreviewUpdate()
-      else requestRollback({ skipConfirm })
-    }
-    const pending = service ? peekServiceActionIntent(serviceId) : null
-    if (pending) {
-      clearServiceActionIntent()
-      run({ stackId, serviceId, action: pending.action, confirmed: pending.confirmed })
-    }
-    const onIntent = (event: Event) => {
-      const intent = (event as CustomEvent<ServiceActionIntent>).detail
-      if (!intent) return
-      clearServiceActionIntent()
-      run(intent)
-    }
-    window.addEventListener(SERVICE_ACTION_INTENT_EVENT, onIntent)
-    return () => window.removeEventListener(SERVICE_ACTION_INTENT_EVENT, onIntent)
-  }, [requestApplyUpdate, requestPreviewUpdate, requestRollback, service, serviceId, stackId])
+  useServiceActionIntent(serviceId, service !== null, (request) => {
+    const skipConfirm = request.confirmed
+    if (request.action === 'update') requestApplyUpdate({ skipConfirm })
+    else if (request.action === 'preview') requestPreviewUpdate()
+    else requestRollback({ skipConfirm })
+  })
 
   const topActions = useMemo(() => {
     if (dockrevSelfUpgradeAction) {
