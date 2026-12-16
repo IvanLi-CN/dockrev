@@ -12,6 +12,12 @@ import { DIGEST_SNAPSHOT_UPDATED_EVENT, type DigestSnapshotUpdatedDetail } from 
 import { normalizeExternalHttpUrl } from '../imageLinks'
 import { imageRepoFromImageRef } from '../imageRepo'
 import { publishServiceTreeRefresh } from '../serviceTreeRefresh'
+import {
+  SERVICE_ACTION_INTENT_EVENT,
+  clearServiceActionIntent,
+  peekServiceActionIntent,
+  type ServiceActionIntent,
+} from '../serviceActionIntent'
 import { describeServiceOperationProgress } from '../serviceOperationProgress'
 import { activeServiceOperation, conflictingJobId, dockrevSelfUpgradeBusyReason, errorMessage, isDockrevService, normalizeMaybeDigest, openSelfUpgradeUrl, rollbackTargetMatchesServiceDigest, rollbackUnavailableReasonLabel, rollbackVersionLabel, ROLLBACK_TARGET_REFRESH_HINT, scanHasFailures, scanIsComplete, serviceOperationOwner, shortDigest, svcTone, useRollbackTargetInvariantWarning } from './serviceDetailUtils'
 import { navigate } from '../routes'
@@ -547,7 +553,7 @@ export function useServiceDetailPageState(props: {
       if (generation === pageGenerationRef.current) setBusy(false)
     }
   }, [pageGeneration, requestRefresh, serviceId])
-  const requestRollback = useCallback(() => {
+  const requestRollback = useCallback((options?: { skipConfirm?: boolean }) => {
     void (async () => {
       const generation = pageGeneration
       if (generation !== pageGenerationRef.current) return
@@ -559,56 +565,58 @@ export function useServiceDetailPageState(props: {
       const rollbackRequestId = stackRefreshRequestIdRef.current
       const rollbackTargetAtConfirm = rollbackTarget
       const serviceAtConfirm = service
-      const ok = await confirm({
-        title: `确认回滚服务 ${service.name}？`,
-        body: (
-          <>
-            <div className="modalLead">将把该服务回滚到上次升级前的版本。</div>
-            <div className="modalKvGrid">
-              <div className="modalKvLabel">范围</div>
-              <div className="modalKvValue">
-                <Mono>service</Mono>
+      if (options?.skipConfirm !== true) {
+        const accepted = await confirm({
+          title: `确认回滚服务 ${service.name}？`,
+          body: (
+            <>
+              <div className="modalLead">将把该服务回滚到上次升级前的版本。</div>
+              <div className="modalKvGrid">
+                <div className="modalKvLabel">范围</div>
+                <div className="modalKvValue">
+                  <Mono>service</Mono>
+                </div>
+                <div className="modalKvLabel">目标</div>
+                <div className="modalKvValue">
+                  <Mono>{`${stack?.name ?? stackId}/${service.name}`}</Mono>
+                </div>
+                <div className="modalKvLabel">当前版本</div>
+                <div className="modalKvValue">
+                  <span>{rollbackVersionLabel(rollbackTarget.currentDisplayTag, rollbackTarget.currentDigest)}</span>
+                  <span className="muted">{` · ${shortDigest(rollbackTarget.currentDigest)}`}</span>
+                </div>
+                <div className="modalKvLabel">回滚目标</div>
+                <div className="modalKvValue">
+                  <span>{rollbackVersionLabel(rollbackTarget.targetDisplayTag, rollbackTarget.targetDigest)}</span>
+                  <span className="muted">{` · ${shortDigest(rollbackTarget.targetDigest)}`}</span>
+                </div>
+                <div className="modalKvLabel">来源任务</div>
+                <div className="modalKvValue">
+                  <Mono>{rollbackTarget.sourceUpdateJobId ?? '-'}</Mono>
+                </div>
+                {rollbackBackupValue ? (
+                  <>
+                    <div className="modalKvLabel">来源备份</div>
+                    <div className="modalKvValue">
+                      <span>{rollbackBackupValue}</span>
+                    </div>
+                  </>
+                ) : null}
+                <div className="modalKvLabel">完成时间</div>
+                <div className="modalKvValue">
+                  <Mono>{rollbackTarget.sourceFinishedAt ?? '-'}</Mono>
+                </div>
               </div>
-              <div className="modalKvLabel">目标</div>
-              <div className="modalKvValue">
-                <Mono>{`${stack?.name ?? stackId}/${service.name}`}</Mono>
-              </div>
-              <div className="modalKvLabel">当前版本</div>
-              <div className="modalKvValue">
-                <span>{rollbackVersionLabel(rollbackTarget.currentDisplayTag, rollbackTarget.currentDigest)}</span>
-                <span className="muted">{` · ${shortDigest(rollbackTarget.currentDigest)}`}</span>
-              </div>
-              <div className="modalKvLabel">回滚目标</div>
-              <div className="modalKvValue">
-                <span>{rollbackVersionLabel(rollbackTarget.targetDisplayTag, rollbackTarget.targetDigest)}</span>
-                <span className="muted">{` · ${shortDigest(rollbackTarget.targetDigest)}`}</span>
-              </div>
-              <div className="modalKvLabel">来源任务</div>
-              <div className="modalKvValue">
-                <Mono>{rollbackTarget.sourceUpdateJobId ?? '-'}</Mono>
-              </div>
-              {rollbackBackupValue ? (
-                <>
-                  <div className="modalKvLabel">来源备份</div>
-                  <div className="modalKvValue">
-                    <span>{rollbackBackupValue}</span>
-                  </div>
-                </>
-              ) : null}
-              <div className="modalKvLabel">完成时间</div>
-              <div className="modalKvValue">
-                <Mono>{rollbackTarget.sourceFinishedAt ?? '-'}</Mono>
-              </div>
-            </div>
-            <div className="modalDivider" />
-          </>
-        ),
-        confirmText: '执行回滚',
-        cancelText: '取消',
-        confirmVariant: 'danger',
-        badgeText: null,
-      })
-      if (!ok) return
+              <div className="modalDivider" />
+            </>
+          ),
+          confirmText: '执行回滚',
+          cancelText: '取消',
+          confirmVariant: 'danger',
+          badgeText: null,
+        })
+        if (!accepted) return
+      }
       const latestTarget = rollbackTargetRef.current
       const latestService = serviceRef.current
       if (
@@ -748,48 +756,50 @@ export function useServiceDetailPageState(props: {
       }
     })()
   }, [pageGeneration, requestRefresh, service, stackId])
-  const requestApplyUpdate = useCallback(() => {
+  const requestApplyUpdate = useCallback((options?: { skipConfirm?: boolean }) => {
     void (async () => {
       const generation = pageGeneration
       if (generation !== pageGenerationRef.current || !service || !service.candidate) return
-      const ok = await confirm({
-        title: `确认更新服务 ${service.name}？`,
-        body: (
-          <ServiceUpdateConfirmDetails
-            service={service}
-            status={serviceRowStatus(service)}
-            onHostResolvedTags={(update) => {
-              patchServiceInStack((prev) => ({
-                ...prev,
-                image: {
-                  ...prev.image,
-                  resolvedTag: update.resolvedTag,
-                  resolvedTags: update.resolvedTags,
-                },
-              }))
-            }}
-            onHostCandidateResolvedTag={(resolvedTag) => {
-              patchServiceInStack((prev) => ({
-                ...prev,
-                candidate: prev.candidate
-                  ? {
-                      ...prev.candidate,
-                      resolvedTag,
-                    }
-                  : prev.candidate,
-                candidateSettlement: prev.candidateSettlement
-                  ? { ...prev.candidateSettlement, resolvedVersion: resolvedTag }
-                  : prev.candidateSettlement,
-              }))
-            }}
-          />
-        ),
-        confirmText: '更新',
-        cancelText: '取消',
-        confirmVariant: 'primary',
-        badgeText: null,
-      })
-      if (!ok || generation !== pageGenerationRef.current) return
+      if (options?.skipConfirm !== true) {
+        const accepted = await confirm({
+          title: `确认更新服务 ${service.name}？`,
+          body: (
+            <ServiceUpdateConfirmDetails
+              service={service}
+              status={serviceRowStatus(service)}
+              onHostResolvedTags={(update) => {
+                patchServiceInStack((prev) => ({
+                  ...prev,
+                  image: {
+                    ...prev.image,
+                    resolvedTag: update.resolvedTag,
+                    resolvedTags: update.resolvedTags,
+                  },
+                }))
+              }}
+              onHostCandidateResolvedTag={(resolvedTag) => {
+                patchServiceInStack((prev) => ({
+                  ...prev,
+                  candidate: prev.candidate
+                    ? {
+                        ...prev.candidate,
+                        resolvedTag,
+                      }
+                    : prev.candidate,
+                  candidateSettlement: prev.candidateSettlement
+                    ? { ...prev.candidateSettlement, resolvedVersion: resolvedTag }
+                    : prev.candidateSettlement,
+                }))
+              }}
+            />
+          ),
+          confirmText: '更新',
+          cancelText: '取消',
+          confirmVariant: 'primary',
+          badgeText: null,
+        })
+        if (!accepted || generation !== pageGenerationRef.current) return
+      }
       setError(null)
       setNotice(null)
       let submissionToken: symbol | null = null
@@ -897,6 +907,35 @@ export function useServiceDetailPageState(props: {
     supervisorErrorAt,
     supervisorState.status,
   ])
+
+  // The command palette asks for an action instead of reaching into this page's
+  // guards: it navigates here, then these handlers decide whether it may run.
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const run = (intent: ServiceActionIntent) => {
+      if (intent.serviceId !== serviceId) return
+      // A confirmed palette panel already showed the facts, so the page only
+      // runs its guards and the request, not a second dialog.
+      const skipConfirm = intent.confirmed === true
+      if (intent.action === 'update') requestApplyUpdate({ skipConfirm })
+      else if (intent.action === 'preview') requestPreviewUpdate()
+      else requestRollback({ skipConfirm })
+    }
+    const pending = service ? peekServiceActionIntent(serviceId) : null
+    if (pending) {
+      clearServiceActionIntent()
+      run({ stackId, serviceId, action: pending.action, confirmed: pending.confirmed })
+    }
+    const onIntent = (event: Event) => {
+      const intent = (event as CustomEvent<ServiceActionIntent>).detail
+      if (!intent) return
+      clearServiceActionIntent()
+      run(intent)
+    }
+    window.addEventListener(SERVICE_ACTION_INTENT_EVENT, onIntent)
+    return () => window.removeEventListener(SERVICE_ACTION_INTENT_EVENT, onIntent)
+  }, [requestApplyUpdate, requestPreviewUpdate, requestRollback, service, serviceId, stackId])
+
   const topActions = useMemo(() => {
     if (dockrevSelfUpgradeAction) {
       const selfUpgradeItems = [

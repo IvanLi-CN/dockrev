@@ -35,6 +35,11 @@ import {
 import { navigate } from "../routes";
 import { buildUpdateServiceTarget } from "../updateTargets";
 import {
+  useRegisterCommands,
+  type CommandItem,
+  type CommandQueryProvider,
+} from "../commandPalette";
+import {
   deployCheckOperationImpactReason,
   useDeployCheckReport,
 } from "../deployCheck";
@@ -60,7 +65,6 @@ import { useManagementEventBatch } from "../managementEvents";
 import {
   CardMetric,
   HomepageHeaderContent,
-  HomepageSearchForm,
   HomepageTopStrip,
 } from "./OverviewPageChrome";
 import { HomepageNavSkeleton } from "./HomepageNavSkeleton";
@@ -446,7 +450,6 @@ export function OverviewPage(props: {
     string | null
   >(null);
   const [search, setSearch] = useState("");
-  const [searchDraft, setSearchDraft] = useState("");
   const [activeGroupName, setActiveGroupName] = useState<string | null>(null);
   const [updateDialogCard, setUpdateDialogCard] =
     useState<HomepageNavCard | null>(null);
@@ -472,10 +475,6 @@ export function OverviewPage(props: {
     onSidebarNavContent,
     onTopbarContent,
   };
-
-  const applySearch = useCallback(() => {
-    setSearch(searchDraft);
-  }, [searchDraft]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -715,6 +714,36 @@ export function OverviewPage(props: {
       }))
       .sort((left, right) => left.groupName.localeCompare(right.groupName));
   }, [filteredCards]);
+
+  // Service and stack entries come from the shared palette catalog; this page
+  // only contributes the filter that replaced its old search box.
+  const overviewFilterCommand = useCallback<CommandQueryProvider>(
+    (query) => [
+      {
+        id: "overview-filter",
+        title: `筛选首页服务「${query}」`,
+        group: "search",
+        keywords: ["filter", "筛选", "搜索"],
+        hint: "回车应用",
+        run: () => setSearch(query),
+      },
+    ],
+    [],
+  );
+  const overviewCommands = useMemo(() => {
+    if (search.trim() === "") return [];
+    return [
+      {
+        id: "overview-clear-filter",
+        title: "清除首页服务筛选",
+        group: "search",
+        keywords: ["clear", "清除", "重置"],
+        hint: search,
+        run: () => setSearch(""),
+      },
+    ] satisfies CommandItem[];
+  }, [search]);
+  useRegisterCommands("overview", overviewCommands, overviewFilterCommand);
   const balancedCardColumns = useMemo(
     () => balanceHomepageGroups(groupedCards, homepageColumnCount),
     [groupedCards, homepageColumnCount],
@@ -735,13 +764,10 @@ export function OverviewPage(props: {
         <HomepageHeaderContent
           metricsLabel="资源摘要"
           now={now}
-          onApplySearch={applySearch}
-          onSearchDraftChange={setSearchDraft}
-          searchDraft={searchDraft}
           summary={summary}
         />
       ),
-    [applySearch, isNarrow, now, searchDraft, summary],
+    [isNarrow, now, summary],
   );
   const contextNavigation = useMemo(
     () => (
@@ -755,15 +781,6 @@ export function OverviewPage(props: {
         />
         {isNarrow ? (
           <>
-            <div className="homepageDrawerNavControls">
-              <div className="homepageDrawerSearchSlot">
-                <HomepageSearchForm
-                  searchDraft={searchDraft}
-                  onSearchDraftChange={setSearchDraft}
-                  onApplySearch={applySearch}
-                />
-              </div>
-            </div>
             <div className="homepageDrawerBottomSummary">
               <HomepageTopStrip
                 metricsLabel="抽屉资源摘要"
@@ -776,7 +793,7 @@ export function OverviewPage(props: {
         ) : null}
       </>
     ),
-    [activeGroupName, applySearch, groupedCards, isNarrow, now, searchDraft, summary],
+    [activeGroupName, groupedCards, isNarrow, now, summary],
   );
 
   useEffect(() => {

@@ -9,6 +9,10 @@ const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_OUTDIR = path.resolve(SCRIPT_DIR, "../storybook-static");
 const DEFAULT_PORT = 50887;
 const STORIES_REQUIRING_PLAY_SUCCESS = [
+  "components-commandpalette--interaction",
+  "components-commandpalette--drilldown",
+  "components-commandpalette--panel",
+  "components-commandpalette--scroll",
   "components-notificationcenter--desktop",
   "components-notificationcenter--mark-all-read",
   "components-notificationcenter--read-before-navigation",
@@ -1678,20 +1682,33 @@ async function runInteractive({ baseUrl, browser }) {
     }
   }
 
-  // 1) Overview page: search should exclude services without Web launch hrefs and filter Web cards.
+  // 1) Overview page: the command palette filters Web cards and excludes services without launch hrefs.
   {
-    const page = await openStory("pages-overviewpage--search-and-fallback");
+    const page = await openStory("pages-overviewpage--search-and-fallback", {
+      waitForPlay: true,
+    });
     try {
-      const search = page
-        .locator('.homepageOverviewSearchForm input[aria-label="搜索服务入口"]')
-        .first();
-      await search.waitFor({ timeout: 10_000 });
-      if ((await page.locator(".homepageOverviewSearchButton").count()) > 0) {
-        throw new Error("Expected overview search to submit with Enter and render no search button.");
-      }
-      await search.fill("worker");
-      await search.press("Enter");
-      await page.waitForTimeout(250);
+      const trigger = page.locator("[data-command-palette-trigger]").first();
+      await trigger.waitFor({ timeout: 10_000 });
+
+      const applyPaletteFilter = async (query) => {
+        await trigger.click();
+        const input = page.locator("#command-palette-input");
+        await input.waitFor({ timeout: 10_000 });
+        await input.fill(query);
+        await page.waitForTimeout(150);
+        const option = page
+          .locator('[role="option"]', { hasText: "筛选首页服务" })
+          .first();
+        await option.waitFor({ timeout: 10_000 });
+        await option.click();
+        await page.waitForTimeout(250);
+        if ((await page.locator("[data-command-palette]").count()) > 0) {
+          throw new Error("Expected the command palette to close after running a command.");
+        }
+      };
+
+      await applyPaletteFilter("worker");
 
       await page.waitForFunction(
         () => {
@@ -1707,9 +1724,7 @@ async function runInteractive({ baseUrl, browser }) {
         { timeout: 10_000 },
       );
 
-      await search.fill("Acme API");
-      await search.press("Enter");
-      await page.waitForTimeout(250);
+      await applyPaletteFilter("Acme API");
 
       await page.waitForFunction(
         () => {
@@ -1814,7 +1829,7 @@ async function runInteractive({ baseUrl, browser }) {
       }
       if ((await page.locator(".topbar .homepageHeaderContent").count()) > 0) {
         throw new Error(
-          "Expected mobile overview to keep resource summary, time, and search in the context drawer.",
+          "Expected mobile overview to keep resource summary and time in the context drawer.",
         );
       }
       if ((await page.locator(".sidebarNavHeader, .sidebarNavLabel").count()) > 0) {
@@ -1826,16 +1841,12 @@ async function runInteractive({ baseUrl, browser }) {
       if ((await mobileMenuButton.getAttribute("aria-expanded")) !== "true") {
         await mobileMenuButton.click();
       }
-      const drawerSearch = page.locator(
-        "#mobileDockrevMenu .mobileMenuEmbeddedContent .homepageDrawerSearchSlot",
-      );
-      await drawerSearch.waitFor({ state: "visible", timeout: 10_000 });
-      await drawerSearch.getByRole("searchbox", { name: "搜索服务入口" }).waitFor({
-        timeout: 10_000,
-      });
-      if ((await page.locator('input[type="search"][aria-label="搜索服务入口"]').count()) !== 1) {
+      await page
+        .locator("#mobileDockrevMenu .mobileDrawerFooter [data-command-palette-trigger]")
+        .waitFor({ state: "visible", timeout: 10_000 });
+      if ((await page.locator('input[type="search"][aria-label="搜索服务入口"]').count()) !== 0) {
         throw new Error(
-          "Expected mobile overview to mount exactly one search input in the context drawer.",
+          "Expected mobile overview to keep no inline search input now that the command palette owns search.",
         );
       }
       await page
@@ -1871,11 +1882,15 @@ async function runInteractive({ baseUrl, browser }) {
       if ((await page.locator(".homepageHeaderClock").count()) > 0) {
         throw new Error("Expected constrained desktop header to hide browser-local time.");
       }
-      const searchTrigger = page.getByRole("button", { name: "打开服务搜索" });
-      await searchTrigger.click();
-      if ((await page.locator('input[type="search"][aria-label="搜索服务入口"]').count()) !== 1) {
-        throw new Error("Expected constrained desktop search popover to mount exactly one input.");
-      }
+      const paletteTrigger = page.locator("[data-command-palette-trigger]").first();
+      await paletteTrigger.click();
+      await page.locator("#command-palette-input").waitFor({ timeout: 10_000 });
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(
+        () => document.querySelector("[data-command-palette]") === null,
+        null,
+        { timeout: 10_000 },
+      );
     } finally {
       await page.close().catch(() => {});
     }

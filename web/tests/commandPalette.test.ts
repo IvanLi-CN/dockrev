@@ -1,0 +1,105 @@
+import { describe, expect, test } from 'bun:test'
+
+import { edgeRenderedIndex, filterCommands, nextRenderedIndex } from '../src/commandPalette/match'
+import { readRegisteredCommands, registerCommands } from '../src/commandPalette/registry'
+import type { CommandItem } from '../src/commandPalette/types'
+
+function command(overrides: Partial<CommandItem> & { id: string; title: string }): CommandItem {
+  return { group: 'navigate', run: () => {}, ...overrides }
+}
+
+describe('command palette matching', () => {
+  test('ranks an exact title above a prefix above a substring', () => {
+    const items = [
+      command({ id: 'substring', title: '立即清理' }),
+      command({ id: 'prefix', title: '清理候选' }),
+      command({ id: 'exact', title: '清理' }),
+    ]
+
+    expect(filterCommands(items, '清理').map((item) => item.id)).toEqual(['exact', 'prefix', 'substring'])
+  })
+
+  test('requires every token to match the title or a keyword', () => {
+    const items = [
+      command({ id: 'stack', title: '打开 Stack 详情', keywords: ['stack-details'] }),
+      command({ id: 'other', title: '删除跟踪仓库', keywords: ['webhook'] }),
+    ]
+
+    expect(filterCommands(items, 'stack 详情').map((item) => item.id)).toEqual(['stack'])
+    expect(filterCommands(items, '详情 webhook')).toEqual([])
+  })
+
+  test('matches keywords when the title does not contain the query', () => {
+    const items = [command({ id: 'cleanup', title: '清理', keywords: ['prune'] })]
+
+    expect(filterCommands(items, 'prune').map((item) => item.id)).toEqual(['cleanup'])
+  })
+
+  test('keeps disabled commands searchable', () => {
+    const items = [command({ id: 'rollback', title: '回滚', disabled: true, disabledReason: '当前服务没有回滚目标' })]
+
+    expect(filterCommands(items, '回滚').map((item) => item.id)).toEqual(['rollback'])
+  })
+
+  test('skips disabled commands when moving the selection and wraps around', () => {
+    const items = [
+      command({ id: 'a', title: 'A' }),
+      command({ id: 'b', title: 'B', disabled: true }),
+      command({ id: 'c', title: 'C' }),
+    ]
+    const order = [0, 1, 2]
+
+    expect(nextRenderedIndex(items, order, 0, 1)).toBe(2)
+    expect(nextRenderedIndex(items, order, 2, 1)).toBe(0)
+    expect(nextRenderedIndex(items, order, 0, -1)).toBe(2)
+    expect(edgeRenderedIndex(items, [1, 2, 0], 'first')).toBe(2)
+    expect(edgeRenderedIndex(items, [1], 'first')).toBe(1)
+  })
+
+  test('steps along the rendered order, not the registration order', () => {
+    // Registered 偏好 → 导航 → 导航 → 运维, drawn 运维 → 导航 → 导航 → 偏好: an
+    // index step from the first row would land three rows away on screen.
+    const items = [
+      command({ id: 'prefs', title: '偏好', group: 'prefs' }),
+      command({ id: 'nav-a', title: '导航 A', group: 'navigate' }),
+      command({ id: 'nav-b', title: '导航 B', group: 'navigate' }),
+      command({ id: 'op', title: '运维', group: 'operations' }),
+    ]
+    const order = [3, 1, 2, 0]
+
+    expect(nextRenderedIndex(items, order, 3, 1)).toBe(1)
+    expect(nextRenderedIndex(items, order, 2, 1)).toBe(0)
+    expect(nextRenderedIndex(items, order, 0, 1)).toBe(3)
+    expect(nextRenderedIndex(items, order, 0, -1)).toBe(2)
+    expect(edgeRenderedIndex(items, order, 'last')).toBe(0)
+  })
+})
+
+describe('command palette registry', () => {
+  test('publishes registrations in order and removes them on dispose', () => {
+    const first = registerCommands('test-first', { items: [command({ id: 'one', title: 'One' })] })
+    const second = registerCommands('test-second', { items: [command({ id: 'two', title: 'Two' })] })
+
+    expect(readRegisteredCommands().map((item) => item.id)).toEqual(['one', 'two'])
+
+    first()
+    expect(readRegisteredCommands().map((item) => item.id)).toEqual(['two'])
+
+    second()
+    expect(readRegisteredCommands()).toEqual([])
+  })
+
+  test('replaces a registration for the same owner instead of duplicating it', () => {
+    const first = registerCommands('test-replace', { items: [command({ id: 'old', title: 'Old' })] })
+    const second = registerCommands('test-replace', { items: [command({ id: 'new', title: 'New' })] })
+
+    expect(readRegisteredCommands().map((item) => item.id)).toEqual(['new'])
+
+    // Disposing the stale registration must not remove the newer one.
+    first()
+    expect(readRegisteredCommands().map((item) => item.id)).toEqual(['new'])
+
+    second()
+    expect(readRegisteredCommands()).toEqual([])
+  })
+})
