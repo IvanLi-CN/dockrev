@@ -15,6 +15,7 @@ const STORIES_REQUIRING_PLAY_SUCCESS = [
   "components-commandpalette--interaction",
   "components-commandpalette--drill-down",
   "components-commandpalette--panel",
+  "components-commandpalette--panel-reorder",
   "components-commandpalette--scroll",
   "components-notificationcenter--mark-all-read",
   "components-notificationcenter--read-before-navigation",

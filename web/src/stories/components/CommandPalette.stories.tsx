@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react'
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 import { CommandPalette, CommandPaletteTrigger, useCommandHotkey } from '../../commandPalette'
 import { closeCommandPalette, openCommandPalette, useRegisterCommands } from '../../commandPalette/registry'
@@ -132,6 +132,55 @@ function PaletteHarness(props: { log: string[] }) {
   const commands = useMemo<CommandItem[]>(() => storyCommands(props.log), [props.log])
   useRegisterCommands('command-palette-story', commands)
   useCommandHotkey()
+
+  return (
+    <div style={{ display: 'flex', gap: 8, padding: 24 }}>
+      <CommandPaletteTrigger />
+      <CommandPalette />
+    </div>
+  )
+}
+
+// A page re-registers its commands when its data arrives, which reorders the
+// list under an open panel. The seam lets the story do that without a button the
+// dialog's focus trap would put out of reach.
+const reorderOnce: { current: (() => void) | null } = { current: null }
+
+function reorderCommands(view: number, log: string[]): CommandItem[] {
+  const base = storyCommands(log)
+  if (view === 0) return base
+  const inserted: CommandItem = {
+    id: `story-inserted-${String(view)}`,
+    title: '插入的行',
+    group: 'operations',
+    // It carries a panel of its own: index-bound state would show this heading
+    // and confirm this action while the operator asked for the row below it.
+    panel: {
+      heading: '插入的行',
+      summary: '页面重新注册命令时插到前面的一行',
+      facts: [{ label: '来源', value: 'story' }],
+      confirmLabel: '执行插入的行',
+    },
+    run: () => {
+      log.push('inserted')
+    },
+  }
+  return [base[0], inserted, ...base.slice(1)]
+}
+
+function ReorderHarness(props: { log: string[] }) {
+  const [view, setView] = useState(0)
+  const commands = useMemo<CommandItem[]>(() => reorderCommands(view, props.log), [view, props.log])
+  useRegisterCommands('command-palette-story', commands)
+  useCommandHotkey()
+  useEffect(() => {
+    reorderOnce.current = () => {
+      setView((previous) => previous + 1)
+    }
+    return () => {
+      reorderOnce.current = null
+    }
+  }, [])
 
   return (
     <div style={{ display: 'flex', gap: 8, padding: 24 }}>
@@ -408,6 +457,44 @@ export const Panel: Story = {
       'expected Enter inside the panel to run the row exactly once',
     )
     expectStory(!doc.querySelector('[data-command-palette]'), 'expected running from the panel to close the palette')
+  },
+}
+
+export const PanelReorder: Story = {
+  render: () => {
+    storyLog = []
+    return <ReorderHarness log={storyLog} />
+  },
+  play: async ({ canvasElement }) => {
+    const doc = canvasElement.ownerDocument
+    storyLog.length = 0
+    await openPalette(canvasElement)
+    await sleep(140)
+
+    const row = optionsIn(doc).find((option) => option.textContent?.includes('https://api.test'))
+    expectStory(row, 'expected the panel row in the root list')
+    row.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    await sleep(180)
+    expectStory(doc.querySelector('[data-command-palette-panel]'), 'expected the panel to open')
+
+    // The page re-registers its commands with a row ahead of the panel's owner,
+    // so the index that used to name this command now names another one.
+    const reorder = reorderOnce.current
+    expectStory(reorder, 'expected the harness to expose the reorder seam')
+    reorder()
+    await sleep(180)
+
+    expectStory(
+      !doc.querySelector('[data-command-palette-panel]'),
+      'expected a reordered list to close the panel instead of rebinding it to another command',
+    )
+    const dialog = doc.querySelector<HTMLElement>('[data-command-palette]')
+    expectStory(
+      dialog?.getAttribute('data-command-panel') !== 'open',
+      'expected the dialog to stop reporting an open panel',
+    )
+    expectStory(storyLog.length === 0, 'expected the reorder to run nothing')
+    expectStory(doc.querySelector('[data-command-palette]'), 'expected the palette to stay open')
   },
 }
 
