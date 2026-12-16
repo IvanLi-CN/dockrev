@@ -47,8 +47,18 @@ WHERE token_hash = ?1
                     params![token_hash],
                     |row| {
                         let groups_json: String = row.get(4)?;
-                        let groups: Vec<String> =
-                            serde_json::from_str(&groups_json).unwrap_or_default();
+                        let groups: Vec<String> = match serde_json::from_str(&groups_json) {
+                            Ok(groups) => groups,
+                            Err(error) => {
+                                // Fail closed, but leave a trace: without one a corrupted row looks
+                                // exactly like a genuine group mismatch to the administrator.
+                                tracing::warn!(
+                                    error = %error,
+                                    "ignoring an unreadable stored session group list"
+                                );
+                                Vec::new()
+                            }
+                        };
                         Ok(AuthSessionRecord {
                             token_hash: row.get(0)?,
                             issuer: row.get(1)?,
@@ -99,6 +109,10 @@ WHERE token_hash = ?1
     }
 
     /// Drops sessions that are past their idle window; the absolute lifetime is enforced on read.
+    ///
+    /// The comparison runs on the stored text, and two RFC 3339 values inside the same second can
+    /// order by their subsecond digits. The window is cleanup only - the read path parses the stamps
+    /// - so the worst case is a dead row surviving a fraction of a second longer.
     pub async fn delete_idle_auth_sessions(&self, idle_cutoff: &str) -> anyhow::Result<usize> {
         let idle_cutoff = idle_cutoff.to_string();
         self.call(move |conn| {
