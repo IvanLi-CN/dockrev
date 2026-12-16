@@ -151,9 +151,11 @@ export const Default: Story = {
       expectStory(menuButton, "expected narrow overview to expose the context drawer trigger");
       menuButton?.click();
       await sleep(80);
+      const topbarTrigger = doc.querySelector<HTMLElement>(".topbar [data-command-palette-trigger]");
+      expectStory(topbarTrigger, "expected the shell topbar to expose a palette trigger");
       expectStory(
-        doc.querySelector(".mobileMenuEmbeddedContent .homepageDrawerSearchSlot"),
-        "expected narrow overview search to belong to the context drawer",
+        getComputedStyle(topbarTrigger).display === "none",
+        "expected the topbar palette trigger to stay hidden on narrow viewports",
       );
       expectStory(
         doc.querySelector(".mobileMenuEmbeddedContent .homepageDrawerBottomSummary"),
@@ -163,9 +165,12 @@ export const Default: Story = {
         doc.querySelector(".mobileMenuEmbeddedContent .homepageClock[aria-label='抽屉浏览器本地当前时间']"),
         "expected narrow overview clock to belong to the context drawer",
       );
+      const drawerTrigger = doc.querySelector<HTMLElement>(
+        ".mobileMenuDrawer [data-command-palette-trigger]",
+      );
       expectStory(
-        doc.querySelectorAll('input[type="search"][aria-label="搜索服务入口"]').length === 1,
-        "expected narrow overview to mount exactly one search input",
+        drawerTrigger !== null && drawerTrigger.getClientRects().length > 0,
+        "expected narrow overview to reach search through a visible command palette trigger",
       );
     } else {
       const header = doc.querySelector<HTMLElement>(".topbar .homepageHeaderContent");
@@ -180,8 +185,8 @@ export const Default: Story = {
           "expected constrained desktop header to hide the clock",
         );
         expectStory(
-          doc.querySelector(".topbar .homepageHeaderSearchToggle"),
-          "expected constrained desktop header to expose a search trigger",
+          !doc.querySelector(".topbar .homepageHeaderSearchToggle"),
+          "expected constrained desktop header to leave search to the command palette",
         );
       } else {
         expectStory(
@@ -193,8 +198,8 @@ export const Default: Story = {
           "expected browser-local time to show its GMT offset",
         );
         expectStory(
-          doc.querySelectorAll('input[type="search"][aria-label="搜索服务入口"]').length === 1,
-          "expected wide desktop overview to mount exactly one search input",
+          doc.querySelectorAll(".topbar [data-command-palette-trigger]").length === 1,
+          "expected wide desktop overview to expose exactly one command palette trigger",
         );
       }
     }
@@ -210,10 +215,6 @@ export const Default: Story = {
       !canvasElement.querySelector(".homepageToolFloatWindow") &&
         !canvasElement.querySelector(".homepageToolBubble"),
       "expected the production overview shell to keep the demo-only floating tools UI out of the page",
-    );
-    expectStory(
-      !canvasElement.querySelector(".homepageOverviewSearchButton"),
-      "expected overview search to rely on Enter instead of a separate search button",
     );
     expectStory(
       canvasElement.querySelector(".topActions")?.textContent?.includes("运维大盘") !== true,
@@ -532,10 +533,10 @@ export const AuditProof: Story = {
       "expected audit proof to expose the hidden page heading",
     );
     expectStory(
-      canvasElement.querySelector<HTMLInputElement>(
-        'input[type="search"][aria-label="搜索服务入口"]',
-      ),
-      "expected audit proof to expose the search input accessible name",
+      canvasElement
+        .querySelector("[data-command-palette-trigger]")
+        ?.getAttribute("aria-label") === "打开命令面板",
+      "expected audit proof to expose the command palette trigger accessible name",
     );
     expectStory(
       canvasElement.querySelector('button[aria-label="刷新服务列表"]'),
@@ -700,46 +701,62 @@ export const SearchAndFallback: Story = {
       "services without a valid homepage.href should stay out of the launcher",
     );
 
-    const searchInput = canvasElement.querySelector<HTMLInputElement>(
-      'input[type="search"][aria-label="搜索服务入口"]',
-    );
-    expectStory(searchInput, "expected overview search input");
+    const doc = canvasElement.ownerDocument;
+    const applyPaletteFilter = async (query: string) => {
+      const trigger = doc.querySelector<HTMLButtonElement>(
+        "[data-command-palette-trigger]",
+      );
+      expectStory(trigger, "expected the shell to expose a command palette trigger");
+      trigger.click();
+      await sleep(120);
 
-    setInputValue(searchInput, "worker");
-    searchInput.form?.requestSubmit();
-    await sleep(260);
+      const input = doc.querySelector<HTMLInputElement>("#command-palette-input");
+      expectStory(input, "expected the command palette to mount its search input");
+      setInputValue(input, query);
+      await sleep(120);
 
+      const filterOption = Array.from(
+        doc.querySelectorAll<HTMLElement>('[role="option"]'),
+      ).find((option) => option.textContent?.includes("筛选首页服务"));
+      expectStory(
+        filterOption,
+        "expected typing in the palette to offer a homepage filter command",
+      );
+      filterOption.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      await sleep(260);
+
+      expectStory(
+        !doc.querySelector("[data-command-palette]"),
+        "expected running a command to close the palette",
+      );
+    };
+
+    await applyPaletteFilter("worker");
     expectStory(
       serviceCards(canvasElement).length === 0,
-      "keyboard search should exclude services without launch hrefs",
+      "the palette filter should exclude services without launch hrefs",
     );
 
-    setInputValue(searchInput, "Acme API");
-    searchInput.form?.requestSubmit();
-    await sleep(260);
-
+    await applyPaletteFilter("Acme API");
     const filteredCards = serviceCards(canvasElement);
     expectStory(
       filteredCards.length === 1,
-      "search should filter overview cards down to one Web entry",
+      "the palette filter should narrow overview cards to one Web entry",
     );
     expectStory(
       filteredCards[0].textContent?.includes("Acme API"),
       "filtered overview card should be Acme API",
     );
 
-    setInputValue(searchInput, "ghcr.io/acme/api");
-    searchInput.form?.requestSubmit();
-    await sleep(260);
-
+    await applyPaletteFilter("ghcr.io/acme/api");
     const imageFilteredCards = serviceCards(canvasElement);
     expectStory(
       imageFilteredCards.length === 1,
-      "search should still match homepage cards by image ref",
+      "the palette filter should still match homepage cards by image ref",
     );
     expectStory(
       imageFilteredCards[0].textContent?.includes("Acme API"),
-      "image-ref search should keep the Acme API card visible",
+      "image-ref filter should keep the Acme API card visible",
     );
   },
 };
@@ -973,8 +990,8 @@ export const WideHeader: Story = {
       "expected browser-local time to display its GMT offset",
     );
     expectStory(
-      header?.querySelectorAll('input[type="search"][aria-label="搜索服务入口"]').length === 1,
-      "expected wide desktop header to mount exactly one service search input",
+      canvasElement.querySelectorAll(".topbar [data-command-palette-trigger]").length === 1,
+      "expected the shell topbar to expose exactly one command palette trigger",
     );
   },
 };
@@ -1005,25 +1022,23 @@ export const ConstrainedHeader: Story = {
       !header?.querySelector(".homepageHeaderClock"),
       "expected constrained desktop header to hide browser-local time",
     );
-    const trigger = header?.querySelector<HTMLButtonElement>(
-      ".homepageHeaderSearchToggle[aria-label='打开服务搜索']",
+    const paletteTrigger = doc.querySelector<HTMLButtonElement>(
+      ".topbar [data-command-palette-trigger]",
     );
-    expectStory(trigger, "expected constrained desktop header to expose a search trigger");
-    expectStory(
-      doc.querySelectorAll('input[type="search"][aria-label="搜索服务入口"]').length === 0,
-      "expected a closed constrained search popover to mount no hidden input",
-    );
+    expectStory(paletteTrigger, "expected the constrained shell to keep the palette trigger");
     const cardsBefore = serviceCards(canvasElement).length;
-    trigger?.click();
-    await sleep(80);
-    expectStory(
-      doc.querySelectorAll('input[type="search"][aria-label="搜索服务入口"]').length === 1,
-      "expected an open constrained search popover to mount exactly one input",
-    );
+    paletteTrigger.click();
+    await sleep(120);
+    const paletteInput = doc.querySelector<HTMLInputElement>("#command-palette-input");
+    expectStory(paletteInput, "expected the palette to open from the topbar trigger");
+    expectStory(paletteInput.value === "", "expected the palette to open with an empty query");
     expectStory(
       serviceCards(canvasElement).length === cardsBefore,
-      "expected opening the search popover not to change the service filter",
+      "expected opening the palette not to change the service filter",
     );
+    paletteInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await sleep(160);
+    expectStory(!doc.querySelector("[data-command-palette]"), "expected Escape to close the palette");
   },
 };
 
@@ -1073,12 +1088,12 @@ export const MobileStacked: Story = {
     menuButton?.click();
     await sleep(80);
     expectStory(
-      doc.querySelector(".mobileMenuEmbeddedContent .homepageDrawerSearchSlot"),
-      "expected mobile page context navigation to own the search control",
+      !doc.querySelector(".mobileMenuEmbeddedContent .homepageDrawerSearchSlot"),
+      "expected the mobile context drawer to leave search to the command palette",
     );
     expectStory(
-      doc.querySelectorAll('input[type="search"][aria-label="搜索服务入口"]').length === 1,
-      "expected mobile overview to mount exactly one search input",
+      doc.querySelector(".mobileMenuDrawer [data-command-palette-trigger]"),
+      "expected the mobile shell to expose the command palette trigger",
     );
     expectStory(
       doc.querySelector(".mobileMenuEmbeddedContent .homepageDrawerBottomSummary"),

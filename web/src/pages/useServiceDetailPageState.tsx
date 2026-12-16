@@ -6,19 +6,21 @@ import { candidateResolvedVersion } from '../candidateVersionState'
 import { normalizeDigest } from '../components/digest'
 import { backupSummaryValue, summarizeServiceOperationBackups } from '../components/serviceOperationBackupSummary'
 import { ServiceUpdateConfirmDetails } from '../components/ServiceUpdateConfirmDetails'
+import { RollbackConfirmDetails } from '../components/RollbackConfirmDetails'
 import { ServiceMobileActionMenu, ServiceSplitActionButton, ServiceStackDetailAction } from '../components/ServiceSplitActionButton'
 import { useConfirm } from '../confirm'
 import { DIGEST_SNAPSHOT_UPDATED_EVENT, type DigestSnapshotUpdatedDetail } from '../digestInferenceTracker'
 import { normalizeExternalHttpUrl } from '../imageLinks'
 import { imageRepoFromImageRef } from '../imageRepo'
 import { publishServiceTreeRefresh } from '../serviceTreeRefresh'
+import { useServiceActionIntent } from '../serviceActionIntent'
 import { describeServiceOperationProgress } from '../serviceOperationProgress'
-import { activeServiceOperation, conflictingJobId, dockrevSelfUpgradeBusyReason, errorMessage, isDockrevService, normalizeMaybeDigest, openSelfUpgradeUrl, rollbackTargetMatchesServiceDigest, rollbackUnavailableReasonLabel, rollbackVersionLabel, ROLLBACK_TARGET_REFRESH_HINT, scanHasFailures, scanIsComplete, serviceOperationOwner, shortDigest, svcTone, useRollbackTargetInvariantWarning } from './serviceDetailUtils'
+import { activeServiceOperation, conflictingJobId, dockrevSelfUpgradeBusyReason, errorMessage, isDockrevService, normalizeMaybeDigest, openSelfUpgradeUrl, rollbackTargetMatchesServiceDigest, rollbackUnavailableReasonLabel, ROLLBACK_TARGET_REFRESH_HINT, scanHasFailures, scanIsComplete, serviceCandidateBlockedReason, serviceOperationBusyReason, serviceOperationOwner, svcTone, useRollbackTargetInvariantWarning } from './serviceDetailUtils'
 import { navigate } from '../routes'
 import { selfUpgradeBaseUrl } from '../runtimeConfig'
 import { Button, Mono } from '../ui'
 import { UPDATE_JOB_SETTLED_EVENT, resolveUpdateActionTargetKey, useUpdateActionTracker, type UpdateActionTargetKey, type UpdateJobSettledDetail } from '../updateActionTracking'
-import { blockedReasonFor, isSemverDowngradeAnomaly, serviceRowStatus } from '../updateStatus'
+import { isSemverDowngradeAnomaly, serviceRowStatus } from '../updateStatus'
 import { buildUpdateServiceTarget } from '../updateTargets'
 import { useManagementEventBatch } from '../managementEvents'
 import { usePageResumeRefresh } from '../usePageResumeRefresh'
@@ -295,6 +297,10 @@ export function useServiceDetailPageState(props: {
         }
       } catch (error: unknown) {
         if (expectedPageGeneration !== pageGenerationRef.current || requestId !== stackRefreshRequestIdRef.current) return
+        // A failed fetch must leave the page out of the refreshing state: the
+        // palette waits for it before consuming any intent, so a stuck flag
+        // would swallow every update and rollback asked for from there.
+        setRollbackTargetRefreshing(false)
         setSettingsError(errorMessage(error))
         setSettingsPhase('error')
       }
@@ -547,7 +553,7 @@ export function useServiceDetailPageState(props: {
       if (generation === pageGenerationRef.current) setBusy(false)
     }
   }, [pageGeneration, requestRefresh, serviceId])
-  const requestRollback = useCallback(() => {
+  const requestRollback = useCallback((options?: { skipConfirm?: boolean }) => {
     void (async () => {
       const generation = pageGeneration
       if (generation !== pageGenerationRef.current) return
@@ -559,56 +565,23 @@ export function useServiceDetailPageState(props: {
       const rollbackRequestId = stackRefreshRequestIdRef.current
       const rollbackTargetAtConfirm = rollbackTarget
       const serviceAtConfirm = service
-      const ok = await confirm({
-        title: `确认回滚服务 ${service.name}？`,
-        body: (
-          <>
-            <div className="modalLead">将把该服务回滚到上次升级前的版本。</div>
-            <div className="modalKvGrid">
-              <div className="modalKvLabel">范围</div>
-              <div className="modalKvValue">
-                <Mono>service</Mono>
-              </div>
-              <div className="modalKvLabel">目标</div>
-              <div className="modalKvValue">
-                <Mono>{`${stack?.name ?? stackId}/${service.name}`}</Mono>
-              </div>
-              <div className="modalKvLabel">当前版本</div>
-              <div className="modalKvValue">
-                <span>{rollbackVersionLabel(rollbackTarget.currentDisplayTag, rollbackTarget.currentDigest)}</span>
-                <span className="muted">{` · ${shortDigest(rollbackTarget.currentDigest)}`}</span>
-              </div>
-              <div className="modalKvLabel">回滚目标</div>
-              <div className="modalKvValue">
-                <span>{rollbackVersionLabel(rollbackTarget.targetDisplayTag, rollbackTarget.targetDigest)}</span>
-                <span className="muted">{` · ${shortDigest(rollbackTarget.targetDigest)}`}</span>
-              </div>
-              <div className="modalKvLabel">来源任务</div>
-              <div className="modalKvValue">
-                <Mono>{rollbackTarget.sourceUpdateJobId ?? '-'}</Mono>
-              </div>
-              {rollbackBackupValue ? (
-                <>
-                  <div className="modalKvLabel">来源备份</div>
-                  <div className="modalKvValue">
-                    <span>{rollbackBackupValue}</span>
-                  </div>
-                </>
-              ) : null}
-              <div className="modalKvLabel">完成时间</div>
-              <div className="modalKvValue">
-                <Mono>{rollbackTarget.sourceFinishedAt ?? '-'}</Mono>
-              </div>
-            </div>
-            <div className="modalDivider" />
-          </>
-        ),
-        confirmText: '执行回滚',
-        cancelText: '取消',
-        confirmVariant: 'danger',
-        badgeText: null,
-      })
-      if (!ok) return
+      if (options?.skipConfirm !== true) {
+        const accepted = await confirm({
+          title: `确认回滚服务 ${service.name}？`,
+          body: (
+            <RollbackConfirmDetails
+              servicePath={`${stack?.name ?? stackId}/${service.name}`}
+              target={rollbackTarget}
+              backupValue={rollbackBackupValue}
+            />
+          ),
+          confirmText: '执行回滚',
+          cancelText: '取消',
+          confirmVariant: 'danger',
+          badgeText: null,
+        })
+        if (!accepted) return
+      }
       const latestTarget = rollbackTargetRef.current
       const latestService = serviceRef.current
       if (
@@ -748,48 +721,50 @@ export function useServiceDetailPageState(props: {
       }
     })()
   }, [pageGeneration, requestRefresh, service, stackId])
-  const requestApplyUpdate = useCallback(() => {
+  const requestApplyUpdate = useCallback((options?: { skipConfirm?: boolean }) => {
     void (async () => {
       const generation = pageGeneration
       if (generation !== pageGenerationRef.current || !service || !service.candidate) return
-      const ok = await confirm({
-        title: `确认更新服务 ${service.name}？`,
-        body: (
-          <ServiceUpdateConfirmDetails
-            service={service}
-            status={serviceRowStatus(service)}
-            onHostResolvedTags={(update) => {
-              patchServiceInStack((prev) => ({
-                ...prev,
-                image: {
-                  ...prev.image,
-                  resolvedTag: update.resolvedTag,
-                  resolvedTags: update.resolvedTags,
-                },
-              }))
-            }}
-            onHostCandidateResolvedTag={(resolvedTag) => {
-              patchServiceInStack((prev) => ({
-                ...prev,
-                candidate: prev.candidate
-                  ? {
-                      ...prev.candidate,
-                      resolvedTag,
-                    }
-                  : prev.candidate,
-                candidateSettlement: prev.candidateSettlement
-                  ? { ...prev.candidateSettlement, resolvedVersion: resolvedTag }
-                  : prev.candidateSettlement,
-              }))
-            }}
-          />
-        ),
-        confirmText: '更新',
-        cancelText: '取消',
-        confirmVariant: 'primary',
-        badgeText: null,
-      })
-      if (!ok || generation !== pageGenerationRef.current) return
+      if (options?.skipConfirm !== true) {
+        const accepted = await confirm({
+          title: `确认更新服务 ${service.name}？`,
+          body: (
+            <ServiceUpdateConfirmDetails
+              service={service}
+              status={serviceRowStatus(service)}
+              onHostResolvedTags={(update) => {
+                patchServiceInStack((prev) => ({
+                  ...prev,
+                  image: {
+                    ...prev.image,
+                    resolvedTag: update.resolvedTag,
+                    resolvedTags: update.resolvedTags,
+                  },
+                }))
+              }}
+              onHostCandidateResolvedTag={(resolvedTag) => {
+                patchServiceInStack((prev) => ({
+                  ...prev,
+                  candidate: prev.candidate
+                    ? {
+                        ...prev.candidate,
+                        resolvedTag,
+                      }
+                    : prev.candidate,
+                  candidateSettlement: prev.candidateSettlement
+                    ? { ...prev.candidateSettlement, resolvedVersion: resolvedTag }
+                    : prev.candidateSettlement,
+                }))
+              }}
+            />
+          ),
+          confirmText: '更新',
+          cancelText: '取消',
+          confirmVariant: 'primary',
+          badgeText: null,
+        })
+        if (!accepted || generation !== pageGenerationRef.current) return
+      }
       setError(null)
       setNotice(null)
       let submissionToken: symbol | null = null
@@ -897,6 +872,45 @@ export function useServiceDetailPageState(props: {
     supervisorErrorAt,
     supervisorState.status,
   ])
+
+  // The command palette asks for an action instead of reaching into this page's
+  // guards: it navigates here, then these handlers decide whether it may run.
+  // `service` is set before the rollback target request settles, so a page that
+  // reports ready there would swallow a rollback intent it cannot judge yet.
+  useServiceActionIntent(serviceId, service !== null && !rollbackTargetRefreshing, (request) => {
+    // The palette only knows the catalog snapshot, so the page re-applies its own
+    // pre-submit restrictions instead of trusting the row the operator picked.
+    // Each action re-applies the conditions its own row disables on: preview is
+    // not gated by the deploy check, which judges a real update.
+    const common = busy || applySubmitting ? '服务正在执行其他操作，稍后再试。' : undefined
+    const blocked =
+      // Dockrev upgrades through the supervisor, so its rows never reach here.
+      (service && isDockrevService(service) ? '该服务使用自我升级入口，请改用「升级 Dockrev」。' : undefined) ??
+      (request.action === 'preview'
+        ? (common ?? serviceCandidateBlockedReason(service))
+        : (serviceOperationBusyReason(activeOperationOwner, activeOperation?.action) ??
+          common ??
+          (request.action === 'rollback'
+            ? // Same conditions the rollback row disables on, in the same order:
+              // the deploy check and a refreshing target are not palette data.
+              (deployCheckOperationImpactReason(deployCheckReport, 'rollback', [serviceId, stackId]) ??
+              (rollbackTargetRefreshing ? ROLLBACK_TARGET_REFRESH_HINT : undefined) ??
+              (rollbackTarget?.available
+                ? undefined
+                : (rollbackUnavailableReasonLabel(rollbackTarget?.unavailableReason) ?? '当前没有可用的回滚目标')))
+            : (serviceCandidateBlockedReason(service) ??
+              deployCheckOperationImpactReason(deployCheckReport, 'update', [serviceId, stackId])))))
+    if (blocked) {
+      const label = request.action === 'rollback' ? '回滚服务' : request.action === 'update' ? '更新服务' : '预览更新'
+      setError(`命令面板的「${label}」未执行：${blocked}`)
+      return
+    }
+    const skipConfirm = request.confirmed
+    if (request.action === 'update') requestApplyUpdate({ skipConfirm })
+    else if (request.action === 'preview') requestPreviewUpdate()
+    else requestRollback({ skipConfirm })
+  })
+
   const topActions = useMemo(() => {
     if (dockrevSelfUpgradeAction) {
       const selfUpgradeItems = [
@@ -917,17 +931,7 @@ export function useServiceDetailPageState(props: {
         </>
       )
     }
-    const candidateReason = !service
-      ? '服务信息加载中'
-      : service.ignore?.matched
-        ? service.ignore.reason ?? '被阻止'
-        : serviceRowStatus(service) === 'blocked'
-          ? blockedReasonFor(service) ?? '被阻止'
-        : !service.candidate
-          ? '无候选版本'
-          : service.candidate.archMatch === 'mismatch'
-            ? '架构不匹配（仅提示，不允许更新）'
-            : undefined
+    const candidateReason = serviceCandidateBlockedReason(service)
     const deployCheckUpdateReason = deployCheckOperationImpactReason(deployCheckReport, 'update', [serviceId, stackId])
     const deployCheckRollbackReason = deployCheckOperationImpactReason(deployCheckReport, 'rollback', [serviceId, stackId])
     const previewDisabled = busy || Boolean(candidateReason)
@@ -943,13 +947,7 @@ export function useServiceDetailPageState(props: {
       ? rollbackActiveJobStatus === 'queued' ? '回滚排队中…' : '回滚中…'
       : rollbackTargetRefreshing ? '回滚信息刷新中…' : '回滚'
     const rollbackDisabled = !activeRollbackJob && (busy || rollbackTargetRefreshing || !rollbackTarget?.available)
-    const operationBusyReason = activeOperationOwner === 'update'
-      ? '服务正在更新，完成后才能启动、停止或重启。'
-      : activeOperationOwner === 'rollback'
-        ? '服务正在回滚，完成后才能启动、停止或重启。'
-        : activeOperationOwner === 'lifecycle'
-          ? `服务正在${activeOperation?.action === 'start' ? '启动' : activeOperation?.action === 'stop' ? '停止' : '重启'}，完成后才能更新或回滚。`
-          : undefined
+    const operationBusyReason = serviceOperationBusyReason(activeOperationOwner, activeOperation?.action)
     const updateGroupDisabledReason = activeOperationOwner === 'lifecycle' ? operationBusyReason : undefined
     const lifecycleGroupDisabledReason = activeOperationOwner === 'update' || activeOperationOwner === 'rollback' ? operationBusyReason : undefined
     const updateItems = [

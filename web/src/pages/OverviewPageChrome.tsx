@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Clock3, Cpu, Download, MemoryStick, Search, Upload } from 'lucide-react'
-import { Input } from '../ui'
+import { Clock3, Cpu, Download, MemoryStick, Upload } from 'lucide-react'
 
 export type OverviewMetricsSummary = {
   activeCount: number
@@ -106,42 +105,6 @@ export function HomepageResourceMetrics(props: {
   )
 }
 
-export function HomepageSearchForm(props: {
-  searchDraft: string
-  autoFocus?: boolean
-  ariaLabel?: string
-  placeholder?: string
-  onSearchDraftChange: (value: string) => void
-  onApplySearch: () => void
-  onEscape?: () => void
-}) {
-  return (
-    <form
-      className="homepageOverviewSearchForm"
-      onSubmit={(event) => {
-        event.preventDefault()
-        props.onApplySearch()
-      }}
-    >
-      <div className="homepageOverviewSearchShell">
-        <Input
-          aria-label={props.ariaLabel ?? '搜索服务入口'}
-          autoFocus={props.autoFocus}
-          className="input homepageOverviewSearchInput"
-          name="overview-search"
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') props.onEscape?.()
-          }}
-          onChange={(event) => props.onSearchDraftChange(event.target.value)}
-          placeholder={props.placeholder ?? '搜索服务入口...'}
-          type="search"
-          value={props.searchDraft}
-        />
-      </div>
-    </form>
-  )
-}
-
 export function HomepageTopStrip(props: {
   className?: string
   metricsLabel: string
@@ -165,14 +128,10 @@ export function HomepageTopStrip(props: {
 export function HomepageHeaderContent(props: {
   metricsLabel: string
   now: Date
-  onApplySearch: () => void
-  onSearchDraftChange: (value: string) => void
-  searchDraft: string
   summary: OverviewMetricsSummary
 }) {
   const headerRef = useRef<HTMLDivElement | null>(null)
   const [isCompact, setIsCompact] = useState(false)
-  const [searchOpen, setSearchOpen] = useState(false)
 
   useEffect(() => {
     const header = headerRef.current
@@ -180,7 +139,6 @@ export function HomepageHeaderContent(props: {
     const sync = () => {
       const compact = header.clientWidth < 720
       setIsCompact(compact)
-      if (!compact) setSearchOpen(false)
     }
 
     if (typeof ResizeObserver === 'undefined') {
@@ -215,43 +173,6 @@ export function HomepageHeaderContent(props: {
           now={props.now}
         />
       ) : null}
-      <div className={isCompact ? 'homepageHeaderSearch homepageHeaderSearchCompact' : 'homepageHeaderSearch homepageHeaderSearchDesktop'}>
-        {isCompact ? (
-          <>
-            <button
-              type="button"
-              className="homepageHeaderSearchToggle"
-              aria-controls="overview-header-search-popover"
-              aria-expanded={searchOpen}
-              aria-label="打开服务搜索"
-              title="搜索服务"
-              onClick={() => setSearchOpen((open) => !open)}
-            >
-              <Search aria-hidden="true" />
-            </button>
-            {searchOpen ? (
-              <div id="overview-header-search-popover" className="homepageHeaderSearchPopover">
-                <HomepageSearchForm
-                  autoFocus
-                  searchDraft={props.searchDraft}
-                  onSearchDraftChange={props.onSearchDraftChange}
-                  onApplySearch={() => {
-                    props.onApplySearch()
-                    setSearchOpen(false)
-                  }}
-                  onEscape={() => setSearchOpen(false)}
-                />
-              </div>
-            ) : null}
-          </>
-        ) : (
-          <HomepageSearchForm
-            searchDraft={props.searchDraft}
-            onSearchDraftChange={props.onSearchDraftChange}
-            onApplySearch={props.onApplySearch}
-          />
-        )}
-      </div>
     </div>
   )
 }
