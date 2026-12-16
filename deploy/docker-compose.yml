@@ -26,7 +26,10 @@ services:
       DOCKREV_DB_PATH: "/data/dockrev.sqlite3"
       DOCKREV_DOCKER_CONFIG: "/data/docker-config.json"
       DOCKREV_COMPOSE_BIN: "docker-compose"
-      DOCKREV_AUTH_MODE: "forward"
+      DOCKREV_AUTH_MODE: "${DOCKREV_AUTH_MODE:-forward}"
+      # This local compose has no identity provider in front. Keep it "false" and add an
+      # allowlist for a real deployment; set it "true" only for a local run.
+      DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV: "${DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV:-false}"
       DOCKREV_SELF_UPGRADE_URL: "/supervisor/"
       DOCKREV_IMAGE_REPO: "dockrev"
       DOCKREV_SUPERVISOR_STATE_PATH: "/supervisor-state/self-upgrade.json"
@@ -61,7 +64,9 @@ services:
       # For this local compose (image is dockrev:local), make auto-match work:
       DOCKREV_SUPERVISOR_TARGET_IMAGE_REPO: "dockrev"
       DOCKREV_SUPERVISOR_STATE_PATH: "/supervisor-state/self-upgrade.json"
-      DOCKREV_AUTH_MODE: "forward"
+      DOCKREV_AUTH_MODE: "${DOCKREV_AUTH_MODE:-forward}"
+      # See the API comment: this topology has no identity source in front of it.
+      DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV: "${DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV:-false}"
       # Shared with the API so the console can validate OIDC login sessions read-only.
       DOCKREV_DB_PATH: "/data/dockrev.sqlite3"
       DOCKREV_SUPERVISOR_COMPOSE_BIN: "docker-compose"

@@ -58,6 +58,9 @@ port="${DOCKREV_DEPLOY_SMOKE_PORT:-$(find_free_port)}"
 project="dockrev-smoke-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-0}-$$"
 project="${project//[^a-zA-Z0-9_-]/-}"
 export DOCKREV_GATEWAY_BIND="127.0.0.1:${port}:80"
+# Nothing in front of this gateway supplies an identity, so the supervisor console is
+# reachable only through the documented development escape hatch.
+export DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV=true
 compose_file="deploy/docker-compose.yml"
 log_file="$logs_dir/docker-compose.log"
 cleanup_log="$logs_dir/cleanup.log"

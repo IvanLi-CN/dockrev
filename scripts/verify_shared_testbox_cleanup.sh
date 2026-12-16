@@ -355,6 +355,7 @@ start_dockrev_host_fallback() {
   cargo build -p dockrev-api --bin dockrev --release --locked >&2
   env \
     DOCKREV_HTTP_ADDR="127.0.0.1:${REMOTE_GATEWAY_PORT}" \
+    DOCKREV_AUTH_MODE="forward" \
     DOCKREV_DB_PATH="$REMOTE_RUN/deploy/data/dockrev.sqlite3" \
     DOCKREV_COMPOSE_BIN="docker" \
     DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV="true" \

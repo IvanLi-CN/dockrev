@@ -23,7 +23,8 @@ mkdir -p data
 cp ~/.docker/config.json data/docker-config.json
 # 如果你依赖 Docker contexts，请把 DOCKREV_DOCKER_CONFIG 指向真正名为 config.json 的路径，而不是重命名后的副本。
 
-docker compose up --build
+# 本地演示没有身份提供方，所以显式选择公开模式；生产用 forward（配 allowlist）或 oidc。
+DOCKREV_AUTH_MODE=public docker compose up --build
 ```
 
 访问入口：

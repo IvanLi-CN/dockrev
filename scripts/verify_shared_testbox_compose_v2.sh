@@ -496,6 +496,7 @@ start_server() {
     dockrev_path="$REMOTE_RUN/bin:$PATH"
   fi
   DOCKREV_HTTP_ADDR="127.0.0.1:${PORT}" \
+    DOCKREV_AUTH_MODE="forward" \
     DOCKREV_DB_PATH="$DB_PATH" \
     DOCKREV_COMPOSE_BIN="$compose_bin" \
     DOCKREV_COMMAND_LOG="$COMMAND_LOG" \
