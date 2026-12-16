@@ -102,9 +102,15 @@ describe('command palette catalog', () => {
 
     const later = start + 2 * COMMAND_USAGE_HALF_LIFE_MS
     recordCommandUse('preview', later)
-    const order = orderServiceActions(commandUsageScores(later))
+    expect(commandUsageScores(later).preview).toBeCloseTo(1, 6)
+    expect(commandUsageScores(later).update).toBeCloseTo(0.75, 6)
 
+    // Explicit scores, and one case each way: a ranker that ignored them would
+    // fall back to the zero-score tie-break, which lists preview first anyway.
+    const order = orderServiceActions({ preview: 1, update: 0.75 })
     expect(order.indexOf('preview')).toBeLessThan(order.indexOf('update'))
+    const flipped = orderServiceActions({ preview: 0.1, update: 0.9 })
+    expect(flipped.indexOf('update')).toBeLessThan(flipped.indexOf('preview'))
   })
 
   test('ranks every service the same way, including one with no homepage', () => {

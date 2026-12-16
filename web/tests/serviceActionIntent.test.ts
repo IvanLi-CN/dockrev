@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from 'bun:test'
 
 import {
   SERVICE_ACTION_INTENT_TTL_MS,
+  SERVICE_ACTION_INTENT_EVENT,
   clearServiceActionIntent,
   peekServiceActionIntent,
   requestServiceActionIntent,
@@ -27,9 +28,18 @@ function memoryStorage(): Storage {
   } as unknown as Storage
 }
 
+const dispatched: Event[] = []
+
 beforeEach(() => {
   const sessionStorage = memoryStorage()
-  ;(globalThis as { window?: unknown }).window = { dispatchEvent: () => true, sessionStorage }
+  dispatched.length = 0
+  ;(globalThis as { window?: unknown }).window = {
+    dispatchEvent: (event: Event) => {
+      dispatched.push(event)
+      return true
+    },
+    sessionStorage,
+  }
   clearServiceActionIntent()
 })
 
@@ -56,6 +66,20 @@ describe('service action intent', () => {
     expect(readStoredIntent()).toMatchObject({ action: 'preview', serviceId: 'svc-a' })
     const stored = readStoredIntent() as { createdAt?: unknown }
     expect(typeof stored.createdAt).toBe('number')
+  })
+
+  test('delivers the intent as an event for a page that is already mounted', () => {
+    requestServiceActionIntent({ stackId: 'stack-a', serviceId: 'svc-a', action: 'rollback', confirmed: true })
+
+    expect(dispatched).toHaveLength(1)
+    const event = dispatched[0] as CustomEvent
+    expect(event.type).toBe(SERVICE_ACTION_INTENT_EVENT)
+    expect(event.detail).toEqual({
+      stackId: 'stack-a',
+      serviceId: 'svc-a',
+      action: 'rollback',
+      confirmed: true,
+    })
   })
 
   test('clearing drops the intent, and an unknown action is ignored', () => {

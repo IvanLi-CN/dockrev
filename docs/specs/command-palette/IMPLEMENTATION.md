@@ -38,7 +38,7 @@
 - 两级展开、返回、查询恢复、禁用原因与"选中即执行一次"由 `CommandPalette` story 的 play 覆盖。
 - play 断言现在真的执行。`storyFinished` 只报 `success` 与空的 `reporters`，play 抛错走 `playFunctionThrewException`，脚本此前不监听该通道，四条面板 story 全部在第一条断言就抛出而套件仍然全绿；修复后 `Scroll` 的 play 逐行走完 9 次下移、6 次上移与两次同帧下移，每一步断言光标与前后两行都在视口内，并在下移后断言 `list.scrollTop > 0`。另有 7 条与本 PR 无关的既有 story play 抛错，已在 `test-storybook.mjs` 逐条点名，未纳入强制列表。
 - 目录树的层级、固定两行、频率上移、跨服务行序一致、衰减、执行即记录、面板与 `skipConfirm`、无候选版本时禁用更新与预览、禁用原因与二级关键词检索由 `web/tests/commandPaletteCatalog.test.ts` 覆盖；其中一条按使用次数断言真实行序（复制镜像引用升到第 3 行），而不是只断言所有服务一致。
-- 意图协议由 `web/tests/serviceActionIntent.test.ts` 覆盖：只被命名的服务读到、写入时带创建时间、未知动作被丢弃并清除、过期意图与超前时间戳被丢弃并清除。`useServiceActionIntent` 的挂载行为（就绪前不消费、只触发一次）与就绪门依赖的 `rollbackTargetRefreshing` 复位都没有单测，属于 storybook 交互测试之外的空档：前者需要渲染 hook，后者在 `refreshStackOnly` 的失败分支里。
+- 意图协议由 `web/tests/serviceActionIntent.test.ts` 覆盖：只被命名的服务读到、写入时带创建时间、未知动作被丢弃并清除、过期意图与超前时间戳被丢弃并清除，以及事件投递本身（`dispatchEvent` 收到的事件类型与 `detail`）——页面已挂载时事件是唯一投递路径，此前这条路径没有任何断言。`useServiceActionIntent` 的挂载行为（就绪前不消费、只触发一次）与就绪门依赖的 `rollbackTargetRefreshing` 复位仍没有单测，属于 storybook 交互测试之外的空档：前者需要渲染 hook，后者在 `refreshStackOnly` 的失败分支里。
 - `CommandPalette` story：drilldown 段断言二级层级为扁平渲染且无分组容器；panel 段断言点击/右键只打开面板、`data-command-panel` 已置位、视图按 `matchMedia('(max-width: 960px)')` 分别校验挤压（面板宽度 = 预留内边距）或覆盖（内边距 0 且面板宽度等于 `dialog.clientWidth`）、`Esc` 先关面板、`Enter` 在面板内只执行一次并关闭面板。
 - 挤压与覆盖各有其运行位置：story 校验它所在视口的那一支，覆盖模式另由 `test-storybook.mjs` 的交互段在 390×844 下真实打开面板校验；story 在 1280 下永远走不到覆盖分支。对话框有边框，覆盖比对用 `clientWidth`，用外框宽度会差 2px。
 - 面板绑定命令 id 而不是行下标：`PanelReorder` story 在面板打开时让页面重新注册一组命令（插到面板所属行之前），断言面板关闭、`data-command-panel` 不再为 `open`、且没有执行任何命令。该断言可证伪——把 `activePanel` 改回只判断 `panelId !== null` 并取 `activeItem.panel`，`bun run test-storybook` 报 `1/441` 失败并正好在该断言处抛出。

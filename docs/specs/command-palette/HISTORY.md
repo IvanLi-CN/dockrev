@@ -2,6 +2,7 @@
 
 ## History
 
+- 2026-12-16: 两条断言证明不了自己声称的东西。意图测试里的 `dispatchEvent` 桩是 `() => true`，删掉 `requestServiceActionIntent` 里的投递后四条测试仍然全绿——而页面已挂载时事件是唯一投递路径；改为记录实际事件并断言类型与 `detail`。频率衰减测试用 `commandUsageScores(now)` 排序，而两者折算后都趋近 0，零分排序键名恰好也是 `preview` 在前，所以 `orderServiceActions` 即使完全忽略 `scores` 也能通过；改为传显式分值，并断言正反两个方向。
 - 2026-12-16: 就绪门依赖的一个标志会卡住。`refreshStackOnly` 里回滚目标请求失败的 `catch` 只写了设置区错误，没有把 `primeRollbackTargetRefresh` 置上的 `rollbackTargetRefreshing` 复位，于是页面一直显示"回滚信息刷新中…"，而 `useServiceActionIntent` 的就绪条件是 `service !== null && !rollbackTargetRefreshing`——面板确认过的更新、预览、回滚全部被静默丢弃。改为在失败分支复位。
 - 2026-12-16: 两处"按钮可以做但命令做不到"。禁用行带面板时按 `→` 仍会打开面板，而面板的确认按钮对禁用行永远无效；改为要求行可用。预览更新在无候选版本时沿用"暂无候选版本，无法更新"的原因文案，改为"无法预览"。滚动预留方向取自 `cursorRef`，而它只在键盘分支更新：鼠标点选或列表变化后的第一次方向键会按旧基准判断上下、把预留放到反方向；改为每次渲染都同步基准。
 - 2026-12-16: 意图 TTL 只查了上界。时钟回拨期间 `Date.now() - createdAt` 为负，几分钟前的旧意图会被当成新鲜并照常触发一个已确认的更新；改为同时拒绝超前 5 秒以上的时间戳。
