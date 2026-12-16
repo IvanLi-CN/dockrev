@@ -9,9 +9,13 @@ description: Failure diagnosis paths and recovery actions.
 
 Check:
 
-- Forward auth header is injected correctly
-- Anonymous dev mode is disabled/enabled as intended
+- `DOCKREV_AUTH_MODE` matches the scheme you intend to run (`forward`, `oidc`, `public`)
+- Under `forward`: the configured user/group headers are injected correctly
+- Under `oidc`: the login session is still valid and the supervisor shares `DOCKREV_DB_PATH` with the API
+- The allowlist matches the current identity
 - Proxy forwarding rules include supervisor paths when needed
+
+`401 auth_required` means no acceptable identity: under `forward` check the forwarded headers, under `oidc` check the login session. `403 forbidden` means the identity arrived but is not in the allowlist; under `oidc` also confirm the provider publishes the configured group claim.
 
 ## 2) Compose projects are not discovered
 

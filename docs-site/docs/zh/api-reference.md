@@ -13,8 +13,9 @@ description: Dockrev API 与 Supervisor API 的全量接口清单。
 ## 鉴权模型
 
 - **公开接口**：无需认证头。
-- **Forward Auth**：入口代理可透传来自身份提供方的可信用户/组头；Dockrev 仍自行决定受保护接口是返回数据还是 `401 auth_required`。
-- **Dockrev 鉴权**：Dockrev 读取 `DOCKREV_AUTH_ALLOWED_USER` 与 `DOCKREV_AUTH_ALLOWED_GROUP`；两者各只接受一个值，同时配置时命中任意一个即可通过。
+- **受保护接口**：身份来源由 `DOCKREV_AUTH_MODE` 决定——`forward` 读入口代理透传的可信头，`oidc` 读 Dockrev 登录会话，`public` 不产生身份；三者的 allowlist 判定相同，拒绝结论统一为 `401 auth_required` 或 `403 forbidden`。
+- **Forward Auth（`DOCKREV_AUTH_MODE=forward`）**：入口代理可透传来自身份提供方的可信用户/组头；Dockrev 仍自行决定受保护接口是返回数据还是 `401 auth_required`。
+- **Dockrev 鉴权**：Dockrev 读取 `DOCKREV_AUTH_ALLOWED_USER` 与 `DOCKREV_AUTH_ALLOWED_GROUP`；两者各只接受一个值，同时配置时命中任意一个即可通过。没有可接受身份的请求返回 `401 auth_required`，身份已确认但不是管理员的请求返回 `403 forbidden`；`DOCKREV_AUTH_MODE=oidc` 下同一道边界由 Dockrev 的登录会话决定，而不是请求头。
 - **Webhook Secret**：`X-Dockrev-Webhook-Secret` 必须与服务端配置一致。
 - **GitHub Signature**：`X-Hub-Signature-256` + `X-GitHub-Event` + `X-GitHub-Delivery`。
 
@@ -33,34 +34,34 @@ description: Dockrev API 与 Supervisor API 的全量接口清单。
 
 | 方法 | 路径 | 鉴权 | 用途 | 关键状态码 |
 | --- | --- | --- | --- | --- |
-| GET | `/api/stacks` | Forward Auth | 查询 stack 列表（含 archived 过滤） | `200` `401` `400` |
-| POST | `/api/stacks` | Forward Auth | 手动注册已禁用（保持接口占位） | `400/405` `401` |
-| GET | `/api/stacks/{stack_id}` | Forward Auth | 查询 stack 详情 | `200` `404` `401` |
-| POST | `/api/stacks/{stack_id}/archive` | Forward Auth | 归档 stack | `200` `404` `401` |
-| POST | `/api/stacks/{stack_id}/restore` | Forward Auth | 取消归档 stack | `200` `404` `401` |
-| GET | `/api/stacks/{stack_id}/lifecycle-status` | Forward Auth | 查询 Stack Compose 生命周期聚合状态与活动服务操作任务 | `200` `404` `401` |
-| POST | `/api/stacks/{stack_id}/lifecycle` | Forward Auth | 创建 Stack 启动、停止或重启任务 | `200` `400` `404` `401` `409` |
-| POST | `/api/services/{service_id}/archive` | Forward Auth | 归档 service | `200` `404` `401` |
-| POST | `/api/services/{service_id}/restore` | Forward Auth | 取消归档 service | `200` `404` `401` |
-| GET | `/api/services/{service_id}/lifecycle-status` | Forward Auth | 查询服务 Compose 生命周期状态与活动服务操作任务 | `200` `404` `401` |
-| POST | `/api/services/{service_id}/lifecycle` | Forward Auth | 创建服务启动、停止或重启任务 | `200` `400` `404` `401` `409` |
-| GET | `/api/services/{service_id}/digest-tags` | Forward Auth | 查询 digest tags 调试视图（已改为 snapshot-backed；缺失或刷新中时返回 `202 pending`） | `200` `202` `404` `401` |
-| GET | `/api/services/{service_id}/digest-tags-snapshot` | Forward Auth | 查询 digest tags 快照（目标 digest 正在刷新时返回 `202 pending`） | `200` `202` `404` `401` |
-| POST | `/api/services/{service_id}/version-inference/refresh` | Forward Auth | 触发指定 digest 的局部版本推断刷新（请求体必须带 `digest`） | `202` `400` `404` `401` |
-| GET | `/api/version-inference/overview` | Forward Auth | 版本推断总览 | `200` `401` |
-| GET | `/api/version-inference/events` | Forward Auth | 版本推断事件流（SSE） | `200` `401` |
+| GET | `/api/stacks` | 受保护 | 查询 stack 列表（含 archived 过滤） | `200` `401` `400` |
+| POST | `/api/stacks` | 受保护 | 手动注册已禁用（保持接口占位） | `400/405` `401` |
+| GET | `/api/stacks/{stack_id}` | 受保护 | 查询 stack 详情 | `200` `404` `401` |
+| POST | `/api/stacks/{stack_id}/archive` | 受保护 | 归档 stack | `200` `404` `401` |
+| POST | `/api/stacks/{stack_id}/restore` | 受保护 | 取消归档 stack | `200` `404` `401` |
+| GET | `/api/stacks/{stack_id}/lifecycle-status` | 受保护 | 查询 Stack Compose 生命周期聚合状态与活动服务操作任务 | `200` `404` `401` |
+| POST | `/api/stacks/{stack_id}/lifecycle` | 受保护 | 创建 Stack 启动、停止或重启任务 | `200` `400` `404` `401` `409` |
+| POST | `/api/services/{service_id}/archive` | 受保护 | 归档 service | `200` `404` `401` |
+| POST | `/api/services/{service_id}/restore` | 受保护 | 取消归档 service | `200` `404` `401` |
+| GET | `/api/services/{service_id}/lifecycle-status` | 受保护 | 查询服务 Compose 生命周期状态与活动服务操作任务 | `200` `404` `401` |
+| POST | `/api/services/{service_id}/lifecycle` | 受保护 | 创建服务启动、停止或重启任务 | `200` `400` `404` `401` `409` |
+| GET | `/api/services/{service_id}/digest-tags` | 受保护 | 查询 digest tags 调试视图（已改为 snapshot-backed；缺失或刷新中时返回 `202 pending`） | `200` `202` `404` `401` |
+| GET | `/api/services/{service_id}/digest-tags-snapshot` | 受保护 | 查询 digest tags 快照（目标 digest 正在刷新时返回 `202 pending`） | `200` `202` `404` `401` |
+| POST | `/api/services/{service_id}/version-inference/refresh` | 受保护 | 触发指定 digest 的局部版本推断刷新（请求体必须带 `digest`） | `202` `400` `404` `401` |
+| GET | `/api/version-inference/overview` | 受保护 | 版本推断总览 | `200` `401` |
+| GET | `/api/version-inference/events` | 受保护 | 版本推断事件流（SSE） | `200` `401` |
 
 ### 3) Discovery / Check / Runtime scan / Update
 
 | 方法 | 路径 | 鉴权 | 用途 | 关键状态码 |
 | --- | --- | --- | --- | --- |
-| POST | `/api/discovery/scan` | Forward Auth | 触发 discovery 扫描任务 | `200` `401` |
-| GET | `/api/discovery/projects` | Forward Auth | discovery 项目列表 | `200` `401` |
-| POST | `/api/discovery/projects/{project}/archive` | Forward Auth | 归档 discovery project | `200` `404` `401` |
-| POST | `/api/discovery/projects/{project}/restore` | Forward Auth | 恢复 discovery project | `200` `404` `401` |
-| POST | `/api/checks` | Forward Auth | 创建 check 任务 | `200` `400` `401` `409` |
-| POST | `/api/runtime-scans` | Forward Auth | 创建 runtime 扫描任务 | `200` `400` `401` `409` |
-| POST | `/api/updates` | Forward Auth | 创建 update 任务 | `200` `400` `401` `409` |
+| POST | `/api/discovery/scan` | 受保护 | 触发 discovery 扫描任务 | `200` `401` |
+| GET | `/api/discovery/projects` | 受保护 | discovery 项目列表 | `200` `401` |
+| POST | `/api/discovery/projects/{project}/archive` | 受保护 | 归档 discovery project | `200` `404` `401` |
+| POST | `/api/discovery/projects/{project}/restore` | 受保护 | 恢复 discovery project | `200` `404` `401` |
+| POST | `/api/checks` | 受保护 | 创建 check 任务 | `200` `400` `401` `409` |
+| POST | `/api/runtime-scans` | 受保护 | 创建 runtime 扫描任务 | `200` `400` `401` `409` |
+| POST | `/api/updates` | 受保护 | 创建 update 任务 | `200` `400` `401` `409` |
 
 `GET /api/discovery/projects` 的 `status` 可为 `active`、`stopped`、`missing` 或 `invalid`。`stopped` 表示保存的 Compose 文件仍可读且可解析，但当前没有运行容器；关联 Stack 保持未归档，可使用既有生命周期接口启动。扫描 job 的 `summary` 包含 `stacksStopped`，动作可为 `marked_stopped`。仅所有保存文件均为 `ENOENT` 时才会以 `auto_archive_compose_files_missing` 自动归档；混合缺失、权限/I-O 或解析异常保持 `invalid`。人工归档不会被扫描解除。
 
@@ -80,25 +81,25 @@ description: Dockrev API 与 Supervisor API 的全量接口清单。
 
 | 方法 | 路径 | 鉴权 | 用途 | 关键状态码 |
 | --- | --- | --- | --- | --- |
-| GET | `/api/jobs` | Forward Auth | 作业列表 | `200` `401` |
-| GET | `/api/jobs/events` | Forward Auth | 作业事件流（SSE） | `200` `401` |
-| GET | `/api/jobs/{job_id}` | Forward Auth | 单作业详情 | `200` `404` `401` |
-| GET | `/api/jobs/{job_id}/events` | Forward Auth | 单作业事件流（SSE） | `200` `404` `401` |
+| GET | `/api/jobs` | 受保护 | 作业列表 | `200` `401` |
+| GET | `/api/jobs/events` | 受保护 | 作业事件流（SSE） | `200` `401` |
+| GET | `/api/jobs/{job_id}` | 受保护 | 单作业详情 | `200` `404` `401` |
+| GET | `/api/jobs/{job_id}/events` | 受保护 | 单作业事件流（SSE） | `200` `404` `401` |
 
 ### 5) Ignores / Service settings / Notifications / Settings
 
 | 方法 | 路径 | 鉴权 | 用途 | 关键状态码 |
 | --- | --- | --- | --- | --- |
-| GET | `/api/ignores` | Forward Auth | 忽略规则列表 | `200` `401` |
-| POST | `/api/ignores` | Forward Auth | 新建忽略规则 | `200` `400` `401` |
-| DELETE | `/api/ignores` | Forward Auth | 删除忽略规则 | `200` `400` `401` |
-| GET | `/api/services/{service_id}/settings` | Forward Auth | 服务级设置查询 | `200` `404` `401` |
-| PUT | `/api/services/{service_id}/settings` | Forward Auth | 服务级设置更新 | `200` `400` `404` `401` |
-| GET | `/api/notifications` | Forward Auth | 通知配置读取（`botToken` 不回传，`botTokenConfigured` + `chatId` 明文） | `200` `401` |
-| PUT | `/api/notifications` | Forward Auth | 通知配置更新 | `200` `400` `401` |
-| POST | `/api/notifications/test` | Forward Auth | 发送测试通知 | `200` `400` `401` |
-| GET | `/api/settings` | Forward Auth | 系统设置读取 | `200` `401` |
-| PUT | `/api/settings` | Forward Auth | 系统设置更新 | `200` `400` `401` |
+| GET | `/api/ignores` | 受保护 | 忽略规则列表 | `200` `401` |
+| POST | `/api/ignores` | 受保护 | 新建忽略规则 | `200` `400` `401` |
+| DELETE | `/api/ignores` | 受保护 | 删除忽略规则 | `200` `400` `401` |
+| GET | `/api/services/{service_id}/settings` | 受保护 | 服务级设置查询 | `200` `404` `401` |
+| PUT | `/api/services/{service_id}/settings` | 受保护 | 服务级设置更新 | `200` `400` `404` `401` |
+| GET | `/api/notifications` | 受保护 | 通知配置读取（`botToken` 不回传，`botTokenConfigured` + `chatId` 明文） | `200` `401` |
+| PUT | `/api/notifications` | 受保护 | 通知配置更新 | `200` `400` `401` |
+| POST | `/api/notifications/test` | 受保护 | 发送测试通知 | `200` `400` `401` |
+| GET | `/api/settings` | 受保护 | 系统设置读取 | `200` `401` |
+| PUT | `/api/settings` | 受保护 | 系统设置更新 | `200` `400` `401` |
 
 - `POST /api/notifications/test` 从 `2026-03-05` 起将测试通知下游 payload 切换为 **v2（breaking）**：
   - 不再发送旧字段 `type/ts/message`。
@@ -110,29 +111,29 @@ description: Dockrev API 与 Supervisor API 的全量接口清单。
 
 | 方法 | 路径 | 鉴权 | 用途 | 关键状态码 |
 | --- | --- | --- | --- | --- |
-| GET | `/api/github-packages/settings` | Forward Auth | 读取 GHCR webhook 配置（PAT 掩码） | `200` `401` |
-| PUT | `/api/github-packages/settings` | Forward Auth | 更新 GHCR webhook 配置 | `200` `400` `401` |
-| GET | `/api/github-packages/repos` | Forward Auth | 仓库分页列表与筛选 | `200` `401` |
-| POST | `/api/github-packages/repos/selected` | Forward Auth | 设置单仓库 selected | `200` `400` `401` |
-| POST | `/api/github-packages/repos/delete` | Forward Auth | 删除单仓库跟踪 | `200` `400` `401` |
-| POST | `/api/github-packages/repos/bulk-selected` | Forward Auth | 批量设置 selected | `200` `400` `401` |
-| POST | `/api/github-packages/targets/add` | Forward Auth | 添加 target（repo/owner 输入） | `200` `400` `401` |
-| POST | `/api/github-packages/targets/remove` | Forward Auth | 删除 target | `200` `400` `401` |
-| POST | `/api/github-packages/resolve` | Forward Auth | 解析 repo/owner 输入并返回仓库候选 | `200` `400` `401` `422` |
-| POST | `/api/github-packages/sync` | Forward Auth | 与 GitHub webhook 状态同步 | `200` `400` `401` |
+| GET | `/api/github-packages/settings` | 受保护 | 读取 GHCR webhook 配置（PAT 掩码） | `200` `401` |
+| PUT | `/api/github-packages/settings` | 受保护 | 更新 GHCR webhook 配置 | `200` `400` `401` |
+| GET | `/api/github-packages/repos` | 受保护 | 仓库分页列表与筛选 | `200` `401` |
+| POST | `/api/github-packages/repos/selected` | 受保护 | 设置单仓库 selected | `200` `400` `401` |
+| POST | `/api/github-packages/repos/delete` | 受保护 | 删除单仓库跟踪 | `200` `400` `401` |
+| POST | `/api/github-packages/repos/bulk-selected` | 受保护 | 批量设置 selected | `200` `400` `401` |
+| POST | `/api/github-packages/targets/add` | 受保护 | 添加 target（repo/owner 输入） | `200` `400` `401` |
+| POST | `/api/github-packages/targets/remove` | 受保护 | 删除 target | `200` `400` `401` |
+| POST | `/api/github-packages/resolve` | 受保护 | 解析 repo/owner 输入并返回仓库候选 | `200` `400` `401` `422` |
+| POST | `/api/github-packages/sync` | 受保护 | 与 GitHub webhook 状态同步 | `200` `400` `401` |
 
 ### 7) Web Push / Webhooks / Deploy checks
 
 | 方法 | 路径 | 鉴权 | 用途 | 关键状态码 |
 | --- | --- | --- | --- | --- |
-| POST | `/api/web-push/subscriptions` | Forward Auth | 创建/更新 Web Push 订阅 | `200` `400` `401` |
-| DELETE | `/api/web-push/subscriptions` | Forward Auth | 删除 Web Push 订阅 | `200` `400` `401` |
+| POST | `/api/web-push/subscriptions` | 受保护 | 创建/更新 Web Push 订阅 | `200` `400` `401` |
+| DELETE | `/api/web-push/subscriptions` | 受保护 | 删除 Web Push 订阅 | `200` `400` `401` |
 | POST | `/api/webhooks/trigger` | Webhook Secret | 外部触发 check/update 任务（`action=update` 必须显式携带 `targets[]`） | `200` `400` `401` |
 | POST | `/api/webhooks/github-packages` | GitHub Signature | 接收 GH package webhook，并优先触发命中服务的 `check.service`；零命中时回退到 1 个 discovery | `200` `202` `400` `401` |
-| GET | `/api/deploy-check/report` | Forward Auth | 返回部署预检报告快照；有缓存时可带 `refreshing=true`，无缓存或刷新未就绪时返回 `202 pending` | `200` `202` `401` |
-| POST | `/api/deploy-check/report/refresh` | Forward Auth | 仅触发 deploy-check report 后台刷新并返回 `pending` envelope | `202` `401` |
-| GET | `/api/deploy-welcome` | Forward Auth | 查询 deploy welcome 状态 | `200` `401` |
-| PUT | `/api/deploy-welcome` | Forward Auth | 更新 deploy welcome 状态 | `200` `400` `401` |
+| GET | `/api/deploy-check/report` | 受保护 | 返回部署预检报告快照；有缓存时可带 `refreshing=true`，无缓存或刷新未就绪时返回 `202 pending` | `200` `202` `401` |
+| POST | `/api/deploy-check/report/refresh` | 受保护 | 仅触发 deploy-check report 后台刷新并返回 `pending` envelope | `202` `401` |
+| GET | `/api/deploy-welcome` | 受保护 | 查询 deploy welcome 状态 | `200` `401` |
+| PUT | `/api/deploy-welcome` | 受保护 | 更新 deploy welcome 状态 | `200` `400` `401` |
 
 ---
 
@@ -140,13 +141,13 @@ description: Dockrev API 与 Supervisor API 的全量接口清单。
 
 | 方法 | 路径 | 鉴权 | 用途 | 关键状态码 |
 | --- | --- | --- | --- | --- |
-| GET | `/supervisor/health` | Forward Auth | Supervisor 健康探针（受保护） | `200` `401` |
-| GET | `/supervisor/version` | Forward Auth | Supervisor 元信息（`version` + `repository` + `developerName` + `developerUrl`） | `200` `401` |
-| GET | `/supervisor/self-upgrade` | Forward Auth | 查询当前自升级状态 | `200` `401` |
-| POST | `/supervisor/self-upgrade` | Forward Auth | 发起自升级（dry-run/apply） | `200` `400` `401` `409` |
-| POST | `/supervisor/self-upgrade/rollback` | Forward Auth | 回滚当前操作 | `200` `400` `401` |
+| GET | `/supervisor/health` | 受保护 | Supervisor 健康探针（受保护） | `200` `401` |
+| GET | `/supervisor/version` | 受保护 | Supervisor 元信息（`version` + `repository` + `developerName` + `developerUrl`） | `200` `401` |
+| GET | `/supervisor/self-upgrade` | 受保护 | 查询当前自升级状态 | `200` `401` |
+| POST | `/supervisor/self-upgrade` | 受保护 | 发起自升级（dry-run/apply） | `200` `400` `401` `409` |
+| POST | `/supervisor/self-upgrade/rollback` | 受保护 | 回滚当前操作 | `200` `400` `401` |
 | GET | `/supervisor/favicon.png` | 公开 | UI favicon | `200` |
-| GET | `/supervisor/` | Forward Auth | Supervisor UI 页面 | `200` `401` |
+| GET | `/supervisor/` | 受保护 | Supervisor UI 页面 | `200` `401` |
 
 - `GET /supervisor/self-upgrade` 在 `state=running` 时会返回可选字段 `request`（`mode` + `rollbackOnFailure`），用于页面恢复当前运行按钮状态；空闲/历史状态下该字段可缺省。
 

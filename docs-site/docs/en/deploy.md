@@ -16,15 +16,15 @@ description: Production deployment guide for Dockrev with transparent Forward Au
 ## Recommended rollout steps
 
 1. Prepare the data directory and Docker credentials file.
-2. Verify the reverse proxy can inject trusted Forward Auth headers for signed-in users while still passing anonymous requests through to Dockrev.
+2. With `DOCKREV_AUTH_MODE=forward`, verify the reverse proxy can inject trusted user/group headers for signed-in users while still passing anonymous requests through to Dockrev.
 3. Start compose and verify the anonymous health endpoints.
 4. Use an allowlist-matching identity to complete discovery/check and deploy-check regression.
 
 ## Production essentials
 
-- Set `DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV=false`
-- Inject `DOCKREV_AUTH_FORWARD_HEADER_NAME` and, if used, `DOCKREV_AUTH_GROUP_HEADER_NAME`
-- Set at least one of `DOCKREV_AUTH_ALLOWED_USER` or `DOCKREV_AUTH_ALLOWED_GROUP`
+- Declare the auth scheme: `DOCKREV_AUTH_MODE=forward` (or `oidc`, `public`)
+- Forward only: inject `DOCKREV_AUTH_FORWARD_HEADER_NAME` and, if used, `DOCKREV_AUTH_GROUP_HEADER_NAME`
+- Set at least one of `DOCKREV_AUTH_ALLOWED_USER` or `DOCKREV_AUTH_ALLOWED_GROUP` for `forward` and `oidc`; not needed for `public`
 - Persist DB (`DOCKREV_DB_PATH`) and supervisor state
 - Mount compose files read-only at the same absolute host paths
 
@@ -45,7 +45,7 @@ This example keeps all Dockrev traffic on normal service/path routers. Traefik d
 
 - **Traefik**: routing, TLS, and Forward Auth subrequests.
 - **Authelia**: session portal and trusted identity source; no Dockrev-specific ACL in this topology.
-- **Dockrev / Supervisor**: public-route classification plus allowlist-based authorization.
+- **Dockrev / Supervisor**: the auth scheme decides where identity comes from (`forward` reads proxy headers, `oidc` reads Dockrev's own login session); they classify public routes and apply the `DOCKREV_AUTH_ALLOWED_USER` / `DOCKREV_AUTH_ALLOWED_GROUP` allowlist shared by `forward` and `oidc`, refusing with `401 auth_required` or `403 forbidden`.
 
 ### Transparent pass-through pattern
 
@@ -73,14 +73,20 @@ http:
           - Remote-Groups
 ```
 
-Keep Dockrev's own authorization configured in the application:
+Keep Dockrev's own authorization configured in the application (`DOCKREV_AUTH_MODE=forward`):
 
 ```env
+DOCKREV_AUTH_MODE=forward
 DOCKREV_AUTH_FORWARD_HEADER_NAME=Remote-User
 DOCKREV_AUTH_GROUP_HEADER_NAME=Remote-Groups
 DOCKREV_AUTH_ALLOWED_USER=
 DOCKREV_AUTH_ALLOWED_GROUP=ops
-DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV=false
+# Under MODE=oidc, use these four instead of the header settings
+# DOCKREV_AUTH_OIDC_ISSUER=https://auth.example.com
+# DOCKREV_AUTH_OIDC_CLIENT_ID=dockrev
+# DOCKREV_AUTH_OIDC_CLIENT_SECRET=
+# DOCKREV_AUTH_OIDC_REDIRECT_URL=https://dockrev.example.com/api/auth/callback
+# DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV only affects forward and defaults to false; do not enable it in production
 ```
 
 Operationally this means:
@@ -88,6 +94,8 @@ Operationally this means:
 - Operators sign in via `https://auth.example.com` when they want Authelia to attach `Remote-*` headers.
 - Requests without a session still reach Dockrev; protected API/UI/supervisor routes return Dockrev-generated `401 auth_required` instead of a gateway ACL page.
 - Dockrev treats `DOCKREV_AUTH_ALLOWED_USER` and `DOCKREV_AUTH_ALLOWED_GROUP` as single-value allowlists and accepts either match when both are set.
+
+Under `oidc`, the callback URL registered at the provider is exactly `<public origin>/api/auth/callback` and is never derived from the instance public base URL. Login sessions live in Dockrev's SQLite, survive restart, and logout deletes the session.
 
 ### Route boundary
 

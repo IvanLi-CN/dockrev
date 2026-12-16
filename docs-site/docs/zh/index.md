@@ -10,7 +10,7 @@ Dockrev 是一个自托管的 Docker/Compose 更新管理器，提供自动发�
 ## 先看这 3 件事
 
 1. 首次部署请按顺序阅读：[快速开始](/zh/quick-start) -> [部署指南](/zh/deploy) -> [配置参考](/zh/config)。
-2. 生产环境必须关闭匿名访问：`DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV=false`。
+2. 生产环境必须显式声明认证方案：`DOCKREV_AUTH_MODE=forward`（或 `oidc`、`public`）。
 3. 若使用 GHCR 触发自动扫描，直接跳到：[集成指南（GHCR Webhook）](/zh/integrations#github-packages-ghcr-webhook)。
 
 ## 文档导航
