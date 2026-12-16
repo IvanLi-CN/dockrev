@@ -95,5 +95,6 @@ export function edgeRenderedIndex(
     const index = order[slot]
     if (index !== undefined && !items[index]?.disabled) return index
   }
-  return order[0] ?? 0
+  // All disabled: the edge still decides which end the cursor sits at.
+  return (edge === 'last' ? order[order.length - 1] : order[0]) ?? 0
 }

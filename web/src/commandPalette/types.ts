@@ -5,7 +5,6 @@ export type CommandGroupId =
   | 'catalog'
   | 'page'
   | 'operations'
-  | 'lifecycle'
   | 'navigate'
   | 'settings'
   | 'prefs'
@@ -67,7 +66,6 @@ export const COMMAND_GROUP_LABEL: Record<CommandGroupId, string> = {
   catalog: '服务与堆栈',
   page: '当前页面',
   operations: '运维操作',
-  lifecycle: '生命周期',
   navigate: '导航',
   settings: '设置',
   prefs: '偏好',
@@ -78,7 +76,6 @@ export const COMMAND_GROUP_ORDER: readonly CommandGroupId[] = [
   'catalog',
   'page',
   'operations',
-  'lifecycle',
   'navigate',
   'settings',
   'prefs',

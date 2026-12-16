@@ -20,6 +20,8 @@ import {
 } from '../theme'
 import type { CommandItem } from './types'
 
+type ServiceSectionRoute = NonNullable<Extract<Route, { name: 'service' }>['section']>
+
 const SETTINGS_SECTIONS: Array<{ section: SettingsSection; title: string; keywords: string[] }> = [
   { section: 'account', title: '账户与鉴权', keywords: ['account', 'auth', '鉴权'] },
   { section: 'maintenance', title: '维护工具', keywords: ['maintenance', 'self-upgrade', '维护'] },
@@ -59,11 +61,18 @@ export function useBaseCommands(route: Route): CommandItem[] {
     const commands: CommandItem[] = []
 
     // A row that points at the current location would only append a duplicate
-    // history entry: `navigate` always pushes, and the route snapshot is the
-    // pathname, so Back would land on the same URL and appear dead.
-    const goTo = (target: Route) => {
-      if (href(target) === href(route)) return
-      navigate(target)
+    // history entry -- `navigate` always pushes and the route snapshot is the
+    // pathname, so Back would land on the same URL -- and Enter would close the
+    // palette with nothing changed. Such a row is disabled and says why.
+    const at = (target: Route) => {
+      const path = href(target)
+      const current = path === href(route)
+      return {
+        hint: path,
+        disabled: current,
+        disabledReason: current ? '当前所在页面' : undefined,
+        run: () => navigate(target),
+      }
     }
 
     commands.push(
@@ -72,45 +81,40 @@ export function useBaseCommands(route: Route): CommandItem[] {
         title: '导航概览',
         group: 'navigate',
         keywords: ['overview', 'home', '首页', '概览'],
-        hint: href({ name: 'overview' }),
         icon: LayoutDashboard,
-        run: () => goTo({ name: 'overview' }),
+        ...at({ name: 'overview' }),
       },
       {
         id: 'navigate-queue',
         title: '任务队列',
         group: 'navigate',
         keywords: ['queue', 'jobs', '任务', '队列'],
-        hint: href({ name: 'queue' }),
         icon: ListChecks,
-        run: () => goTo({ name: 'queue' }),
+        ...at({ name: 'queue' }),
       },
       {
         id: 'navigate-services',
         title: '运维大盘',
         group: 'navigate',
         keywords: ['services', 'stacks', '服务', '大盘'],
-        hint: href({ name: 'services' }),
         icon: Gauge,
-        run: () => goTo({ name: 'services' }),
+        ...at({ name: 'services' }),
       },
       {
         id: 'navigate-cleanup',
         title: '清理',
         group: 'navigate',
         keywords: ['cleanup', 'prune', '清理'],
-        hint: href({ name: 'cleanup' }),
         icon: Trash2,
-        run: () => goTo({ name: 'cleanup' }),
+        ...at({ name: 'cleanup' }),
       },
       {
         id: 'navigate-settings',
         title: '系统设置',
         group: 'navigate',
         keywords: ['settings', '设置'],
-        hint: href({ name: 'settings' }),
         icon: Settings,
-        run: () => goTo({ name: 'settings' }),
+        ...at({ name: 'settings' }),
       },
     )
 
@@ -120,8 +124,7 @@ export function useBaseCommands(route: Route): CommandItem[] {
         title: `设置：${entry.title}`,
         group: 'settings',
         keywords: entry.keywords,
-        hint: href({ name: 'settings', section: entry.section }),
-        run: () => goTo({ name: 'settings', section: entry.section }),
+        ...at({ name: 'settings', section: entry.section }),
       })
     }
 
@@ -131,40 +134,35 @@ export function useBaseCommands(route: Route): CommandItem[] {
         title: '版本推测',
         group: 'navigate',
         keywords: ['version-inference', '镜像', '推测'],
-        hint: href({ name: 'version-inference' }),
-        run: () => goTo({ name: 'version-inference' }),
+        ...at({ name: 'version-inference' }),
       },
       {
         id: 'queue-ghcr-webhooks',
         title: 'GHCR Webhook 队列',
         group: 'navigate',
         keywords: ['ghcr', 'webhook', '队列'],
-        hint: href({ name: 'ghcr-webhooks' }),
-        run: () => goTo({ name: 'ghcr-webhooks' }),
+        ...at({ name: 'ghcr-webhooks' }),
       },
       {
         id: 'queue-ghcr-webhook-inbox',
         title: 'Webhook 收件箱',
         group: 'navigate',
         keywords: ['ghcr', 'webhook', 'inbox', '收件箱'],
-        hint: href({ name: 'ghcr-webhook-inbox' }),
-        run: () => goTo({ name: 'ghcr-webhook-inbox' }),
+        ...at({ name: 'ghcr-webhook-inbox' }),
       },
       {
         id: 'settings-ghcr-webhook-registry',
         title: 'GHCR Webhook 维护',
         group: 'settings',
         keywords: ['ghcr', 'webhook', 'registry', '维护'],
-        hint: href({ name: 'ghcr-webhook-registry' }),
-        run: () => goTo({ name: 'ghcr-webhook-registry' }),
+        ...at({ name: 'ghcr-webhook-registry' }),
       },
       {
         id: 'navigate-deploy-check',
         title: '部署检查',
         group: 'navigate',
         keywords: ['deploy-check', '部署', '自检'],
-        hint: href({ name: 'deploy-check' }),
-        run: () => goTo({ name: 'deploy-check' }),
+        ...at({ name: 'deploy-check' }),
       },
     )
 
@@ -174,7 +172,8 @@ export function useBaseCommands(route: Route): CommandItem[] {
         title: entry.title,
         group: 'prefs',
         keywords: ['theme', '主题', entry.preference],
-        hint: entry.preference === currentTheme ? '当前' : undefined,
+        disabled: entry.preference === currentTheme,
+        disabledReason: entry.preference === currentTheme ? '当前主题' : undefined,
         icon: entry.icon,
         run: () => setThemePreference(entry.preference),
       })
@@ -226,21 +225,18 @@ export function useBaseCommands(route: Route): CommandItem[] {
 
     if (route.name === 'service') {
       const { stackId, serviceId } = route
-      const currentSection = route.section ?? 'overview'
       for (const entry of SERVICE_SECTIONS) {
         commands.push({
           id: `service-section-${entry.section}`,
           title: `服务分区：${entry.title}`,
           group: 'page',
           keywords: [...entry.keywords, 'section', '分区'],
-          hint: entry.section === currentSection ? '当前' : undefined,
-          run: () =>
-            goTo({
-              name: 'service',
-              stackId,
-              serviceId,
-              section: entry.section as typeof currentSection,
-            }),
+          ...at({
+            name: 'service',
+            stackId,
+            serviceId,
+            section: entry.section as ServiceSectionRoute,
+          }),
         })
       }
       commands.push({

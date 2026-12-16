@@ -15,6 +15,14 @@ const commandListeners = new Set<() => void>()
 let itemsSnapshot: readonly CommandItem[] = EMPTY_ITEMS
 let querySnapshot: readonly CommandQueryProvider[] = EMPTY_QUERY
 
+function sameRefs<T>(next: readonly T[], published: readonly T[]): boolean {
+  if (next.length !== published.length) return false
+  for (let index = 0; index < next.length; index += 1) {
+    if (next[index] !== published[index]) return false
+  }
+  return true
+}
+
 function rebuildCommands() {
   const items: CommandItem[] = []
   const query: CommandQueryProvider[] = []
@@ -22,8 +30,14 @@ function rebuildCommands() {
     for (const item of registration.items) items.push(item)
     if (registration.query) query.push(registration.query)
   }
-  itemsSnapshot = items.length === 0 ? EMPTY_ITEMS : items
-  querySnapshot = query.length === 0 ? EMPTY_QUERY : query
+  const nextItems = items.length === 0 ? EMPTY_ITEMS : items
+  const nextQuery = query.length === 0 ? EMPTY_QUERY : query
+  // A surface that re-registers the same list (an unrelated prop changed, a memo
+  // was rebuilt) must not wake every subscriber: an open dialog would recompute
+  // its whole result list and re-run the scroll effect for nothing.
+  if (sameRefs(nextItems, itemsSnapshot) && sameRefs(nextQuery, querySnapshot)) return
+  itemsSnapshot = nextItems
+  querySnapshot = nextQuery
   for (const listener of commandListeners) listener()
 }
 

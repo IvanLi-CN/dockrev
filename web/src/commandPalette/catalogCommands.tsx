@@ -1,13 +1,28 @@
 import { useEffect, useMemo, useState } from 'react'
 
 import { getHomepageNav, type HomepageNavItem } from '../api'
-import { currentRoutePathname, href, navigate, parseRoute } from '../routes'
+import { currentRoutePathname, href, navigate, parseRoute, type Route } from '../routes'
 import { requestServiceActionIntent } from '../serviceActionIntent'
 import { buildCatalogCommands, type CatalogActions } from './catalog'
 import { useCommandPaletteOpen } from './registry'
 import type { CommandItem } from './types'
 
 const CATALOG_TTL_MS = 60_000
+
+/** The current location in the same shape as `href`, so the two compare. */
+function locationHref(): string {
+  return href(parseRoute(currentRoutePathname()))
+}
+
+/**
+ * `navigate` always pushes and the route snapshot is the pathname, so re-opening
+ * the page the operator is on would add a history entry Back cannot tell apart
+ * from the current one.
+ */
+function goTo(target: Route) {
+  if (href(target) === locationHref()) return
+  navigate(target)
+}
 
 let cachedItems: readonly HomepageNavItem[] = []
 let cachedAt = 0
@@ -56,13 +71,14 @@ export function useCatalogCommands(): CommandItem[] {
   const actions = useMemo<CatalogActions>(
     () => ({
       openService: (target) =>
-        navigate({
+        goTo({
           name: 'service',
           stackId: target.stackId,
           serviceId: target.serviceId,
           section: target.section,
         }),
-      openStack: (stackId) => navigate({ name: 'stack', stackId }),
+      openStack: (stackId) => goTo({ name: 'stack', stackId }),
+      currentPath: locationHref,
       openSite: (site) => {
         window.open(site, '_blank', 'noopener,noreferrer')
       },

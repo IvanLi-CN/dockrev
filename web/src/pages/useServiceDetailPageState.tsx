@@ -880,19 +880,29 @@ export function useServiceDetailPageState(props: {
   useServiceActionIntent(serviceId, service !== null && !rollbackTargetRefreshing, (request) => {
     // The palette only knows the catalog snapshot, so the page re-applies its own
     // pre-submit restrictions instead of trusting the row the operator picked.
+    // Each action re-applies the conditions its own row disables on: preview is
+    // not gated by the deploy check, which judges a real update.
+    const common = busy || applySubmitting ? '服务正在执行其他操作，稍后再试。' : undefined
     const blocked =
-      serviceOperationBusyReason(activeOperationOwner, activeOperation?.action) ??
-      (busy || applySubmitting ? '服务正在执行其他操作，稍后再试。' : undefined) ??
-      (request.action === 'rollback'
-        ? // Same conditions the rollback row disables on, in the same order:
-          // the deploy check and a refreshing target are not palette data.
-          (deployCheckOperationImpactReason(deployCheckReport, 'rollback', [serviceId, stackId]) ??
-          (rollbackTargetRefreshing ? ROLLBACK_TARGET_REFRESH_HINT : undefined) ??
-          (rollbackTarget?.available
-            ? undefined
-            : (rollbackUnavailableReasonLabel(rollbackTarget?.unavailableReason) ?? '当前没有可用的回滚目标')))
-        : (serviceCandidateBlockedReason(service) ??
-          deployCheckOperationImpactReason(deployCheckReport, 'update', [serviceId, stackId])))
+      // Dockrev upgrades itself through the supervisor, so the page never offers
+      // these three actions for that service; the palette must not either.
+      (service && isDockrevService(service)
+        ? '该服务使用自我升级入口，请改用「升级 Dockrev」。'
+        : undefined) ??
+      (request.action === 'preview'
+        ? (common ?? serviceCandidateBlockedReason(service))
+        : (serviceOperationBusyReason(activeOperationOwner, activeOperation?.action) ??
+          common ??
+          (request.action === 'rollback'
+            ? // Same conditions the rollback row disables on, in the same order:
+              // the deploy check and a refreshing target are not palette data.
+              (deployCheckOperationImpactReason(deployCheckReport, 'rollback', [serviceId, stackId]) ??
+              (rollbackTargetRefreshing ? ROLLBACK_TARGET_REFRESH_HINT : undefined) ??
+              (rollbackTarget?.available
+                ? undefined
+                : (rollbackUnavailableReasonLabel(rollbackTarget?.unavailableReason) ?? '当前没有可用的回滚目标')))
+            : (serviceCandidateBlockedReason(service) ??
+              deployCheckOperationImpactReason(deployCheckReport, 'update', [serviceId, stackId])))))
     if (blocked) {
       const label = request.action === 'rollback' ? '回滚服务' : request.action === 'update' ? '更新服务' : '预览更新'
       setError(`命令面板的「${label}」未执行：${blocked}`)

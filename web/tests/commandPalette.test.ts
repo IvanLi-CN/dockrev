@@ -73,6 +73,16 @@ describe('command palette matching', () => {
     expect(nextRenderedIndex(items, order, 0, -1)).toBe(2)
     expect(edgeRenderedIndex(items, order, 'last')).toBe(0)
   })
+
+  test('an all-disabled list still tells the two edges apart', () => {
+    const items = [
+      command({ id: 'a', title: 'A', disabled: true }),
+      command({ id: 'b', title: 'B', disabled: true }),
+    ]
+
+    expect(edgeRenderedIndex(items, [0, 1], 'first')).toBe(0)
+    expect(edgeRenderedIndex(items, [0, 1], 'last')).toBe(1)
+  })
 })
 
 describe('command palette registry', () => {
@@ -101,5 +111,19 @@ describe('command palette registry', () => {
 
     second()
     expect(readRegisteredCommands()).toEqual([])
+  })
+
+  test('re-registering the same list keeps the published snapshot', () => {
+    const items = [command({ id: 'same', title: 'Same' })]
+    const dispose = registerCommands('test-same', { items })
+    const published = readRegisteredCommands()
+
+    // A page that re-renders with an equal list must not wake subscribers: the
+    // open dialog would rebuild its rows and re-run the scroll effect for nothing.
+    const again = registerCommands('test-same', { items })
+    expect(readRegisteredCommands()).toBe(published)
+
+    dispose()
+    again()
   })
 })

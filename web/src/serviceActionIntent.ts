@@ -114,6 +114,24 @@ export function useServiceActionIntent(
   useEffect(() => {
     handlerRef.current = handler
   })
+  const dropTimerRef = useRef<number | null>(null)
+  useEffect(() => {
+    // A pending intent belongs to the navigation that queued it. Leaving the
+    // page without consuming it drops it: 60 seconds is long enough for an
+    // unrelated visit to fire a confirmed update nobody asked for again.
+    if (dropTimerRef.current !== null) {
+      window.clearTimeout(dropTimerRef.current)
+      dropTimerRef.current = null
+    }
+    return () => {
+      // Deferred by a tick: StrictMode disposes and immediately re-runs this
+      // effect, and dropping the intent there would lose a live confirmation.
+      dropTimerRef.current = window.setTimeout(() => {
+        dropTimerRef.current = null
+        if (peekServiceActionIntent(serviceId)) clearServiceActionIntent()
+      }, 0)
+    }
+  }, [serviceId])
   useEffect(() => {
     if (typeof window === 'undefined') return
     if (ready) {

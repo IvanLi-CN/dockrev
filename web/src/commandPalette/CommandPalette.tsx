@@ -90,7 +90,12 @@ export function CommandPaletteTrigger(props: { compact?: boolean; className?: st
       data-command-palette-trigger=""
       data-compact={props.compact ? 'true' : undefined}
       className={cn('commandPaletteTrigger', props.className)}
-      onClick={() => toggleCommandPalette()}
+      onClick={(event) => {
+        // Safari does not focus a button on click, and the dialog reads the
+        // opener from the focused element so it can hand focus back on close.
+        event.currentTarget.focus()
+        toggleCommandPalette()
+      }}
     >
       <Search aria-hidden="true" />
       {props.compact ? null : (
@@ -152,7 +157,9 @@ function CommandOption(props: {
         props.onRun()
       }}
       onContextMenu={(event) => {
-        if (!item.panel) return
+        // A disabled row owns a panel it cannot act on, so its context menu stays
+        // the browser's instead of being swallowed by a no-op.
+        if (!item.panel || item.disabled) return
         event.preventDefault()
         props.onEnterPanel()
       }}
@@ -181,7 +188,10 @@ function CommandPaletteDialog() {
   const commands = useCommands()
   const queryProviders = useCommandQueryProviders()
   const [query, setQuery] = useState('')
-  const [activeIndex, setActiveIndex] = useState(0)
+  // Unset until it is placed: the root list is drawn by group, so index 0 is the
+  // first command a surface *registered* -- which sits in a different block from
+  // the top row. -1 means "whatever the first row on screen turns out to be".
+  const [activeIndex, setActiveIndex] = useState(-1)
   const [trail, setTrail] = useState<readonly ScopeEntry[]>([])
   const [busyId, setBusyId] = useState<string | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
@@ -189,6 +199,14 @@ function CommandPaletteDialog() {
   // can reorder under an open panel (a page re-registers, the catalog lands), and
   // an index would then describe a different command while Enter still confirms.
   const [panelId, setPanelId] = useState<string | null>(null)
+  // Radix restores focus to a trigger on close and this dialog has none: the
+  // opener is whatever held focus when it opened, a topbar button or the page.
+  // Capture it before the search field takes the caret.
+  const openerRef = useRef<HTMLElement | null>(
+    typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null,
+  )
   const listRef = useRef<HTMLDivElement | null>(null)
   const cursorRef = useRef(0)
   // Mouse clicks land on a row that is already on screen, so following them
@@ -274,7 +292,7 @@ function CommandPaletteDialog() {
   const push = (folder: CommandFolder) => {
     setTrail([...trail, { folder, query }])
     setQuery('')
-    setActiveIndex(0)
+    setActiveIndex(-1)
     setFailure(null)
     setPanelId(null)
     // The replaced list is unrelated to the old scroll offset; keep its head.
@@ -286,7 +304,7 @@ function CommandPaletteDialog() {
     if (trail.length === 0) return
     setQuery(trail[trail.length - 1].query)
     setTrail(trail.slice(0, -1))
-    setActiveIndex(0)
+    setActiveIndex(-1)
     setFailure(null)
     setPanelId(null)
     if (listRef.current) listRef.current.scrollTop = 0
@@ -371,9 +389,6 @@ function CommandPaletteDialog() {
       }}
       onRun={() => activate(row.index)}
       onEnterPanel={() => {
-        // A disabled row has no panel and cannot hold the cursor, so its context
-        // menu must not move the selection either.
-        if (row.item.disabled) return
         setActiveIndex(row.index)
         setPanelId(row.item.id)
       }}
@@ -452,6 +467,12 @@ function CommandPaletteDialog() {
       data-command-palette=""
       data-command-panel={activePanel ? 'open' : undefined}
       data-command-scope={scope ? scope.folder.id : undefined}
+      onCloseAutoFocus={(event) => {
+        // Otherwise the caret lands on <body> and the next Tab starts at the top
+        // of the document instead of continuing where the operator was.
+        event.preventDefault()
+        openerRef.current?.focus()
+      }}
       onEscapeKeyDown={(event) => {
         // Radix listens for Escape on the document in the capture phase, so the
         // dialog would close before the input sees the key. Each layer is decided
@@ -493,7 +514,7 @@ function CommandPaletteDialog() {
           value={query}
           onChange={(event) => {
             setQuery(event.target.value)
-            setActiveIndex(0)
+            setActiveIndex(-1)
             setPanelId(null)
           }}
           onKeyDown={onKeyDown}

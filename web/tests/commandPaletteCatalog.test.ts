@@ -46,12 +46,14 @@ function actions(): CatalogActions & { calls: string[]; skips: boolean[] } {
     openService: (target) => calls.push(`service:${target.stackId}/${target.serviceId}/${target.section ?? 'overview'}`),
     openStack: (stackId) => calls.push(`stack:${stackId}`),
     openSite: (site) => calls.push(`site:${site}`),
+    currentPath: () => '/',
     runServiceIntent: (target, action, options) => {
       skips.push(options?.skipConfirm === true)
       calls.push(`${action}:${target.serviceId}`)
     },
     copyText: (value) => calls.push(`copy:${value}`),
-    serviceHref: (target) => `/services/${target.stackId}/${target.serviceId}/${target.section ?? 'overview'}`,
+    serviceHref: (target) =>
+      `/services/${target.stackId}/${target.serviceId}${target.section && target.section !== 'overview' ? `/${target.section}` : ''}`,
     stackHref: (stackId) => `/services/${stackId}`,
   }
 }
@@ -103,14 +105,17 @@ describe('command palette catalog', () => {
     const later = start + 2 * COMMAND_USAGE_HALF_LIFE_MS
     recordCommandUse('preview', later)
     expect(commandUsageScores(later).preview).toBeCloseTo(1, 6)
+    // Seeded again, the prior must stay where it was: a reseed would hand it a
+    // fresh 3 and make the head start permanent.
+    seedCommandUsage({ update: 3 }, later)
     expect(commandUsageScores(later).update).toBeCloseTo(0.75, 6)
 
-    // Explicit scores, and one case each way: a ranker that ignored them would
-    // fall back to the zero-score tie-break, which lists preview first anyway.
-    const order = orderServiceActions({ preview: 1, update: 0.75 })
-    expect(order.indexOf('preview')).toBeLessThan(order.indexOf('update'))
-    const flipped = orderServiceActions({ preview: 0.1, update: 0.9 })
-    expect(flipped.indexOf('update')).toBeLessThan(flipped.indexOf('preview'))
+    // Two orders that neither fallback produces on its own: `copy` sorts last in
+    // the ranked array, `versions` sorts last by name.
+    const byCopy = orderServiceActions({ copy: 3, versions: 1 })
+    expect(byCopy.indexOf('copy')).toBeLessThan(byCopy.indexOf('versions'))
+    const byVersions = orderServiceActions({ versions: 3, backup: 1 })
+    expect(byVersions.indexOf('versions')).toBeLessThan(byVersions.indexOf('backup'))
   })
 
   test('ranks every service the same way, including one with no homepage', () => {
@@ -149,6 +154,7 @@ describe('command palette catalog', () => {
     expect(find(rows, '更新服务')?.disabled).toBe(true)
     expect(find(rows, '更新服务')?.disabledReason).toBe('暂无候选版本，无法更新')
     expect(find(rows, '预览更新')?.disabled).toBe(true)
+    expect(find(rows, '预览更新')?.disabledReason).toBe('暂无候选版本，无法预览')
     expect(find(rows, '回滚服务')?.disabled).toBe(false)
   })
 
@@ -184,6 +190,9 @@ describe('command palette catalog', () => {
     recordCommandUse('logs', start - 2 * COMMAND_USAGE_HALF_LIFE_MS)
 
     expect(commandUsageScores(start).logs).toBeCloseTo(2, 6)
+    // Read at the stale stamp: without the read-side clamp the negative elapsed
+    // would double the count instead of holding it.
+    expect(commandUsageScores(start - COMMAND_USAGE_HALF_LIFE_MS).logs).toBeCloseTo(2, 6)
   })
 
   test('drills a service into its actions and routes them through the injected actions', () => {
@@ -192,7 +201,7 @@ describe('command palette catalog', () => {
     const actionsList = childrenOf(service)
 
     const open = find(actionsList, '打开服务详情')
-    expect(open?.hint).toBe('/services/web/api/overview')
+    expect(open?.hint).toBe('/services/web/api')
     if (open?.run) open.run()
     expect(deps.calls).toEqual(['service:web/api/overview'])
 
@@ -208,6 +217,22 @@ describe('command palette catalog', () => {
     const update = find(actionsList, '更新服务')
     if (update?.run) update.run()
     expect(deps.calls.at(-1)).toBe('update:api')
+  })
+
+  test('a row that points at the page on screen is disabled instead of pushed twice', () => {
+    const deps = actions()
+    const folder = buildCatalogCommands([navItem('api', 'web')], deps).find((item) => item.id === 'service:api')
+    if (!folder) throw new Error('expected a service folder')
+
+    deps.currentPath = () => '/services/web/api'
+    const rows = childrenOf(folder)
+    expect(find(rows, '打开服务详情')?.disabled).toBe(true)
+    expect(find(rows, '打开服务详情')?.disabledReason).toBe('当前所在页面')
+    // Another section of the same service is a real destination, not the page.
+    expect(find(rows, '版本与更新')?.disabled).toBeUndefined()
+
+    deps.currentPath = () => '/services/web/api/versions'
+    expect(find(childrenOf(folder), '版本与更新')?.disabled).toBe(true)
   })
 
   test('gives the mutating actions a confirmation panel and skips the page dialog', () => {

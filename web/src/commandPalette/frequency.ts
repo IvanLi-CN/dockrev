@@ -23,7 +23,14 @@ function storage(): Storage | null {
 function isEntry(value: unknown): value is UsageEntry {
   if (typeof value !== 'object' || value === null) return false
   const entry = value as Partial<UsageEntry>
-  return typeof entry.uses === 'number' && Number.isFinite(entry.uses) && typeof entry.at === 'number'
+  return (
+    typeof entry.uses === 'number' &&
+    Number.isFinite(entry.uses) &&
+    typeof entry.at === 'number' &&
+    // JSON has no Infinity, but 1e999 parses to it: an infinite stamp would make
+    // the elapsed time zero for good and pin the count at its current value.
+    Number.isFinite(entry.at)
+  )
 }
 
 function parseStored(): Record<string, UsageEntry> {
@@ -90,7 +97,9 @@ export function recordCommandUse(key: string, now: number = Date.now()) {
 
 /** Current scores, decayed to `now`. Missing kinds score 0. */
 export function commandUsageScores(now: number = Date.now()): Record<string, number> {
-  const all = readAll()
+  // Merged, not the tab cache: another tab's uses have to reach this ordering
+  // without a reload.
+  const all = readMerged()
   const scores: Record<string, number> = {}
   for (const [key, entry] of Object.entries(all)) {
     scores[key] = entry.uses * decayFactor(Math.max(0, now - entry.at))
@@ -104,7 +113,9 @@ export function commandUsageScores(now: number = Date.now()): Record<string, num
  * use, so an untouched action loses its head start within a half-life or two.
  */
 export function seedCommandUsage(weights: Readonly<Record<string, number>>, now: number = Date.now()) {
-  const all = readAll()
+  // Merged for the same reason as recording: writing a stale map back would
+  // erase the kinds another tab recorded since this one cached.
+  const all = readMerged()
   const next = { ...all }
   let changed = false
   for (const [key, uses] of Object.entries(weights)) {

@@ -42,6 +42,8 @@ export type CatalogActions = {
   openService: (target: ServiceTarget) => void
   openStack: (stackId: string) => void
   openSite: (href: string) => void
+  /** Current location as an href, so a row can tell it is the page on screen. */
+  currentPath: () => string
   runServiceIntent: (
     target: ServiceTarget,
     action: ServiceIntentAction,
@@ -65,6 +67,14 @@ const SERVICE_SECTIONS: Record<ServiceSectionId, { title: string; keywords: stri
 
 function serviceTitle(item: HomepageNavItem): string {
   return item.homepage?.name?.trim() || item.serviceName
+}
+
+/**
+ * A row that points at the page already on screen would only push a duplicate
+ * history entry and close the palette with nothing changed.
+ */
+function atCurrent(actions: CatalogActions, path: string) {
+  return path === actions.currentPath() ? { disabled: true, disabledReason: '当前所在页面' } : {}
 }
 
 function candidateVersionLabel(item: HomepageNavItem): string {
@@ -233,8 +243,9 @@ function serviceChildren(item: HomepageNavItem, actions: CatalogActions): Comman
     title: SERVICE_SECTIONS[id].title,
     group: 'page',
     keywords: [...SERVICE_SECTIONS[id].keywords, 'section', '分区'],
-    hint: actions.serviceHref({ ...base, section: id }),
     icon: SERVICE_SECTIONS[id].icon,
+    hint: actions.serviceHref({ ...base, section: id }),
+    ...atCurrent(actions, actions.serviceHref({ ...base, section: id })),
     run: tracked(id, () => actions.openService({ ...base, section: id })),
   })
 
@@ -260,6 +271,7 @@ function serviceChildren(item: HomepageNavItem, actions: CatalogActions): Comman
       keywords: ['detail', '详情', '打开'],
       hint: actions.serviceHref(base),
       icon: Eye,
+      ...atCurrent(actions, actions.serviceHref(base)),
       run: tracked('open', () => actions.openService(base)),
     },
     update: intent('update', '更新服务', ['update', 'upgrade', '更新', '升级'], ArrowUpCircle),
@@ -278,6 +290,7 @@ function serviceChildren(item: HomepageNavItem, actions: CatalogActions): Comman
       keywords: ['stack', '所属'],
       hint: item.stackName,
       icon: Layers3,
+      ...atCurrent(actions, actions.stackHref(item.stackId)),
       run: tracked('stack', () => actions.openStack(item.stackId)),
     },
     copy: {
@@ -328,6 +341,7 @@ function stackFolder(stackId: string, stackName: string, members: readonly Homep
         keywords: ['detail', '详情', '打开'],
         hint: actions.stackHref(stackId),
         icon: Eye,
+        ...atCurrent(actions, actions.stackHref(stackId)),
         run: () => actions.openStack(stackId),
       },
       ...members.map((member) => serviceFolder(member, actions)),
