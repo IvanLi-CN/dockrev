@@ -9,6 +9,7 @@ use anyhow::Context as _;
 use rusqlite::{OptionalExtension as _, TransactionBehavior, params};
 use tokio_rusqlite::Connection;
 
+mod auth_sessions;
 mod auto_update;
 mod auto_update_hydration;
 mod backups;

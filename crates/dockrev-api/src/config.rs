@@ -5,6 +5,23 @@ use axum::http::HeaderName;
 pub const FIXED_CHECK_PARALLELISM: usize = 7;
 pub const FIXED_REGISTRY_PER_HOST_CONCURRENCY: usize = 7;
 
+/// The single identity source a deployment accepts. The value is never inferred: `DOCKREV_AUTH_MODE`
+/// must name it, so an operator can read the accepted scheme out of the configuration instead of the
+/// source code.
+pub use dockrev_common::auth::AuthScheme;
+
+/// OIDC settings. Deliberately not `Debug`: it carries the client secret.
+#[derive(Clone)]
+pub struct OidcConfig {
+    pub issuer: String,
+    pub client_id: String,
+    pub client_secret: String,
+    pub redirect_url: String,
+    pub user_claim: String,
+    pub groups_claim: String,
+    pub request_groups_scope: bool,
+}
+
 #[derive(Clone)]
 pub struct Config {
     pub app_effective_version: String,
@@ -20,6 +37,8 @@ pub struct Config {
     pub auth_allowed_user: Option<String>,
     pub auth_allowed_group: Option<String>,
     pub auth_allow_anonymous_in_dev: bool,
+    pub auth_scheme: AuthScheme,
+    pub auth_oidc: Option<OidcConfig>,
     pub self_upgrade_url: String,
     pub dockrev_image_repo: String,
     pub webhook_secret: Option<String>,
@@ -93,6 +112,8 @@ impl Config {
         let compose_bin =
             std::env::var("DOCKREV_COMPOSE_BIN").unwrap_or_else(|_| "docker-compose".to_string());
 
+        let auth_scheme = auth_scheme_from_env()?;
+
         let auth_forward_header_name = std::env::var("DOCKREV_AUTH_FORWARD_HEADER_NAME")
             .unwrap_or_else(|_| "X-Forwarded-User".to_string())
             .parse::<HeaderName>()?;
@@ -112,7 +133,16 @@ impl Config {
         let auth_allow_anonymous_in_dev = std::env::var("DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV")
             .ok()
             .and_then(|v| parse_bool(&v))
-            .unwrap_or(true);
+            .unwrap_or(false);
+        if auth_allow_anonymous_in_dev && auth_scheme != AuthScheme::Forward {
+            tracing::warn!(
+                env = "DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV",
+                scheme = auth_scheme.as_str(),
+                "anonymous dev bypass only applies to DOCKREV_AUTH_MODE=forward and is ignored"
+            );
+        }
+
+        let auth_oidc = oidc_config_from_env(auth_scheme, auth_allowed_group.is_some())?;
 
         let self_upgrade_url = match std::env::var("DOCKREV_SELF_UPGRADE_URL") {
             Ok(v) if !v.trim().is_empty() => v,
@@ -266,6 +296,8 @@ impl Config {
             auth_allowed_user,
             auth_allowed_group,
             auth_allow_anonymous_in_dev,
+            auth_scheme,
+            auth_oidc,
             self_upgrade_url,
             dockrev_image_repo,
             webhook_secret,
@@ -484,6 +516,93 @@ fn warn_legacy_ghcr_webhook_interval_env(name: &str) {
     }
 }
 
+fn auth_scheme_from_env() -> anyhow::Result<AuthScheme> {
+    let raw = std::env::var("DOCKREV_AUTH_MODE").ok();
+    let Some(raw) = raw.as_deref() else {
+        return Err(anyhow::anyhow!(
+            "DOCKREV_AUTH_MODE must be set to one of: forward, oidc, public (an existing deployment that relied on the implicit Forward Auth path should set DOCKREV_AUTH_MODE=forward)"
+        ));
+    };
+    raw.trim().parse::<AuthScheme>().map_err(anyhow::Error::msg)
+}
+
+fn oidc_config_from_env(
+    scheme: AuthScheme,
+    request_groups_scope: bool,
+) -> anyhow::Result<Option<OidcConfig>> {
+    let issuer = std::env::var("DOCKREV_AUTH_OIDC_ISSUER")
+        .ok()
+        .and_then(parse_non_empty);
+    let client_id = std::env::var("DOCKREV_AUTH_OIDC_CLIENT_ID")
+        .ok()
+        .and_then(parse_non_empty);
+    let client_secret = std::env::var("DOCKREV_AUTH_OIDC_CLIENT_SECRET")
+        .ok()
+        .and_then(parse_non_empty);
+    let redirect_url = std::env::var("DOCKREV_AUTH_OIDC_REDIRECT_URL")
+        .ok()
+        .and_then(parse_non_empty);
+
+    if scheme != AuthScheme::Oidc {
+        if issuer.is_some()
+            || client_id.is_some()
+            || client_secret.is_some()
+            || redirect_url.is_some()
+        {
+            tracing::warn!(
+                scheme = scheme.as_str(),
+                "DOCKREV_AUTH_OIDC_* is set but ignored; set DOCKREV_AUTH_MODE=oidc to use it"
+            );
+        }
+        return Ok(None);
+    }
+
+    let required = |name: &str, value: Option<String>| {
+        value.ok_or_else(|| anyhow::anyhow!("{name} is required when DOCKREV_AUTH_MODE=oidc"))
+    };
+    let issuer = required("DOCKREV_AUTH_OIDC_ISSUER", issuer)?;
+    validate_https_url("DOCKREV_AUTH_OIDC_ISSUER", &issuer)?;
+    let client_id = required("DOCKREV_AUTH_OIDC_CLIENT_ID", client_id)?;
+    let client_secret = required("DOCKREV_AUTH_OIDC_CLIENT_SECRET", client_secret)?;
+    let redirect_url = required("DOCKREV_AUTH_OIDC_REDIRECT_URL", redirect_url)?;
+    validate_https_url("DOCKREV_AUTH_OIDC_REDIRECT_URL", &redirect_url)?;
+
+    let user_claim = std::env::var("DOCKREV_AUTH_OIDC_USER_CLAIM")
+        .ok()
+        .and_then(parse_non_empty)
+        .unwrap_or_else(|| "preferred_username".to_string());
+    let groups_claim = std::env::var("DOCKREV_AUTH_OIDC_GROUPS_CLAIM")
+        .ok()
+        .and_then(parse_non_empty)
+        .unwrap_or_else(|| "groups".to_string());
+
+    Ok(Some(OidcConfig {
+        issuer,
+        client_id,
+        client_secret,
+        redirect_url,
+        user_claim,
+        groups_claim,
+        request_groups_scope,
+    }))
+}
+
+fn validate_https_url(name: &str, raw: &str) -> anyhow::Result<()> {
+    let url = url::Url::parse(raw)
+        .map_err(|error| anyhow::anyhow!("{name} must be an absolute URL: {error}"))?;
+    let is_loopback = matches!(
+        url.host_str(),
+        Some("localhost" | "127.0.0.1" | "[::1]" | "::1")
+    );
+    match url.scheme() {
+        "https" => Ok(()),
+        "http" if is_loopback => Ok(()),
+        _ => Err(anyhow::anyhow!(
+            "{name} must use https:// (http:// is accepted only for loopback hosts)"
+        )),
+    }
+}
+
 fn parse_non_empty(input: String) -> Option<String> {
     let trimmed = input.trim();
     if trimmed.is_empty() {
@@ -554,6 +673,14 @@ mod tests {
     #[test]
     fn parse_legacy_fixed_value_rejects_invalid_value() {
         assert_eq!(super::parse_legacy_fixed_value("abc"), Err(()));
+    }
+
+    #[test]
+    fn requires_https_except_on_loopback() {
+        assert!(super::validate_https_url("X", "https://idp.example.test").is_ok());
+        assert!(super::validate_https_url("X", "http://localhost:9000").is_ok());
+        assert!(super::validate_https_url("X", "http://idp.example.test").is_err());
+        assert!(super::validate_https_url("X", "idp.example.test").is_err());
     }
 
     #[test]

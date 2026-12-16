@@ -132,11 +132,14 @@ Environment variables (API):
 - `DOCKREV_DOCKER_CONFIG` (optional) path to a Docker `config.json`; Dockrev stages it into a temporary Docker CLI config directory for update-job `docker compose` / `docker pull` auth, and also copies Docker context metadata (`contexts/`) when the configured path is a real `config.json`
 - `DOCKREV_COMPOSE_BIN` (default `docker-compose`; set to `docker` to use the plugin)
 - `DOCKREV_DEPLOY_CHECK_LOCAL_COMMAND_TIMEOUT_SECONDS` (default `8`; must be `>= 1`) timeout for local `docker info` / `compose version` probes used by `GET /api/deploy-check/report`
-- `DOCKREV_AUTH_FORWARD_HEADER_NAME` (default `X-Forwarded-User`) trusted Forward Auth user header
-- `DOCKREV_AUTH_GROUP_HEADER_NAME` (default `Remote-Groups`) trusted Forward Auth group header
-- `DOCKREV_AUTH_ALLOWED_USER` (optional) single allowed user for Dockrev authorization
-- `DOCKREV_AUTH_ALLOWED_GROUP` (optional) single allowed group for Dockrev authorization
-- `DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV` (default `true`; auto-disabled once `DOCKREV_AUTH_ALLOWED_USER` or `DOCKREV_AUTH_ALLOWED_GROUP` is set; still set it to `false` in production)
+- `DOCKREV_AUTH_MODE` (required) the single identity source a deployment accepts: `forward`, `oidc`, or `public`; unset or invalid values fail startup
+- `DOCKREV_AUTH_FORWARD_HEADER_NAME` (default `X-Forwarded-User`) trusted Forward Auth user header (`forward` only)
+- `DOCKREV_AUTH_GROUP_HEADER_NAME` (default `Remote-Groups`) trusted Forward Auth group header (`forward` only)
+- `DOCKREV_AUTH_ALLOWED_USER` / `DOCKREV_AUTH_ALLOWED_GROUP` (optional) single-value allowlist shared by `forward` and `oidc`; multiple administrators come from a group
+- `DOCKREV_AUTH_OIDC_ISSUER` / `_CLIENT_ID` / `_CLIENT_SECRET` / `_REDIRECT_URL` (required for `oidc`) discovery issuer, client credentials, and the exact `/api/auth/callback` URL registered at the identity provider
+- `DOCKREV_AUTH_OIDC_USER_CLAIM` / `_GROUPS_CLAIM` (default `preferred_username` / `groups`) OIDC claims read as the username and groups
+- `DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV` (default `false`) development escape hatch for `forward` deployments without an allowlist; ignored in `oidc` and `public` mode
+- Requests with no acceptable identity return `401 auth_required`; a confirmed identity that is not an administrator returns `403 forbidden`. Both make every feature unavailable.
 - Anonymous public surface is intentionally limited to `GET /api/health`, `GET /api/version`, and `/api/webhooks/*`; all other API/UI/supervisor routes rely on Dockrev authorization even when the gateway transparently forwards anonymous requests.
 - `DOCKREV_SELF_UPGRADE_URL` (default `/supervisor/`) UI jump target for “升级 Dockrev”
 - `DOCKREV_IMAGE_REPO` (default `ghcr.io/ivanli-cn/dockrev`) image repo used by the UI to detect which service is “Dockrev” for showing “升级 Dockrev” (example: set to `dockrev` for local images like `dockrev:local`)
@@ -181,7 +184,7 @@ Environment variables (Supervisor):
   - Service detail: split dropdown with “预览更新 / 更新 / 回滚”; the primary action is “更新” when a candidate exists, otherwise “回滚”. When an update, rollback, or lifecycle task is active, only its owning action group shows progress and can open the task; the other desktop group is disabled with an occupancy tooltip, while mobile keeps the menu discoverable and disables non-owner items with the existing toast.
 - Lifecycle: the service detail split dropdown keeps its existing confirmation rules. Running services default to “停止”, stopped services default to “启动”; Compose V2 start uses `up -d --pull never --no-recreate --no-deps`, so it does not pull, replace an existing container, or start dependencies. Compose V1, an unparseable version, or a failed version probe is rejected by the deploy-check/write gate with `compose_v2_required`. Stop and restart require confirmation. Partial or unknown replica state remains discoverable but disabled, and Dockrev itself keeps its Supervisor-only upgrade action. In the detail service navigation, right-click, touch long press, the Context Menu key, or `Shift+F10` opens direct Stack/Service shortcuts for start or restart, stop, and update. Stack start uses project-level `up -d --pull never --no-recreate`; service start also adds `--no-deps`.
 - Dockrev self-upgrade:
-  - For the Dockrev service, “升级 Dockrev” jumps to the supervisor console (disabled unless `GET {selfUpgradeBaseUrl}/self-upgrade` returns 2xx; a 401 means Forward Auth is missing or Dockrev authorization denied the request).
+  - For the Dockrev service, “升级 Dockrev” jumps to the supervisor console (disabled unless `GET {selfUpgradeBaseUrl}/self-upgrade` returns 2xx; a 401 means no acceptable identity reached the supervisor under the declared auth scheme — a missing Forward Auth header, or a missing or expired login session).
 
 ## Auto-discovery (Compose projects)
 

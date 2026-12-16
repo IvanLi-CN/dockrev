@@ -593,6 +593,108 @@ async fn protected_endpoint_returns_authz_details_without_redirect_target() {
 }
 
 #[tokio::test]
+async fn protected_endpoint_forbids_known_identity_outside_the_allowlist() {
+    let state = test_state_with_authz(":memory:", Some("alice"), None, false).await;
+    let app = api::router(state);
+
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/api/settings")
+                .header("X-Forwarded-User", "bob")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 403);
+    let body = response_json(resp).await;
+    assert_eq!(body["error"]["code"], "forbidden");
+    assert_eq!(
+        body["error"]["details"]["reason"],
+        "authz_not_administrator"
+    );
+    assert_eq!(body["error"]["details"]["currentUser"], "bob");
+    assert_eq!(body["error"]["details"]["authorizationMode"], "user_only");
+}
+
+#[tokio::test]
+async fn oidc_session_authorizes_without_forward_headers() {
+    let mut state = test_state_with_authz(":memory:", Some("alice"), None, false).await;
+    {
+        let shared = std::sync::Arc::get_mut(&mut state).expect("test state has one owner");
+        shared.config.auth_scheme = crate::config::AuthScheme::Oidc;
+        shared.config.auth_oidc = Some(crate::config::OidcConfig {
+            issuer: "https://idp.test".to_string(),
+            client_id: "dockrev".to_string(),
+            client_secret: "secret".to_string(),
+            redirect_url: "https://dockrev.test/api/auth/callback".to_string(),
+            user_claim: "preferred_username".to_string(),
+            groups_claim: "groups".to_string(),
+            request_groups_scope: false,
+        });
+    }
+
+    let token = "login-session-token";
+    let stamp = crate::auth_session::format_timestamp(crate::auth_session::now()).unwrap();
+    state
+        .db
+        .insert_auth_session(crate::auth_session::AuthSessionRecord {
+            token_hash: crate::auth_session::hash_token(token),
+            issuer: "https://idp.test".to_string(),
+            subject: "subject-1".to_string(),
+            username: Some("alice".to_string()),
+            groups: Vec::new(),
+            avatar_url: None,
+            created_at: stamp.clone(),
+            last_seen_at: stamp,
+        })
+        .await
+        .unwrap();
+
+    let app = api::router(state);
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/api/settings")
+                .header(
+                    "Cookie",
+                    format!("{}={token}", crate::auth_session::SESSION_COOKIE),
+                )
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let body = response_json(resp).await;
+    assert_eq!(body["auth"]["scheme"], "oidc");
+    assert_eq!(body["auth"]["currentUser"], "alice");
+    assert_eq!(body["auth"]["matchedBy"], "user");
+    assert_eq!(body["auth"]["loginUrl"], "/api/auth/login");
+    assert_eq!(body["auth"]["logoutUrl"], "/api/auth/logout");
+
+    // Same deployment, same allowlist, no session: there is nothing to authorize.
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/api/settings")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 401);
+    let body = response_json(resp).await;
+    assert_eq!(body["error"]["details"]["reason"], "identity_missing");
+    assert_eq!(body["error"]["details"]["scheme"], "oidc");
+}
+
+#[tokio::test]
 async fn protected_endpoint_does_not_allow_dev_bypass_when_allowlist_is_configured() {
     let state = test_state_with_authz(":memory:", Some("alice"), None, true).await;
     let app = api::router(state);

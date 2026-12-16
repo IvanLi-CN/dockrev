@@ -20,6 +20,11 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let cfg = config::Config::from_env()?;
+    tracing::info!(
+        scheme = cfg.auth_scheme.as_str(),
+        issuer = cfg.auth_oidc_issuer.as_deref().unwrap_or_default(),
+        "authentication scheme"
+    );
     let bind = cfg.http_addr.clone();
     let app_state = Arc::new(app::App::new(cfg).await?);
     let router = app_state.clone().router();

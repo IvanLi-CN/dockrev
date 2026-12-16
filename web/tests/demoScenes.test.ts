@@ -115,6 +115,15 @@ describe('demo identity follows the product authorization model', () => {
     expect(DEMO_PERSONA_OPTIONS.map((option) => option.value)).toEqual(['allowed', 'blocked'])
   })
 
+  test('the declared scheme is part of the share contract', () => {
+    const state = withShareStatePatch(defaultShareState('settings'), { scheme: 'oidc' })
+    const href = buildDemoHref(state, '/')
+
+    expect(href).toContain('d_scheme=oidc')
+    expect(readDemoShareState(new URL(`https://demo.local${href}`)).scheme).toBe('oidc')
+    expect(defaultShareState('settings').scheme).toBe('forward')
+  })
+
   test('legacy role-like share links map onto real outcomes', () => {
     const read = (value: string) =>
       readDemoShareState(new URL(`https://demo.local/services?demo=services&d_persona=${value}`)).persona

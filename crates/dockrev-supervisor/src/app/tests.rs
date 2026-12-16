@@ -15,7 +15,7 @@ use crate::{
 
 use super::{
     App, StartKey,
-    auth::require_user,
+    auth::{require_session_user, require_user},
     meta::{
         DEFAULT_DEVELOPER_NAME, DEFAULT_DEVELOPER_URL, DEFAULT_REPOSITORY_URL, SupervisorMeta,
         build_supervisor_meta,
@@ -586,6 +586,9 @@ async fn test_app_for_authz(
             auth_allowed_user: allowed_user.map(ToString::to_string),
             auth_allowed_group: allowed_group.map(ToString::to_string),
             auth_allow_anonymous_in_dev: allow_anonymous_in_dev,
+            auth_scheme: dockrev_common::auth::AuthScheme::Forward,
+            auth_oidc_issuer: None,
+            auth_db_path: std::path::PathBuf::new(),
             target_image_repo: "ghcr.io/ivanli-cn/dockrev".to_string(),
             target_container_id: Some("ctr".to_string()),
             target_compose_project: Some("p".to_string()),
@@ -599,6 +602,82 @@ async fn test_app_for_authz(
         .await
         .unwrap(),
     )
+}
+
+async fn test_app_for_session_auth(
+    auth_db_path: std::path::PathBuf,
+    allowed_user: Option<&str>,
+) -> Arc<App> {
+    let dir = std::env::temp_dir().join(format!(
+        "dockrev-supervisor-test-{}-session-{}",
+        std::process::id(),
+        ulid::Ulid::new()
+    ));
+    let _ = tokio::fs::remove_dir_all(&dir).await;
+    tokio::fs::create_dir_all(&dir).await.unwrap();
+
+    Arc::new(
+        App::new(Config {
+            http_addr: "127.0.0.1:0".to_string(),
+            base_path: "/supervisor".to_string(),
+            auth_forward_header_name: "X-Forwarded-User".parse().unwrap(),
+            auth_group_header_name: "Remote-Groups".parse().unwrap(),
+            auth_allowed_user: allowed_user.map(ToString::to_string),
+            auth_allowed_group: None,
+            auth_allow_anonymous_in_dev: false,
+            auth_scheme: dockrev_common::auth::AuthScheme::Oidc,
+            auth_oidc_issuer: Some("https://idp.test".to_string()),
+            auth_db_path,
+            target_image_repo: "ghcr.io/ivanli-cn/dockrev".to_string(),
+            target_container_id: Some("ctr".to_string()),
+            target_compose_project: Some("p".to_string()),
+            target_compose_service: Some("dockrev".to_string()),
+            target_compose_files: vec!["/abs/compose.yml".to_string()],
+            docker_bin: "docker".to_string(),
+            docker_host: None,
+            compose_bin: "docker-compose".to_string(),
+            state_path: dir.join("state.json"),
+        })
+        .await
+        .unwrap(),
+    )
+}
+
+/// Writes the row the API would have created, so the supervisor is tested against the stored table
+/// rather than against a stub.
+fn insert_session_row(
+    db_path: &std::path::Path,
+    token: &str,
+    created_at: &str,
+    last_seen_at: &str,
+) {
+    let connection = rusqlite::Connection::open(db_path).unwrap();
+    connection
+        .execute_batch(
+            "CREATE TABLE IF NOT EXISTS auth_sessions (
+  token_hash TEXT PRIMARY KEY NOT NULL,
+  issuer TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  username TEXT,
+  groups_json TEXT NOT NULL,
+  avatar_url TEXT,
+  created_at TEXT NOT NULL,
+  last_seen_at TEXT NOT NULL
+);",
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO auth_sessions
+             (token_hash, issuer, subject, username, groups_json, avatar_url, created_at, last_seen_at)
+             VALUES (?1, 'https://idp.test', 'subject-1', 'alice', '[]', NULL, ?2, ?3)",
+            rusqlite::params![
+                dockrev_common::auth_session::hash_token(token),
+                created_at,
+                last_seen_at
+            ],
+        )
+        .unwrap();
 }
 
 #[tokio::test]
@@ -636,6 +715,71 @@ async fn supervisor_auth_requires_identity_once_allowlist_is_configured() {
     let headers = HeaderMap::new();
 
     assert!(require_user(app.as_ref(), &headers).is_err());
+}
+
+#[tokio::test]
+async fn supervisor_auth_reads_an_active_oidc_session_from_the_shared_database() {
+    let dir = std::env::temp_dir().join(format!(
+        "dockrev-supervisor-test-{}-session-db-{}",
+        std::process::id(),
+        ulid::Ulid::new()
+    ));
+    tokio::fs::create_dir_all(&dir).await.unwrap();
+    let db_path = dir.join("dockrev.sqlite3");
+
+    let now = dockrev_common::auth_session::now();
+    let stamp = dockrev_common::auth_session::format_timestamp(now).unwrap();
+    insert_session_row(&db_path, "active-token", &stamp, &stamp);
+
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        "Cookie",
+        format!(
+            "{}={}",
+            dockrev_common::auth_session::SESSION_COOKIE,
+            "active-token"
+        )
+        .parse()
+        .unwrap(),
+    );
+
+    let app = test_app_for_session_auth(db_path.clone(), Some("alice")).await;
+    assert_eq!(
+        require_session_user(app.as_ref(), &headers).unwrap(),
+        "alice"
+    );
+
+    // The session is real, but the identity is not an administrator.
+    let app = test_app_for_session_auth(db_path.clone(), Some("bob")).await;
+    assert_eq!(
+        require_session_user(app.as_ref(), &headers)
+            .unwrap_err()
+            .code,
+        "forbidden"
+    );
+
+    // Past its absolute lifetime a stored row stops being a usable session.
+    let expired =
+        dockrev_common::auth_session::format_timestamp(now - time::Duration::days(8)).unwrap();
+    insert_session_row(&db_path, "expired-token", &expired, &expired);
+    let mut expired_headers = HeaderMap::new();
+    expired_headers.insert(
+        "Cookie",
+        format!(
+            "{}={}",
+            dockrev_common::auth_session::SESSION_COOKIE,
+            "expired-token"
+        )
+        .parse()
+        .unwrap(),
+    );
+    let app = test_app_for_session_auth(db_path, Some("alice")).await;
+    assert_eq!(
+        require_session_user(app.as_ref(), &expired_headers)
+            .unwrap_err()
+            .code,
+        "auth_required"
+    );
 }
 
 #[tokio::test]
@@ -693,6 +837,9 @@ async fn get_self_upgrade_returns_request_only_while_running() {
             auth_allowed_user: None,
             auth_allowed_group: None,
             auth_allow_anonymous_in_dev: true,
+            auth_scheme: dockrev_common::auth::AuthScheme::Forward,
+            auth_oidc_issuer: None,
+            auth_db_path: std::path::PathBuf::new(),
             target_image_repo: "ghcr.io/ivanli-cn/dockrev".to_string(),
             target_container_id: Some("ctr".to_string()),
             target_compose_project: Some("p".to_string()),
@@ -888,6 +1035,9 @@ async fn start_is_idempotent_while_running() {
         auth_allowed_user: None,
         auth_allowed_group: None,
         auth_allow_anonymous_in_dev: true,
+        auth_scheme: dockrev_common::auth::AuthScheme::Forward,
+        auth_oidc_issuer: None,
+        auth_db_path: std::path::PathBuf::new(),
         target_image_repo: "ghcr.io/ivanli-cn/dockrev".to_string(),
         target_container_id: Some("ctr".to_string()),
         target_compose_project: Some("p".to_string()),
@@ -958,6 +1108,9 @@ async fn mark_failed_if_running_transitions_state_and_clears_running_key() {
         auth_allowed_user: None,
         auth_allowed_group: None,
         auth_allow_anonymous_in_dev: true,
+        auth_scheme: dockrev_common::auth::AuthScheme::Forward,
+        auth_oidc_issuer: None,
+        auth_db_path: std::path::PathBuf::new(),
         target_image_repo: "ghcr.io/ivanli-cn/dockrev".to_string(),
         target_container_id: Some("ctr".to_string()),
         target_compose_project: Some("p".to_string()),
@@ -1009,6 +1162,9 @@ async fn app_new_trims_legacy_large_logs_on_boot() {
         auth_allowed_user: None,
         auth_allowed_group: None,
         auth_allow_anonymous_in_dev: true,
+        auth_scheme: dockrev_common::auth::AuthScheme::Forward,
+        auth_oidc_issuer: None,
+        auth_db_path: std::path::PathBuf::new(),
         target_image_repo: "ghcr.io/ivanli-cn/dockrev".to_string(),
         target_container_id: Some("ctr".to_string()),
         target_compose_project: Some("p".to_string()),
@@ -1066,6 +1222,9 @@ async fn post_self_upgrade_rollback_clears_request_for_running_rollback() {
             auth_allowed_user: None,
             auth_allowed_group: None,
             auth_allow_anonymous_in_dev: true,
+            auth_scheme: dockrev_common::auth::AuthScheme::Forward,
+            auth_oidc_issuer: None,
+            auth_db_path: std::path::PathBuf::new(),
             target_image_repo: "ghcr.io/ivanli-cn/dockrev".to_string(),
             target_container_id: Some("ctr".to_string()),
             target_compose_project: Some("p".to_string()),

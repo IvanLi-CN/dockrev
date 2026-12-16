@@ -30,6 +30,7 @@ pub struct InstanceSettings {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AuthSettings {
+    pub scheme: String,
     pub forward_header_name: String,
     pub group_header_name: String,
     pub allow_anonymous_in_dev: bool,
@@ -45,6 +46,9 @@ pub struct AuthSettings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub avatar_url: Option<String>,
     pub matched_by: String,
+    pub login_url: Option<String>,
+    pub logout_url: Option<String>,
+    pub identity_provider_issuer: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

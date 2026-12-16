@@ -73,11 +73,8 @@ import type {
   ServiceLifecycleSnapshotResponse,
 } from './api/types'
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? ''
-
-export function apiBaseUrl(): string {
-  return API_BASE
-}
+import { API_BASE, apiBaseUrl } from './apiBase'
+import { dispatchAuthRecovered, dispatchAuthRequired, isAnonymousPublicApiRequest } from './authBoundary'
 
 export class ApiError extends Error {
   readonly status: number
@@ -97,81 +94,6 @@ export class ApiError extends Error {
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null
-}
-export type AuthRequiredDetails = {
-  reason?: string
-  message?: string
-  forwardHeaderName?: string
-  groupHeaderName?: string
-  authorizationMode?: string
-  allowedUserMasked?: string | null
-  allowedGroupMasked?: string | null
-  currentUser?: string | null
-  currentGroups?: string[]
-  avatarUrl?: string | null
-}
-
-export const AUTH_REQUIRED_EVENT = 'dockrev:auth-required'
-export const AUTH_RECOVERED_EVENT = 'dockrev:auth-recovered'
-
-export function isAnonymousPublicApiRequest(path: string, method = 'GET'): boolean {
-  const normalizedPath = path.split('?')[0] ?? path
-  const upperMethod = method.toUpperCase()
-  if (upperMethod === 'GET' && (normalizedPath === '/api/health' || normalizedPath === '/api/version')) {
-    return true
-  }
-  return normalizedPath.startsWith('/api/webhooks/')
-}
-
-export function asAuthRequiredDetails(details: unknown): AuthRequiredDetails | null {
-  if (!isRecord(details)) return null
-  const currentGroups = Array.isArray(details.currentGroups)
-    ? details.currentGroups.filter((value): value is string => typeof value === 'string')
-    : undefined
-  return {
-    reason: typeof details.reason === 'string' ? details.reason : undefined,
-    message: typeof details.message === 'string' ? details.message : undefined,
-    forwardHeaderName: typeof details.forwardHeaderName === 'string' ? details.forwardHeaderName : undefined,
-    groupHeaderName: typeof details.groupHeaderName === 'string' ? details.groupHeaderName : undefined,
-    authorizationMode: typeof details.authorizationMode === 'string' ? details.authorizationMode : undefined,
-    allowedUserMasked:
-      typeof details.allowedUserMasked === 'string' || details.allowedUserMasked === null
-        ? (details.allowedUserMasked as string | null)
-        : undefined,
-    allowedGroupMasked:
-      typeof details.allowedGroupMasked === 'string' || details.allowedGroupMasked === null
-        ? (details.allowedGroupMasked as string | null)
-        : undefined,
-    currentUser:
-      typeof details.currentUser === 'string' || details.currentUser === null
-        ? (details.currentUser as string | null)
-        : undefined,
-    currentGroups,
-    avatarUrl:
-      typeof details.avatarUrl === 'string' || details.avatarUrl === null
-        ? (details.avatarUrl as string | null)
-        : undefined,
-  }
-}
-
-function dispatchAuthRequired(error: ApiError) {
-  if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return
-  if (error.status !== 401 || error.code !== 'auth_required') return
-  window.dispatchEvent(
-    new CustomEvent(AUTH_REQUIRED_EVENT, {
-      detail: {
-        status: error.status,
-        code: error.code,
-        message: error.message,
-        details: asAuthRequiredDetails(error.details),
-      },
-    }),
-  )
-}
-
-function dispatchAuthRecovered() {
-  if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return
-  window.dispatchEvent(new CustomEvent(AUTH_RECOVERED_EVENT))
 }
 
 export async function apiFetch(path: string, init?: RequestInit) {

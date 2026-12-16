@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod api;
+mod auth_session;
 mod authz;
 mod auto_update;
 mod backup;
@@ -33,6 +34,7 @@ mod management_events;
 mod metrics_store;
 mod models;
 mod notify;
+mod oidc;
 mod operational_read_model;
 mod preflight;
 mod registry;
@@ -297,6 +299,20 @@ async fn main() -> anyhow::Result<()> {
             runner.clone(),
             config.clone(),
         ));
+    tracing::info!(
+        scheme = config.auth_scheme.as_str(),
+        issuer = config
+            .auth_oidc
+            .as_ref()
+            .map(|oidc| oidc.issuer.as_str())
+            .unwrap_or_default(),
+        "authentication scheme"
+    );
+    let oidc = config
+        .auth_oidc
+        .as_ref()
+        .map(|oidc_config| oidc::OidcProvider::new(oidc_config.clone()).map(std::sync::Arc::new))
+        .transpose()?;
     let state = state::AppState::new(
         config,
         db,
@@ -310,6 +326,7 @@ async fn main() -> anyhow::Result<()> {
         deploy_check_refresh_worker,
         resource_hub,
         service_log_hub,
+        oidc,
     );
 
     // Restore managed override transactions before examining incomplete jobs. An

@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { apiBaseUrl } from './api'
+import { apiBaseUrl } from './apiBase'
 import {
   createManagementEventTransport,
   type ManagementEventTransport,

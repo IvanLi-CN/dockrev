@@ -448,6 +448,8 @@ mod tests {
             auth_allowed_user: None,
             auth_allowed_group: None,
             auth_allow_anonymous_in_dev: true,
+            auth_scheme: crate::config::AuthScheme::Forward,
+            auth_oidc: None,
             self_upgrade_url: "/supervisor/".to_string(),
             dockrev_image_repo: "ghcr.io/ivanli-cn/dockrev".to_string(),
             webhook_secret: Some("secret".to_string()),

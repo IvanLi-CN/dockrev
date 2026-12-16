@@ -58,7 +58,8 @@ docker compose up -d
 
 - Sign in through `https://auth.example.com` when you want Authelia to attach `Remote-User` / `Remote-Groups`.
 - Requests without an Authelia session still reach Dockrev and Supervisor.
-- Protected APIs, protected UI routes, `/api/deploy-check/report`, and `/supervisor/*` return Dockrev-generated `401 auth_required` unless the forwarded identity matches `DOCKREV_AUTH_ALLOWED_USER` or `DOCKREV_AUTH_ALLOWED_GROUP`.
+- Both services declare `DOCKREV_AUTH_MODE=forward`, so the forwarded headers are the only accepted identity source.
+- Protected APIs, protected UI routes, `/api/deploy-check/report`, and `/supervisor/*` return `401 auth_required` when no trusted identity arrives, and `403 forbidden` when the identity arrives but matches neither `DOCKREV_AUTH_ALLOWED_USER` nor `DOCKREV_AUTH_ALLOWED_GROUP`.
 - The gateway does not perform Dockrev-specific user/group/path ACL.
 
 ## Authorization examples

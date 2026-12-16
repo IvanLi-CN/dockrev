@@ -2,6 +2,8 @@ use std::path::PathBuf;
 
 use axum::http::HeaderName;
 
+use dockrev_common::auth::AuthScheme;
+
 #[derive(Clone, Debug)]
 pub struct Config {
     pub http_addr: String,
@@ -12,6 +14,9 @@ pub struct Config {
     pub auth_allowed_user: Option<String>,
     pub auth_allowed_group: Option<String>,
     pub auth_allow_anonymous_in_dev: bool,
+    pub auth_scheme: AuthScheme,
+    pub auth_oidc_issuer: Option<String>,
+    pub auth_db_path: PathBuf,
 
     pub target_image_repo: String,
     pub target_container_id: Option<String>,
@@ -53,7 +58,27 @@ impl Config {
         let auth_allow_anonymous_in_dev = std::env::var("DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV")
             .ok()
             .and_then(|v| parse_bool(&v))
-            .unwrap_or(true);
+            .unwrap_or(false);
+
+        let auth_scheme = match std::env::var("DOCKREV_AUTH_MODE") {
+            Ok(raw) => raw
+                .trim()
+                .parse::<AuthScheme>()
+                .map_err(anyhow::Error::msg)?,
+            Err(_) => {
+                return Err(anyhow::anyhow!(
+                    "DOCKREV_AUTH_MODE must be set to one of: forward, oidc, public (an existing deployment that relied on the implicit Forward Auth path should set DOCKREV_AUTH_MODE=forward)"
+                ));
+            }
+        };
+        let auth_oidc_issuer = std::env::var("DOCKREV_AUTH_OIDC_ISSUER")
+            .ok()
+            .and_then(non_empty);
+        // Session validation reads the same database the API writes; it never calls the API, which
+        // is restarting exactly when this console must stay reachable.
+        let auth_db_path = std::env::var("DOCKREV_DB_PATH")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from("./data/dockrev.sqlite3"));
 
         let target_image_repo = std::env::var("DOCKREV_SUPERVISOR_TARGET_IMAGE_REPO")
             .unwrap_or_else(|_| "ghcr.io/ivanli-cn/dockrev".to_string());
@@ -119,6 +144,9 @@ impl Config {
             auth_allowed_user,
             auth_allowed_group,
             auth_allow_anonymous_in_dev,
+            auth_scheme,
+            auth_oidc_issuer,
+            auth_db_path,
             target_image_repo,
             target_container_id,
             target_compose_project,

@@ -6,22 +6,23 @@ Accepted. 修正 demo inspector 的环境控制设计。
 
 ## Context
 
-Dockrev 是单租户运维控制台，鉴权只有两个结果：入口代理（Forward Auth）提供的
-用户/组命中 allowlist 就是**已授权**，否则 Dockrev 返回 `401 auth_required` 并
-渲染 `UnauthorizedPage`。没有角色层级，没有“只读用户”，也没有“部分功能可用”
-的概念——未授权就是全部功能不可访问。
+Dockrev 是单租户运维控制台，鉴权只有两个结论：身份命中 allowlist 就是**已授权**，
+否则 Dockrev 返回拒绝并渲染 `UnauthorizedPage`。没有角色层级，没有“只读用户”，
+也没有“部分功能可用”的概念——未授权就是全部功能不可访问。
 
 `crates/dockrev-api/src/authz.rs` 的判定顺序是：
 
-1. 用户头命中 `auth_allowed_user` → `matched_by=user`
-2. 组头命中 `auth_allowed_group` → `matched_by=group`
-3. `allow_anonymous_in_dev` 且未配置 allowlist → `matched_by=anonymous_dev`
-4. 未配置 allowlist → `authz_config_missing`
-5. 无身份 → `identity_missing`
-6. 其他 → `authz_no_match`
+1. `public` 方案 → 无身份即可用，`matched_by=public`
+2. 身份命中 `auth_allowed_user` → `matched_by=user`
+3. 身份命中 `auth_allowed_group` → `matched_by=group`
+4. `forward` 下 `allow_anonymous_in_dev` 且未配置 allowlist → `matched_by=anonymous_dev`
+5. 未配置 allowlist → `401 authz_config_missing`
+6. 没有身份断言 → `401 identity_missing`
+7. 身份已确认但不在名单内 → `403 authz_not_administrator`
 
-前端对 401 的响应是全局阻断：`App.tsx` 的 `authFailure` 一旦非空，整棵 App 树
-换成 `UnauthorizedPage`，不渲染任何业务页面。
+身份从哪里来由 [ADR 0025](./0025-explicit-auth-scheme.md) 的认证方案决定，第 2 步之后
+的比对与方案无关。前端对这两种拒绝都是全局阻断：`App.tsx` 的 `authFailure` 一旦非空，
+整棵 App 树换成 `UnauthorizedPage`，不渲染任何业务页面。
 
 我在实现 demo inspector 时引入了 `guest` / `user` / `admin` 三档身份，并让
 mock 永远不返回 401。这同时违反了三条产品事实：

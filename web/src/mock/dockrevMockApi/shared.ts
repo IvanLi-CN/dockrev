@@ -135,11 +135,16 @@ export type DockrevApiScenario =
 
 /**
  * Mirrors the backend's authorization gate: when blocked, every non-public API
- * answers `401 auth_required` with the same details the Rust handler emits.
+ * answers the same rejection the Rust handler emits: `401 auth_required` when no
+ * acceptable identity exists, `403 forbidden` when the identity is known but is
+ * not an administrator.
  */
 export type DockrevMockAuthz =
   | { state: 'allowed' }
-  | { state: 'blocked'; reason: 'authz_no_match' | 'identity_missing' | 'authz_config_missing' }
+  | {
+      state: 'blocked'
+      reason: 'identity_missing' | 'authz_config_missing' | 'authz_not_administrator'
+    }
 
 export type DockrevMockApiOptions = {
   dockrevApiBehaviorByRoute?: Record<string, DockrevApiRouteBehavior>
@@ -899,6 +904,7 @@ export function makeDefaultSettings(): SettingsResponse {
       },
     },
     auth: {
+      scheme: 'forward',
       forwardHeaderName: 'X-Forwarded-User',
       groupHeaderName: 'Remote-Groups',
       allowAnonymousInDev: true,
@@ -908,6 +914,9 @@ export function makeDefaultSettings(): SettingsResponse {
       currentUser: 'alice',
       currentGroups: ['o**s'],
       matchedBy: 'user',
+      loginUrl: null,
+      logoutUrl: null,
+      identityProviderIssuer: null,
     },
     instance: { publicBaseUrl: null },
   }

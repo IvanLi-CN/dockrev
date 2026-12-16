@@ -1,0 +1,747 @@
+//! OpenID Connect login: discovery, authorization redirect, code exchange and ID token checking.
+//!
+//! Only the identity provider's answers are trusted here. Whether the resulting identity may use
+//! Dockrev is decided in `authz`, never in this module.
+//!
+//! Verification is intentionally narrow: RS256 and ES256 signatures over the JWS, then `iss`,
+//! `aud`, `exp`/`nbf` and `nonce`. Every other claim is carried as data.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use anyhow::Context as _;
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use ring::digest;
+use ring::rand::{SecureRandom as _, SystemRandom};
+use ring::signature::{
+    ECDSA_P256_SHA256_FIXED, RSA_PKCS1_2048_8192_SHA256, RsaPublicKeyComponents, UnparsedPublicKey,
+};
+use serde::Deserialize;
+use serde_json::Value;
+use tokio::sync::RwLock;
+
+use crate::config::OidcConfig;
+
+const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(10);
+const LOGIN_ATTEMPT_TTL: Duration = Duration::from_secs(10 * 60);
+const MAX_LOGIN_ATTEMPTS: usize = 128;
+const CLOCK_LEEWAY_SECONDS: i64 = 60;
+
+/// The identity an ID token proved, before any allowlist decision.
+pub struct LoginIdentity {
+    pub subject: String,
+    pub user: Option<String>,
+    pub groups: Vec<String>,
+    pub avatar_url: Option<String>,
+}
+
+struct PendingLogin {
+    nonce: String,
+    pkce_verifier: String,
+    created_at: Instant,
+}
+
+#[derive(Deserialize)]
+struct DiscoveryDocument {
+    issuer: String,
+    authorization_endpoint: String,
+    token_endpoint: String,
+    jwks_uri: String,
+}
+
+#[derive(Clone)]
+enum SigningKey {
+    Rsa { n: Vec<u8>, e: Vec<u8> },
+    EcP256 { x: [u8; 32], y: [u8; 32] },
+}
+
+#[derive(Clone)]
+struct Jwk {
+    kid: Option<String>,
+    alg: Option<String>,
+    key: SigningKey,
+}
+
+#[derive(Deserialize)]
+struct JwksDocument {
+    keys: Vec<JwkDocument>,
+}
+
+#[derive(Deserialize)]
+struct JwkDocument {
+    kty: String,
+    #[serde(default)]
+    kid: Option<String>,
+    #[serde(default)]
+    alg: Option<String>,
+    #[serde(default)]
+    n: Option<String>,
+    #[serde(default)]
+    e: Option<String>,
+    #[serde(default)]
+    crv: Option<String>,
+    #[serde(default)]
+    x: Option<String>,
+    #[serde(default)]
+    y: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct TokenResponseBody {
+    #[serde(default)]
+    id_token: Option<String>,
+    #[serde(default)]
+    error: Option<String>,
+    #[serde(default)]
+    error_description: Option<String>,
+}
+
+pub struct OidcProvider {
+    config: OidcConfig,
+    http: reqwest::Client,
+    discovery: RwLock<Option<Arc<DiscoveryDocument>>>,
+    signing_keys: RwLock<Option<Arc<Vec<Jwk>>>>,
+    attempts: Mutex<HashMap<String, PendingLogin>>,
+}
+
+impl OidcProvider {
+    pub fn new(config: OidcConfig) -> anyhow::Result<Self> {
+        let http = reqwest::ClientBuilder::new()
+            // Following redirects during discovery would let a misconfigured issuer reach
+            // internal hosts.
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(DISCOVERY_TIMEOUT)
+            .build()
+            .context("build the identity provider HTTP client")?;
+        Ok(Self {
+            config,
+            http,
+            discovery: RwLock::new(None),
+            signing_keys: RwLock::new(None),
+            attempts: Mutex::new(HashMap::new()),
+        })
+    }
+
+    pub fn issuer(&self) -> &str {
+        &self.config.issuer
+    }
+
+    /// Builds the authorization URL and remembers what the callback must prove.
+    pub async fn begin_login(&self) -> anyhow::Result<String> {
+        let document = self.discovery().await?;
+        let state = random_token()?;
+        let nonce = random_token()?;
+        let pkce_verifier = random_token()?;
+        let challenge = URL_SAFE_NO_PAD
+            .encode(digest::digest(&digest::SHA256, pkce_verifier.as_bytes()).as_ref());
+
+        let mut scopes = vec!["openid", "profile", "email"];
+        if self.config.request_groups_scope {
+            scopes.push("groups");
+        }
+
+        let mut url = url::Url::parse(&document.authorization_endpoint)
+            .context("authorization endpoint is not a URL")?;
+        url.query_pairs_mut()
+            .append_pair("response_type", "code")
+            .append_pair("client_id", &self.config.client_id)
+            .append_pair("redirect_uri", &self.config.redirect_url)
+            .append_pair("scope", &scopes.join(" "))
+            .append_pair("state", &state)
+            .append_pair("nonce", &nonce)
+            .append_pair("code_challenge", &challenge)
+            .append_pair("code_challenge_method", "S256");
+
+        self.remember_attempt(state, nonce, pkce_verifier)?;
+        Ok(url.to_string())
+    }
+
+    pub async fn complete_login(&self, code: &str, state: &str) -> anyhow::Result<LoginIdentity> {
+        let pending = self.take_attempt(state)?;
+        let document = self.discovery().await?;
+
+        let form = [
+            ("grant_type", "authorization_code"),
+            ("code", code),
+            ("redirect_uri", &self.config.redirect_url),
+            ("code_verifier", &pending.pkce_verifier),
+            ("client_id", &self.config.client_id),
+        ];
+        let credentials = format!(
+            "{}:{}",
+            url::form_urlencoded::byte_serialize(self.config.client_id.as_bytes())
+                .collect::<String>(),
+            url::form_urlencoded::byte_serialize(self.config.client_secret.as_bytes())
+                .collect::<String>(),
+        );
+
+        let response = self
+            .http
+            .post(&document.token_endpoint)
+            .header(
+                reqwest::header::AUTHORIZATION,
+                format!("Basic {}", URL_SAFE_NO_PAD.encode(credentials.as_bytes())),
+            )
+            .header(reqwest::header::ACCEPT, "application/json")
+            .form(&form)
+            .send()
+            .await
+            .context("exchange the authorization code")?;
+        let status = response.status();
+        let body: TokenResponseBody = response
+            .json()
+            .await
+            .context("decode the token endpoint response")?;
+        if !status.is_success() {
+            let reason = body
+                .error_description
+                .or(body.error)
+                .unwrap_or_else(|| status.to_string());
+            anyhow::bail!("identity provider rejected the authorization code: {reason}");
+        }
+        let id_token = body
+            .id_token
+            .ok_or_else(|| anyhow::anyhow!("identity provider returned no ID token"))?;
+
+        let claims = self.verify_id_token(&id_token, &pending.nonce).await?;
+        Ok(LoginIdentity {
+            subject: string_claim(&claims, "sub").unwrap_or_default(),
+            user: string_claim(&claims, &self.config.user_claim),
+            groups: string_list_claim(&claims, &self.config.groups_claim),
+            avatar_url: string_claim(&claims, "picture"),
+        })
+    }
+
+    async fn discovery(&self) -> anyhow::Result<Arc<DiscoveryDocument>> {
+        if let Some(document) = self.discovery.read().await.as_ref() {
+            return Ok(Arc::clone(document));
+        }
+        let issuer = self.config.issuer.trim_end_matches('/');
+        let url = format!("{issuer}/.well-known/openid-configuration");
+        let document: DiscoveryDocument = self
+            .http
+            .get(&url)
+            .header(reqwest::header::ACCEPT, "application/json")
+            .send()
+            .await
+            .with_context(|| format!("fetch {url}"))?
+            .error_for_status()
+            .with_context(|| format!("fetch {url}"))?
+            .json()
+            .await
+            .with_context(|| format!("decode {url}"))?;
+        if document.issuer.trim_end_matches('/') != issuer {
+            anyhow::bail!(
+                "identity provider reports issuer '{}' but '{}' is configured",
+                document.issuer,
+                self.config.issuer
+            );
+        }
+        let document = Arc::new(document);
+        let mut guard = self.discovery.write().await;
+        Ok(Arc::clone(guard.get_or_insert(document)))
+    }
+
+    async fn signing_keys(&self, refresh: bool) -> anyhow::Result<Arc<Vec<Jwk>>> {
+        if !refresh && let Some(keys) = self.signing_keys.read().await.as_ref() {
+            return Ok(Arc::clone(keys));
+        }
+        let document = self.discovery().await?;
+        let published: JwksDocument = self
+            .http
+            .get(&document.jwks_uri)
+            .header(reqwest::header::ACCEPT, "application/json")
+            .send()
+            .await
+            .context("fetch identity provider signing keys")?
+            .error_for_status()
+            .context("fetch identity provider signing keys")?
+            .json()
+            .await
+            .context("decode identity provider signing keys")?;
+        let keys = Arc::new(
+            published
+                .keys
+                .into_iter()
+                .filter_map(Jwk::from_document)
+                .collect::<Vec<_>>(),
+        );
+        if keys.is_empty() {
+            anyhow::bail!("identity provider published no usable signing key");
+        }
+        let mut guard = self.signing_keys.write().await;
+        *guard = Some(Arc::clone(&keys));
+        Ok(keys)
+    }
+
+    async fn verify_id_token(&self, token: &str, nonce: &str) -> anyhow::Result<Value> {
+        let parts = JwsParts::parse(token)?;
+        let algorithm = parts
+            .header
+            .get("alg")
+            .and_then(Value::as_str)
+            .ok_or_else(|| anyhow::anyhow!("ID token header has no algorithm"))?
+            .to_string();
+        if algorithm != "RS256" && algorithm != "ES256" {
+            anyhow::bail!("unsupported ID token algorithm: {algorithm}");
+        }
+        let kid = parts.header.get("kid").and_then(Value::as_str);
+
+        let mut keys = self.signing_keys(false).await?;
+        let key = match select_key(&keys, kid, &algorithm) {
+            Some(key) => key,
+            None => {
+                // The identity provider may have rotated its keys since the last fetch.
+                keys = self.signing_keys(true).await?;
+                select_key(&keys, kid, &algorithm).ok_or_else(|| {
+                    anyhow::anyhow!("identity provider has no signing key for this ID token")
+                })?
+            }
+        };
+        key.verify(parts.signing_input.as_bytes(), &parts.signature)?;
+
+        validate_claims(
+            &parts.claims,
+            self.config.issuer.trim_end_matches('/'),
+            &self.config.client_id,
+            nonce,
+            time::OffsetDateTime::now_utc().unix_timestamp(),
+        )?;
+        Ok(parts.claims)
+    }
+
+    fn remember_attempt(
+        &self,
+        state: String,
+        nonce: String,
+        pkce_verifier: String,
+    ) -> anyhow::Result<()> {
+        let mut attempts = self
+            .attempts
+            .lock()
+            .map_err(|_| anyhow::anyhow!("login attempt store is poisoned"))?;
+        let now = Instant::now();
+        attempts.retain(|_, attempt| now.duration_since(attempt.created_at) < LOGIN_ATTEMPT_TTL);
+        if attempts.len() >= MAX_LOGIN_ATTEMPTS {
+            anyhow::bail!("too many pending logins");
+        }
+        attempts.insert(
+            state,
+            PendingLogin {
+                nonce,
+                pkce_verifier,
+                created_at: now,
+            },
+        );
+        Ok(())
+    }
+
+    fn take_attempt(&self, state: &str) -> anyhow::Result<PendingLogin> {
+        let mut attempts = self
+            .attempts
+            .lock()
+            .map_err(|_| anyhow::anyhow!("login attempt store is poisoned"))?;
+        let now = Instant::now();
+        let attempt = attempts
+            .remove(state)
+            .ok_or_else(|| anyhow::anyhow!("login state is unknown or already used"))?;
+        if now.duration_since(attempt.created_at) >= LOGIN_ATTEMPT_TTL {
+            anyhow::bail!("login state expired");
+        }
+        Ok(attempt)
+    }
+}
+
+impl Jwk {
+    fn from_document(document: JwkDocument) -> Option<Self> {
+        let key = match document.kty.as_str() {
+            "RSA" => SigningKey::Rsa {
+                n: decode_part(document.n.as_deref()?)?,
+                e: decode_part(document.e.as_deref()?)?,
+            },
+            "EC" if document.crv.as_deref() == Some("P-256") => {
+                let x = decode_fixed::<32>(document.x.as_deref()?)?;
+                let y = decode_fixed::<32>(document.y.as_deref()?)?;
+                SigningKey::EcP256 { x, y }
+            }
+            _ => return None,
+        };
+        Some(Self {
+            kid: document.kid,
+            alg: document.alg,
+            key,
+        })
+    }
+
+    fn verify(&self, signing_input: &[u8], signature: &[u8]) -> anyhow::Result<()> {
+        match &self.key {
+            SigningKey::Rsa { n, e } => RsaPublicKeyComponents { n, e }
+                .verify(&RSA_PKCS1_2048_8192_SHA256, signing_input, signature)
+                .map_err(|_| anyhow::anyhow!("ID token signature does not match")),
+            SigningKey::EcP256 { x, y } => {
+                let mut point = Vec::with_capacity(65);
+                point.push(4);
+                point.extend_from_slice(x);
+                point.extend_from_slice(y);
+                UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, &point)
+                    .verify(signing_input, signature)
+                    .map_err(|_| anyhow::anyhow!("ID token signature does not match"))
+            }
+        }
+    }
+}
+
+struct JwsParts {
+    header: Value,
+    claims: Value,
+    signing_input: String,
+    signature: Vec<u8>,
+}
+
+impl JwsParts {
+    fn parse(token: &str) -> anyhow::Result<Self> {
+        let segments: Vec<&str> = token.split('.').collect();
+        let [header, claims, signature] = segments.as_slice() else {
+            anyhow::bail!("ID token is not a three-part JWS");
+        };
+        Ok(Self {
+            header: serde_json::from_slice(
+                &decode_part(header)
+                    .ok_or_else(|| anyhow::anyhow!("ID token header is not base64url"))?,
+            )
+            .context("ID token header is not JSON")?,
+            claims: serde_json::from_slice(
+                &decode_part(claims)
+                    .ok_or_else(|| anyhow::anyhow!("ID token payload is not base64url"))?,
+            )
+            .context("ID token payload is not JSON")?,
+            signing_input: format!("{header}.{claims}"),
+            signature: decode_part(signature)
+                .ok_or_else(|| anyhow::anyhow!("ID token signature is not base64url"))?,
+        })
+    }
+}
+
+fn select_key(keys: &[Jwk], kid: Option<&str>, algorithm: &str) -> Option<Jwk> {
+    let matches_algorithm = |key: &Jwk| match (key.alg.as_deref(), algorithm) {
+        (Some(published), expected) => published == expected,
+        (None, "RS256") => matches!(key.key, SigningKey::Rsa { .. }),
+        (None, "ES256") => matches!(key.key, SigningKey::EcP256 { .. }),
+        (None, _) => false,
+    };
+    let candidates = keys.iter().filter(|key| matches_algorithm(key));
+    let mut fallback = None;
+    for key in candidates {
+        match (kid, key.kid.as_deref()) {
+            (Some(expected), Some(published)) if expected == published => return Some(key.clone()),
+            (Some(_), _) => {}
+            (None, _) => {
+                if fallback.is_none() {
+                    fallback = Some(key.clone());
+                }
+            }
+        }
+    }
+    fallback
+}
+
+fn validate_claims(
+    claims: &Value,
+    issuer: &str,
+    client_id: &str,
+    nonce: &str,
+    now: i64,
+) -> anyhow::Result<()> {
+    let claimed_issuer = claims
+        .get("iss")
+        .and_then(Value::as_str)
+        .ok_or_else(|| anyhow::anyhow!("ID token has no issuer"))?;
+    if claimed_issuer.trim_end_matches('/') != issuer {
+        anyhow::bail!("ID token issuer does not match the configured issuer");
+    }
+
+    let audience_matches = match claims.get("aud") {
+        Some(Value::String(audience)) => audience == client_id,
+        Some(Value::Array(audiences)) => audiences
+            .iter()
+            .any(|audience| audience.as_str() == Some(client_id)),
+        _ => false,
+    };
+    if !audience_matches {
+        anyhow::bail!("ID token audience does not include this client");
+    }
+
+    let expires_at = claims
+        .get("exp")
+        .and_then(Value::as_i64)
+        .ok_or_else(|| anyhow::anyhow!("ID token has no expiry"))?;
+    if now >= expires_at {
+        anyhow::bail!("ID token has expired");
+    }
+    if let Some(not_before) = claims.get("nbf").and_then(Value::as_i64)
+        && now + CLOCK_LEEWAY_SECONDS < not_before
+    {
+        anyhow::bail!("ID token is not valid yet");
+    }
+
+    let claimed_nonce = claims
+        .get("nonce")
+        .and_then(Value::as_str)
+        .ok_or_else(|| anyhow::anyhow!("ID token has no nonce"))?;
+    if claimed_nonce != nonce {
+        anyhow::bail!("ID token nonce does not match this login");
+    }
+    Ok(())
+}
+
+fn string_claim(claims: &Value, name: &str) -> Option<String> {
+    claims
+        .get(name)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToString::to_string)
+}
+
+fn string_list_claim(claims: &Value, name: &str) -> Vec<String> {
+    match claims.get(name) {
+        Some(Value::Array(items)) => items
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::trim)
+            .filter(|item| !item.is_empty())
+            .map(ToString::to_string)
+            .collect(),
+        Some(Value::String(item)) => item
+            .split(',')
+            .map(str::trim)
+            .filter(|item| !item.is_empty())
+            .map(ToString::to_string)
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn random_token() -> anyhow::Result<String> {
+    let mut bytes = [0u8; 32];
+    SystemRandom::new()
+        .fill(&mut bytes)
+        .map_err(|_| anyhow::anyhow!("system random source is unavailable"))?;
+    Ok(URL_SAFE_NO_PAD.encode(bytes))
+}
+
+fn decode_part(raw: &str) -> Option<Vec<u8>> {
+    URL_SAFE_NO_PAD
+        .decode(raw)
+        .ok()
+        .or_else(|| base64::engine::general_purpose::URL_SAFE.decode(raw).ok())
+}
+
+fn decode_fixed<const N: usize>(raw: &str) -> Option<[u8; N]> {
+    let bytes = decode_part(raw)?;
+    bytes.try_into().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// Deterministic RS256 vector: the RSA modulus of a throwaway 2048-bit key, and a JWT it signed.
+    const TEST_MODULUS_B64: &str = "pH6fsYQ4h1mObt_Sjkh8-jJYHHg4d9DKb7XlC-eoD2Rfvx39sVHZe2BSBu-T3MopgpiCYgx81DtH0t7Ria3ZJs05gs5WCoSf6ACWAnngrIAMXxnS2qo1qjAk7mqm5xyogvVUrZGjXeNyKrJaig18b93QSsRQKmhsFGDIbOAptc_TTM4UYrFmrPXauOq7USDgSXhbKKIZUzo7xozASKta8UBs62st7FlLaLiW6c2iSXqvFAjuaLItK3hYGeOR6WDWZ9GZLFShUShsR0DIQ5jYpdqzfKsUnDkHTgPGB8tlVEDDXWoF1q3szKgClAdQhauECke27BOoBLxbVaUJzC-AEQ";
+    const TEST_TOKEN: &str = "eyJhbGciOiJSUzI1NiIsImtpZCI6InRlc3Qta2V5IiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2lkcC50ZXN0Iiwic3ViIjoidXNlci0xIiwiYXVkIjpbImRvY2tyZXYiLCJvdGhlciJdLCJleHAiOjQxMDI0NDQ4MDAsImlhdCI6MTcwMDAwMDAwMCwibm9uY2UiOiJub25jZS12YWx1ZSIsInByZWZlcnJlZF91c2VybmFtZSI6ImFsaWNlIiwiZ3JvdXBzIjpbIm9wcyIsInFhIl0sInBpY3R1cmUiOiJodHRwczovL2lkcC50ZXN0L2EucG5nIn0.enKR4-FlFQthagelICWv4ygzBZfly0C4xADVhRN1FdWrEsuhJqE92yyl0Us9_sjfSS02kwIKvdOwcGPI31eFhts1DBc5EjsjinGkTE4aAgDTACPBX5Fr4jMR08XJH5yViWVv27fYXArRZaiZaBkSzKt-enSD6r1cA7sP9yQPjvIjAb-74Z8p8Gaz73UA-_6VfsxhXUnYFAKXWtIx-SDDNNYAfEMOHtEIBavXtOfC7G44tE739evQ4kGxU0kd6GJNtDBLz4KtLGeOaIQwdE2gw5Uwvd3x-wtTezE98aJRKnzULthkCsq-uPxUyNUtiU_x983FDlCDQ_mr53QwTSDT3A";
+
+    fn test_key() -> Jwk {
+        Jwk {
+            kid: Some("test-key".to_string()),
+            alg: Some("RS256".to_string()),
+            key: SigningKey::Rsa {
+                n: decode_part(TEST_MODULUS_B64).unwrap(),
+                e: vec![1, 0, 1],
+            },
+        }
+    }
+
+    #[test]
+    fn verifies_a_genuine_rs256_signature() {
+        let parts = JwsParts::parse(TEST_TOKEN).unwrap();
+        test_key()
+            .verify(parts.signing_input.as_bytes(), &parts.signature)
+            .unwrap();
+    }
+
+    #[test]
+    fn rejects_a_tampered_payload() {
+        let parts = JwsParts::parse(TEST_TOKEN).unwrap();
+        let mut segments: Vec<&str> = TEST_TOKEN.split('.').collect();
+        let forged = URL_SAFE_NO_PAD
+            .encode(json!({ "iss": "https://idp.test", "sub": "admin" }).to_string());
+        segments[1] = &forged;
+        let forged_input = format!("{}.{}", segments[0], segments[1]);
+        assert!(
+            test_key()
+                .verify(forged_input.as_bytes(), &parts.signature)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn rejects_a_signature_from_another_key() {
+        let parts = JwsParts::parse(TEST_TOKEN).unwrap();
+        let other = Jwk {
+            kid: Some("other".to_string()),
+            alg: Some("RS256".to_string()),
+            key: SigningKey::Rsa {
+                n: vec![0xC7; 256],
+                e: vec![1, 0, 1],
+            },
+        };
+        assert!(
+            other
+                .verify(parts.signing_input.as_bytes(), &parts.signature)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn selects_the_key_by_id_and_falls_back_to_the_only_candidate() {
+        let key = test_key();
+        assert!(select_key(std::slice::from_ref(&key), Some("test-key"), "RS256").is_some());
+        assert!(select_key(std::slice::from_ref(&key), Some("missing"), "RS256").is_none());
+        assert!(select_key(std::slice::from_ref(&key), None, "RS256").is_some());
+        assert!(select_key(std::slice::from_ref(&key), None, "ES256").is_none());
+    }
+
+    #[test]
+    fn accepts_matching_claims() {
+        let claims = json!({
+            "iss": "https://idp.test/",
+            "aud": ["dockrev", "other"],
+            "exp": 4102444800_i64,
+            "nonce": "nonce-value",
+        });
+        validate_claims(
+            &claims,
+            "https://idp.test",
+            "dockrev",
+            "nonce-value",
+            1_700_000_000,
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn rejects_wrong_audience_nonce_or_expiry() {
+        let base = |patch: Value| {
+            let mut claims = json!({
+                "iss": "https://idp.test",
+                "aud": "dockrev",
+                "exp": 4_102_444_800_i64,
+                "nonce": "nonce-value",
+            });
+            for (key, value) in patch.as_object().unwrap() {
+                claims[key] = value.clone();
+            }
+            claims
+        };
+
+        let now = 1_700_000_000;
+        assert!(
+            validate_claims(
+                &base(json!({})),
+                "https://idp.test",
+                "dockrev",
+                "nonce-value",
+                now
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_claims(
+                &base(json!({"aud": "someone-else"})),
+                "https://idp.test",
+                "dockrev",
+                "nonce-value",
+                now
+            )
+            .is_err()
+        );
+        assert!(
+            validate_claims(
+                &base(json!({"nonce": "other"})),
+                "https://idp.test",
+                "dockrev",
+                "nonce-value",
+                now
+            )
+            .is_err()
+        );
+        assert!(
+            validate_claims(
+                &base(json!({"iss": "https://evil.test"})),
+                "https://idp.test",
+                "dockrev",
+                "nonce-value",
+                now
+            )
+            .is_err()
+        );
+        assert!(
+            validate_claims(
+                &base(json!({"exp": now})),
+                "https://idp.test",
+                "dockrev",
+                "nonce-value",
+                now
+            )
+            .is_err()
+        );
+        assert!(
+            validate_claims(
+                &base(json!({"exp": now + 30})),
+                "https://idp.test",
+                "dockrev",
+                "nonce-value",
+                now
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn pending_login_state_is_single_use() {
+        let provider = OidcProvider::new(OidcConfig {
+            issuer: "https://idp.test".to_string(),
+            client_id: "dockrev".to_string(),
+            client_secret: "secret".to_string(),
+            redirect_url: "https://dockrev.test/api/auth/callback".to_string(),
+            user_claim: "preferred_username".to_string(),
+            groups_claim: "groups".to_string(),
+            request_groups_scope: false,
+        })
+        .unwrap();
+
+        provider
+            .remember_attempt(
+                "state".to_string(),
+                "nonce".to_string(),
+                "verifier".to_string(),
+            )
+            .unwrap();
+        assert!(provider.take_attempt("state").is_ok());
+        assert!(provider.take_attempt("state").is_err());
+        assert!(provider.take_attempt("never-issued").is_err());
+    }
+
+    #[test]
+    fn group_claims_accept_a_single_comma_separated_string() {
+        assert_eq!(
+            string_list_claim(&json!({"groups": "ops, qa"}), "groups"),
+            vec!["ops".to_string(), "qa".to_string()]
+        );
+        assert!(string_list_claim(&json!({"groups": 42}), "groups").is_empty());
+        assert!(string_list_claim(&json!({}), "groups").is_empty());
+    }
+}

@@ -1,0 +1,110 @@
+//! Login, callback and logout endpoints. Mounted only for `DOCKREV_AUTH_MODE=oidc`.
+
+use std::sync::Arc;
+
+use axum::extract::{Query, State};
+use axum::http::{HeaderMap, header};
+use axum::response::{IntoResponse, Redirect, Response};
+use serde::Deserialize;
+use serde_json::json;
+
+use crate::auth_session;
+use crate::error::ApiError;
+use crate::state::AppState;
+
+pub const CALLBACK_PATH: &str = "/api/auth/callback";
+
+pub async fn login(State(state): State<Arc<AppState>>) -> Result<Response, ApiError> {
+    let oidc = provider(&state)?;
+    let url = oidc
+        .begin_login()
+        .await
+        .map_err(|error| identity_provider_unavailable(&state, error))?;
+    Ok(Redirect::to(&url).into_response())
+}
+
+#[derive(Deserialize)]
+pub struct CallbackQuery {
+    code: Option<String>,
+    state: Option<String>,
+    error: Option<String>,
+}
+
+pub async fn callback(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<CallbackQuery>,
+) -> Result<Response, ApiError> {
+    let oidc = provider(&state)?;
+    if let Some(error) = query.error {
+        return Err(ApiError::invalid_argument(format!(
+            "identity provider rejected the login: {error}"
+        ))
+        .with_details(json!({ "reason": "identity_provider_rejected_login" })));
+    }
+    let code = query
+        .code
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| ApiError::invalid_argument("authorization code is missing"))?;
+    let login_state = query
+        .state
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| ApiError::invalid_argument("login state is missing"))?;
+
+    let identity = oidc
+        .complete_login(&code, &login_state)
+        .await
+        .map_err(|error| {
+            tracing::warn!(error = %error, "oidc login failed");
+            ApiError::invalid_argument("the login could not be verified; start again")
+                .with_details(json!({ "reason": "oidc_login_failed" }))
+        })?;
+
+    // The session proves who the visitor is; it deliberately does not assert that they may use
+    // Dockrev. The allowlist is applied per request, so granting access later needs no new login.
+    let token = auth_session::issue(&state, &identity).await?;
+    let mut response = Redirect::to("/").into_response();
+    response
+        .headers_mut()
+        .insert(header::SET_COOKIE, auth_session::set_cookie_value(&token));
+    Ok(response)
+}
+
+pub async fn logout(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    provider(&state)?;
+    if let Some(token) = auth_session::cookie_token(&headers) {
+        state
+            .db
+            .delete_auth_session(&dockrev_common::auth_session::hash_token(&token))
+            .await
+            .map_err(|error| ApiError::internal(error.to_string()))?;
+    }
+    let mut response = Redirect::to("/").into_response();
+    response
+        .headers_mut()
+        .insert(header::SET_COOKIE, auth_session::clear_cookie_value());
+    Ok(response)
+}
+
+fn provider(state: &AppState) -> Result<&Arc<crate::oidc::OidcProvider>, ApiError> {
+    state
+        .oidc
+        .as_ref()
+        .ok_or_else(|| ApiError::not_found("OIDC login is not enabled"))
+}
+
+fn identity_provider_unavailable(state: &AppState, error: anyhow::Error) -> ApiError {
+    tracing::error!(
+        issuer = state
+            .oidc
+            .as_ref()
+            .map(|oidc| oidc.issuer())
+            .unwrap_or_default(),
+        error = %error,
+        "identity provider is unreachable"
+    );
+    ApiError::internal("identity provider is unreachable")
+        .with_details(json!({ "reason": "identity_provider_unavailable" }))
+}

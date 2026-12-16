@@ -38,6 +38,7 @@ pub(super) const UI_FAVICON_PNG: &[u8] = include_bytes!("../../../../web/public/
 #[derive(Clone)]
 pub struct App {
     pub cfg: Config,
+    sessions: auth::SessionStore,
     runtime: Arc<Mutex<Runtime>>,
 }
 
@@ -90,6 +91,7 @@ impl App {
 
         Ok(Self {
             cfg,
+            sessions: auth::SessionStore::default(),
             runtime: Arc::new(Mutex::new(Runtime {
                 state,
                 running_key: None,
@@ -175,6 +177,7 @@ impl App {
     fn clone_for_task(&self) -> Self {
         Self {
             cfg: self.cfg.clone(),
+            sessions: self.sessions.clone(),
             runtime: self.runtime.clone(),
         }
     }

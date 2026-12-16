@@ -113,7 +113,7 @@ export function useSelectedVersionUpdateAction(input: Input) {
       } catch (error: unknown) {
         if (generation !== pageGenerationRef.current) return
         if (error instanceof ApiError) {
-          if (error.status === 401) setError('需要登录/鉴权（Forward Auth）')
+          if (error.status === 401) setError('需要登录或当前身份未获授权')
           else if (error.status === 409) {
             const existingJobId = conflictingJobId(error)
             if (existingJobId) navigate({ name: 'job', jobId: existingJobId })

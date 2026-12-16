@@ -31,6 +31,7 @@ function makeSettings(provider: SettingsResponse['releaseNotes']['provider']): S
       },
     },
     auth: {
+      scheme: 'forward',
       forwardHeaderName: 'x-forwarded-user',
       groupHeaderName: 'x-forwarded-groups',
       allowAnonymousInDev: false,

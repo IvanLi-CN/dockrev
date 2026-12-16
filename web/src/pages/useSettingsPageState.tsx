@@ -2,7 +2,6 @@ import { autoUpdate,flip,offset,shift,useFloating } from '@floating-ui/react'
 import { useCallback,useEffect,useMemo,useRef,useState } from 'react'
 import {
 ApiError,
-apiBaseUrl,
 createWebPushSubscription,
 deleteWebPushSubscription,
 getGitHubPackagesSettings,
@@ -22,6 +21,7 @@ type NotificationTestChannel,
 type PutSettingsInput,
 type SettingsResponse
 } from '../api'
+import { apiBaseUrl } from '../apiBase'
 import {
 type NotificationChannelTestState
 } from '../components/NotificationChannelCard'

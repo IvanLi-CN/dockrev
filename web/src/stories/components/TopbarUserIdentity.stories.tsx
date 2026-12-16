@@ -39,19 +39,25 @@ export default meta
 
 type Story = StoryObj<typeof StorySurface>
 
+const forwardIdentity = buildTopbarAuthIdentityFromSettings({
+  allowAnonymousInDev: true,
+  allowedGroupMasked: 'o**s',
+  allowedUserMasked: 'al***ce',
+  authorizationMode: 'user_or_group',
+  currentGroups: ['o**s'],
+  currentUser: 'alice',
+  forwardHeaderName: 'X-Forwarded-User',
+  groupHeaderName: 'Remote-Groups',
+  loginUrl: null,
+  logoutUrl: null,
+  identityProviderIssuer: null,
+  matchedBy: 'user',
+  scheme: 'forward',
+})
+
 export const CurrentUser: Story = {
   args: {
-    authIdentity: buildTopbarAuthIdentityFromSettings({
-      allowAnonymousInDev: true,
-      allowedGroupMasked: 'o**s',
-      allowedUserMasked: 'al***ce',
-      authorizationMode: 'user_or_group',
-      currentGroups: ['o**s'],
-      currentUser: 'alice',
-      forwardHeaderName: 'X-Forwarded-User',
-      groupHeaderName: 'Remote-Groups',
-      matchedBy: 'user',
-    }),
+    authIdentity: forwardIdentity,
   },
   play: async ({ canvasElement }) => {
     const trigger = canvasElement.querySelector<HTMLButtonElement>('.topbarUserTrigger')
@@ -64,6 +70,7 @@ export const CurrentUser: Story = {
     expectStory(popover, 'topbar identity popover should open after clicking trigger')
     expectStory(popover?.textContent?.includes('当前用户'), 'topbar identity popover should render the current user row')
     expectStory(popover?.textContent?.includes('用户或组任一命中'), 'topbar identity popover should map authorization mode')
+    expectStory(popover?.textContent?.includes('Forward Auth'), 'the identity source should follow the declared scheme')
 
     trigger?.click()
     await new Promise((resolve) => setTimeout(resolve, 160))
@@ -80,17 +87,7 @@ export const StateGallery: Story = {
       {
         key: 'user',
         label: '用户命中',
-        authIdentity: buildTopbarAuthIdentityFromSettings({
-          allowAnonymousInDev: true,
-          allowedGroupMasked: 'o**s',
-          allowedUserMasked: 'al***ce',
-          authorizationMode: 'user_or_group',
-          currentGroups: ['o**s'],
-          currentUser: 'alice',
-          forwardHeaderName: 'X-Forwarded-User',
-          groupHeaderName: 'Remote-Groups',
-          matchedBy: 'user',
-        }),
+        authIdentity: forwardIdentity,
       },
       {
         key: 'group',
@@ -104,7 +101,11 @@ export const StateGallery: Story = {
           currentUser: null,
           forwardHeaderName: 'X-Forwarded-User',
           groupHeaderName: 'Remote-Groups',
+          loginUrl: null,
+          logoutUrl: null,
+          identityProviderIssuer: null,
           matchedBy: 'group',
+          scheme: 'forward',
         }),
       },
       {
@@ -119,7 +120,49 @@ export const StateGallery: Story = {
           currentUser: null,
           forwardHeaderName: 'X-Forwarded-User',
           groupHeaderName: 'Remote-Groups',
+          loginUrl: null,
+          logoutUrl: null,
+          identityProviderIssuer: null,
           matchedBy: 'anonymous_dev',
+          scheme: 'forward',
+        }),
+      },
+      {
+        key: 'oidc',
+        label: 'OIDC 会话',
+        authIdentity: buildTopbarAuthIdentityFromSettings({
+          allowAnonymousInDev: false,
+          allowedGroupMasked: 'dockrev-maintainers',
+          allowedUserMasked: null,
+          authorizationMode: 'group_only',
+          currentGroups: ['dockrev-maintainers'],
+          currentUser: 'demo-operator',
+          forwardHeaderName: 'X-Forwarded-User',
+          groupHeaderName: 'Remote-Groups',
+          loginUrl: '/api/auth/login',
+          logoutUrl: '/api/auth/logout',
+          identityProviderIssuer: 'https://idp.example.com/realms/dockrev',
+          matchedBy: 'group',
+          scheme: 'oidc',
+        }),
+      },
+      {
+        key: 'public',
+        label: '公开模式',
+        authIdentity: buildTopbarAuthIdentityFromSettings({
+          allowAnonymousInDev: false,
+          allowedGroupMasked: null,
+          allowedUserMasked: null,
+          authorizationMode: 'public_mode',
+          currentGroups: [],
+          currentUser: null,
+          forwardHeaderName: 'X-Forwarded-User',
+          groupHeaderName: 'Remote-Groups',
+          loginUrl: null,
+          logoutUrl: null,
+          identityProviderIssuer: null,
+          matchedBy: 'public',
+          scheme: 'public',
         }),
       },
     ]
@@ -149,7 +192,11 @@ export const AvatarImage: Story = {
       currentUser: 'alice',
       forwardHeaderName: 'X-Forwarded-User',
       groupHeaderName: 'Remote-Groups',
+      loginUrl: null,
+      logoutUrl: null,
+      identityProviderIssuer: null,
       matchedBy: 'user',
+      scheme: 'forward',
     }),
   },
   play: async ({ canvasElement }) => {
@@ -162,17 +209,7 @@ export const SidebarPlacement: Story = {
   args: {
     placement: 'sidebar',
     width: 268,
-    authIdentity: buildTopbarAuthIdentityFromSettings({
-      allowAnonymousInDev: true,
-      allowedGroupMasked: 'o**s',
-      allowedUserMasked: 'al***ce',
-      authorizationMode: 'user_or_group',
-      currentGroups: ['o**s'],
-      currentUser: 'alice',
-      forwardHeaderName: 'X-Forwarded-User',
-      groupHeaderName: 'Remote-Groups',
-      matchedBy: 'user',
-    }),
+    authIdentity: forwardIdentity,
   },
   play: async ({ canvasElement }) => {
     const trigger = canvasElement.querySelector<HTMLButtonElement>('.topbarUserTrigger')
@@ -197,7 +234,11 @@ export const MobileCompact: Story = {
       currentUser: 'alice-with-a-very-long-name',
       forwardHeaderName: 'X-Forwarded-User',
       groupHeaderName: 'Remote-Groups',
+      loginUrl: null,
+      logoutUrl: null,
+      identityProviderIssuer: null,
       matchedBy: 'user',
+      scheme: 'forward',
     }),
   },
 }

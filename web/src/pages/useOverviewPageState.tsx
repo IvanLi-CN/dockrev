@@ -922,7 +922,7 @@ export function useOverviewPageState(props: {
         if (targetKey) trackJob(targetKey, resp.jobId, 'queued')
       } catch (e: unknown) {
         if (e instanceof ApiError) {
-          if (e.status === 401) setError('需要登录/鉴权（Forward Auth）')
+          if (e.status === 401) setError('需要登录或当前身份未获授权')
           else if (e.status === 409) {
             const guardReason = readUpdateGuardBlockedReason(e)
             if (guardReason) setError(guardReason)
@@ -963,7 +963,7 @@ export function useOverviewPageState(props: {
                 await requestRefresh({ source: 'memory', trigger: 'user-action' })
               } catch (e: unknown) {
                 if (e instanceof ApiError) {
-                  if (e.status === 401) setError('需要登录/鉴权（Forward Auth）')
+                  if (e.status === 401) setError('需要登录或当前身份未获授权')
                   else if (e.status === 409) {
                     const d = e.details
                     const existingJobId =

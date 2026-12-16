@@ -2,6 +2,8 @@ use super::*;
 use rusqlite::{TransactionBehavior, params};
 #[path = "schema_accepted_state_generation.rs"]
 mod schema_accepted_state_generation;
+#[path = "schema_auth_sessions.rs"]
+mod schema_auth_sessions;
 #[path = "schema_backup_cleanup_state.rs"]
 mod schema_backup_cleanup_state;
 #[path = "schema_job_history_retention.rs"]
@@ -615,6 +617,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 
 pub(super) fn migrate(conn: &mut rusqlite::Connection) -> anyhow::Result<()> {
     ensure_service_columns(conn)?;
+    schema_auth_sessions::ensure_schema(conn)?;
     schema_jobs::ensure_columns(conn)?;
     ensure_notification_columns(conn)?;
     ensure_settings_deploy_welcome_columns(conn)?;

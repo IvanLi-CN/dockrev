@@ -1,0 +1,114 @@
+use rusqlite::OptionalExtension as _;
+
+use super::*;
+use crate::auth_session::AuthSessionRecord;
+
+impl Db {
+    pub async fn insert_auth_session(&self, record: AuthSessionRecord) -> anyhow::Result<()> {
+        let groups_json =
+            serde_json::to_string(&record.groups).context("serialize auth session groups")?;
+        self.call(move |conn| {
+            conn.execute(
+                r#"
+INSERT INTO auth_sessions (
+  token_hash, issuer, subject, username, groups_json, avatar_url, created_at, last_seen_at
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+"#,
+                params![
+                    record.token_hash,
+                    record.issuer,
+                    record.subject,
+                    record.username,
+                    groups_json,
+                    record.avatar_url,
+                    record.created_at,
+                    record.last_seen_at,
+                ],
+            )?;
+            Ok(())
+        })
+        .await
+        .context("insert auth session")
+    }
+
+    pub async fn load_auth_session(
+        &self,
+        token_hash: &str,
+    ) -> anyhow::Result<Option<AuthSessionRecord>> {
+        let token_hash = token_hash.to_string();
+        self.call(move |conn| {
+            Ok(conn
+                .query_row(
+                    r#"
+SELECT token_hash, issuer, subject, username, groups_json, avatar_url, created_at, last_seen_at
+FROM auth_sessions
+WHERE token_hash = ?1
+"#,
+                    params![token_hash],
+                    |row| {
+                        let groups_json: String = row.get(4)?;
+                        let groups: Vec<String> =
+                            serde_json::from_str(&groups_json).unwrap_or_default();
+                        Ok(AuthSessionRecord {
+                            token_hash: row.get(0)?,
+                            issuer: row.get(1)?,
+                            subject: row.get(2)?,
+                            username: row.get(3)?,
+                            groups,
+                            avatar_url: row.get(5)?,
+                            created_at: row.get(6)?,
+                            last_seen_at: row.get(7)?,
+                        })
+                    },
+                )
+                .optional()?)
+        })
+        .await
+        .context("load auth session")
+    }
+
+    pub async fn touch_auth_session(
+        &self,
+        token_hash: &str,
+        last_seen_at: &str,
+    ) -> anyhow::Result<()> {
+        let token_hash = token_hash.to_string();
+        let last_seen_at = last_seen_at.to_string();
+        self.call(move |conn| {
+            conn.execute(
+                "UPDATE auth_sessions SET last_seen_at = ?2 WHERE token_hash = ?1",
+                params![token_hash, last_seen_at],
+            )?;
+            Ok(())
+        })
+        .await
+        .context("touch auth session")
+    }
+
+    pub async fn delete_auth_session(&self, token_hash: &str) -> anyhow::Result<()> {
+        let token_hash = token_hash.to_string();
+        self.call(move |conn| {
+            conn.execute(
+                "DELETE FROM auth_sessions WHERE token_hash = ?1",
+                params![token_hash],
+            )?;
+            Ok(())
+        })
+        .await
+        .context("delete auth session")
+    }
+
+    /// Drops sessions that are past their idle window; the absolute lifetime is enforced on read.
+    pub async fn delete_idle_auth_sessions(&self, idle_cutoff: &str) -> anyhow::Result<usize> {
+        let idle_cutoff = idle_cutoff.to_string();
+        self.call(move |conn| {
+            let removed = conn.execute(
+                "DELETE FROM auth_sessions WHERE last_seen_at < ?1",
+                params![idle_cutoff],
+            )?;
+            Ok(removed)
+        })
+        .await
+        .context("delete idle auth sessions")
+    }
+}
