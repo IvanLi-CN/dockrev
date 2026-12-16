@@ -1928,6 +1928,11 @@ async function runInteractive({ baseUrl, browser }) {
       await page
         .locator("#mobileDockrevMenu .mobileDrawerFooter [data-command-palette-trigger]")
         .waitFor({ state: "visible", timeout: 10_000 });
+      if (await page.locator(".topbar [data-command-palette-trigger]").isVisible()) {
+        throw new Error(
+          "Expected the topbar palette trigger to stay hidden on narrow viewports.",
+        );
+      }
       if ((await page.locator('input[type="search"][aria-label="搜索服务入口"]').count()) !== 0) {
         throw new Error(
           "Expected mobile overview to keep no inline search input now that the command palette owns search.",

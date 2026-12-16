@@ -152,8 +152,9 @@ export const Default: Story = {
       menuButton?.click();
       await sleep(80);
       const topbarTrigger = doc.querySelector<HTMLElement>(".topbar [data-command-palette-trigger]");
+      expectStory(topbarTrigger, "expected the shell topbar to expose a palette trigger");
       expectStory(
-        !topbarTrigger || getComputedStyle(topbarTrigger).display === "none",
+        getComputedStyle(topbarTrigger).display === "none",
         "expected the topbar palette trigger to stay hidden on narrow viewports",
       );
       expectStory(

@@ -13,7 +13,7 @@
 - 键位落点由 `match.ts` 的 `nextRenderedIndex(items, order, from, delta)` 与 `edgeRenderedIndex(items, order, edge)` 算出，`order` 是行在列表里的渲染顺序：根层级取自 `buildGroups` 的分组块，二级层级是自身顺序的恒等映射。按数组下标走会在分组边界跳到屏幕另一端，这是"按住方向键落在不连续位置"的直接原因。`moveBy` 用函数式 `setActiveIndex`，以本次提交前的光标为基准，按住键时两枚事件落在同一帧也不会丢一步。
 - 键盘滚动由 `useLayoutEffect` 驱动的 `scrollRowsIntoView` 完成：先对渲染顺序的第 3 行（或已到末尾时的第 2 行）调 `scrollIntoView({ block: 'nearest' })`，再对选中行调一次，后一次调用兜底，所以带宽超出视口时选中行仍可见。方向由渲染位置比较得出，不能用条目下标：分组会把"下一项"排到屏幕上方。列表带 `scroll-padding-block: 8px` 作为贴边留白。
 - 跟随只由键盘移动触发：`moveBy` 与 `Home`/`End` 置 `keyboardMoveRef`，effect 读取后立即清位；鼠标点选不滚动列表，否则会把行从指针下拽走。`push`/`pop` 同时把 `scrollTop` 与 `cursorRef` 归零，新层级的列表从头显示。
-- 侧面板由 `CommandItem.panel`（`types.ts` 的 `CommandPanel`）驱动：`panelOpen` 绑定当前选中行，面板用绝对定位占右侧 19rem。`→`、`Enter` 与 `onContextMenu` 都只置 `panelOpen`；面板主按钮调用该行的 `run`。`Esc` 依次关闭面板、退回一级、关闭对话框。
+- 侧面板由 `CommandItem.panel`（`types.ts` 的 `CommandPanel`）驱动：`panelId` 记住面板所属的命令 id，`activePanel` 只在光标仍停在该命令上时派生（`activeItem?.id === panelId`），列表重排后面板因此关闭而不是改指另一条命令。`→`、`Enter`、`onContextMenu` 与主键单击都只开面板；面板主按钮调用该行的 `run`。`Esc` 依次关闭面板、退回一级、关闭对话框。
 - 面板几何在 `App.css`：对话框以 `data-command-panel="open"` 声明面板已开，`.commandPalette[data-command-panel='open']` 加宽到 `min(96vw, 54rem)` 并留 `padding-right: 19rem`；`@media (max-width: 960px)` 撤销加宽与内边距，`.commandPalettePanel` 改 `inset: 0` 覆盖整个对话框。几何不放工具类，是因为两个状态由同一断点成对决定，而未分层规则能稳定压过对话框自身的宽度工具类。
 - 面板头部的关闭按钮把焦点交还 `#command-palette-input`：覆盖模式下搜索框被遮住，不还焦点则关闭后键盘输入落在空处。
 - `serviceActionIntent.ts` 的意图新增 `confirmed`；`useServiceDetailPageState` 的 `requestApplyUpdate` / `requestRollback` 接受 `{ skipConfirm }`，为真时跳过 `confirm()` 后继续原有执行路径。
@@ -36,7 +36,7 @@
 ## Current Coverage
 
 - 两级展开、返回、查询恢复、禁用原因与"选中即执行一次"由 `CommandPalette` story 的 play 覆盖。
-- play 断言现在真的执行。`storyFinished` 只报 `success` 与空的 `reporters`，play 抛错走 `playFunctionThrewException`，脚本此前不监听该通道，四条面板 story 全部在第一条断言就抛出而套件仍然全绿；修复后 `Scroll` 的 play 把光标走到第 5 行、`scrollTop` 63px。另有 7 条与本 PR 无关的既有 story play 抛错，已在 `test-storybook.mjs` 逐条点名，未纳入强制列表。
+- play 断言现在真的执行。`storyFinished` 只报 `success` 与空的 `reporters`，play 抛错走 `playFunctionThrewException`，脚本此前不监听该通道，四条面板 story 全部在第一条断言就抛出而套件仍然全绿；修复后 `Scroll` 的 play 逐行走完 9 次下移、6 次上移与两次同帧下移，每一步断言光标与前后两行都在视口内，并在下移后断言 `list.scrollTop > 0`。另有 7 条与本 PR 无关的既有 story play 抛错，已在 `test-storybook.mjs` 逐条点名，未纳入强制列表。
 - 目录树的层级、固定两行、频率上移、跨服务行序一致、衰减、执行即记录、面板与 `skipConfirm`、无候选版本时禁用更新与预览、禁用原因与二级关键词检索由 `web/tests/commandPaletteCatalog.test.ts` 覆盖；其中一条按使用次数断言真实行序（复制镜像引用升到第 3 行），而不是只断言所有服务一致。
 - 意图协议由 `web/tests/serviceActionIntent.test.ts` 覆盖：只被命名的服务读到、写入时带创建时间、未知动作被丢弃并清除、过期意图被丢弃并清除。`useServiceActionIntent` 的挂载行为（就绪前不消费、只触发一次）没有单测，属于 storybook 交互测试之外的空档。
 - `CommandPalette` story：drilldown 段断言二级层级为扁平渲染且无分组容器；panel 段断言点击/右键只打开面板、`data-command-panel` 已置位、视图按 `matchMedia('(max-width: 960px)')` 分别校验挤压（面板宽度 = 预留内边距）或覆盖（内边距 0 且面板宽度等于 `dialog.clientWidth`）、`Esc` 先关面板、`Enter` 在面板内只执行一次并关闭面板。
@@ -44,7 +44,7 @@
 - 面板绑定命令 id 而不是行下标：`PanelReorder` story 在面板打开时让页面重新注册一组命令（插到面板所属行之前），断言面板关闭、`data-command-panel` 不再为 `open`、且没有执行任何命令。该断言可证伪——把 `activePanel` 改回只判断 `panelId !== null` 并取 `activeItem.panel`，`bun run test-storybook` 报 `1/441` 失败并正好在该断言处抛出。
 - 匹配排序、分词命中与禁用项跳过由 `web/tests/commandPalette.test.ts` 覆盖。
 - 基础命令的守卫与命令本身对齐：导航行经 `goTo` 比较 `href(target)` 与当前 `href(route)`，相同即不导航，避免压入重复历史让"返回"看似失效；"立即应用更新"以 `updatePhase` 为 `ready` 为条件（与 `applyUpdate` 的早退判断一致），而不是跟随 `updatePromptVisible`——后者在每个非 idle 阶段都为真，下载中与失败时那一行会显示为可用却静默不生效。部署检查改为归入"导航"分组，与同为全局页面的兄弟行一致。
-- 首页在窄屏与受限宽度下不再挂载搜索输入，改由外壳触发按钮进入面板：`OverviewPage` story 断言窄屏下顶栏触发按钮 `display: none`、抽屉底部触发按钮有可见盒（`getClientRects()`），`test-storybook` 交互段再按可见性断言。裸 `querySelector` 会同时命中被 CSS 隐藏的顶栏按钮与常驻抽屉里的按钮，那种断言恒真。
+- 首页在窄屏与受限宽度下不再挂载搜索输入，改由外壳触发按钮进入面板。这些事实在它们真正运行的地方断言：`test-storybook.mjs` 的交互段把 `pages-overviewpage--default` 缩到 390×920，等抽屉底部的紧凑触发按钮可见、断言页面不再有搜索输入、并断言顶栏触发按钮不可见（`.commandPaletteTriggerTopbar` 在 961px 以下 `display: none`，320px 下多出 36px 会让 `documentOverflow=4`）。`OverviewPage` story 的窄屏分支只在它本身以窄视口打开时生效，冒烟段以 1280 打开，因此 CI 的保证来自交互段；story 里的断言要求元素存在再校验 `display`，否则 `!element || …` 在元素缺失时恒真。
 - 更新 / 预览 / 回滚的守卫仍由服务详情页既有 handler 与其场景覆盖保证；面板侧只验证意图投递与跳转，没有新增执行路径。
 
 ## Current Status
