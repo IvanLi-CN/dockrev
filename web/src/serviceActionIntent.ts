@@ -30,6 +30,12 @@ const SERVICE_ACTION_INTENT_KEY = 'dockrev:service:action-intent'
  * anything older belongs to a visit that never happened and must not fire.
  */
 export const SERVICE_ACTION_INTENT_TTL_MS = 60_000
+/**
+ * A timestamp further ahead than this is not a fresh intent but a broken one:
+ * after a backward clock step an old confirmation would otherwise count as new
+ * for as long as the step lasted.
+ */
+const INTENT_FUTURE_SKEW_MS = 5_000
 
 type StoredIntent = ServiceActionIntent & { createdAt: number }
 
@@ -68,14 +74,20 @@ export function peekServiceActionIntent(serviceId: string): ServiceActionIntentP
   } catch {
     parsed = null
   }
-  // Unreadable, unknown or stale: dropped instead of reused. A stale one would
-  // fire an unconfirmed update on an unrelated later visit.
+  // Unreadable or unknown: dropped instead of reused.
   if (
     !parsed ||
     !isIntentAction(parsed.action) ||
-    typeof parsed.createdAt !== 'number' ||
-    Date.now() - parsed.createdAt > SERVICE_ACTION_INTENT_TTL_MS
+    typeof parsed.createdAt !== 'number'
   ) {
+    clearServiceActionIntent()
+    return null
+  }
+  // Older than the navigation window, or stamped ahead of this clock: neither
+  // is an intent anybody will honour, and a stale one would fire an unconfirmed
+  // update on an unrelated later visit.
+  const age = Date.now() - parsed.createdAt
+  if (age > SERVICE_ACTION_INTENT_TTL_MS || age < -INTENT_FUTURE_SKEW_MS) {
     clearServiceActionIntent()
     return null
   }

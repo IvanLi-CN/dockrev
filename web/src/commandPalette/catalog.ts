@@ -216,7 +216,12 @@ function serviceChildren(item: HomepageNavItem, actions: CatalogActions): Comman
     // Update and preview both need a candidate; the service page refuses without
     // one, so the row says why instead of promising an update it cannot run.
     disabled: action !== 'rollback' && !item.candidate,
-    disabledReason: action !== 'rollback' && !item.candidate ? '暂无候选版本，无法更新' : undefined,
+    disabledReason:
+      action !== 'rollback' && !item.candidate
+        ? action === 'preview'
+          ? '暂无候选版本，无法预览'
+          : '暂无候选版本，无法更新'
+        : undefined,
     // The panel is the confirmation for the two mutating actions, so the page
     // skips its own dialog but keeps every guard.
     run: tracked(action, () =>

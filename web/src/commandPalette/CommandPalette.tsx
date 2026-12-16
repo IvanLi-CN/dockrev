@@ -246,6 +246,10 @@ function CommandPaletteDialog() {
     const position = rows.findIndex((option) => option.id === optionElementId(selectedIndex))
     if (position < 0) return
     if (!fromKeyboard) {
+      // Keep the baseline current for the next keypress: a mouse move or a
+      // list that grew must not make the following arrow look like a step
+      // downwards and reveal the wrong side.
+      cursorRef.current = position
       // A list can grow above the cursor (the catalog lands after its first
       // fetch), and a row nobody can see is a row nobody can reach.
       const listRect = list.getBoundingClientRect()
@@ -399,7 +403,9 @@ function CommandPaletteDialog() {
       if (item?.children) {
         event.preventDefault()
         push(item)
-      } else if (item?.panel) {
+      } else if (item?.panel && !item.disabled) {
+        // A disabled row cannot run, so opening its confirmation would only
+        // offer a button that refuses every press.
         event.preventDefault()
         setPanelId(item.id)
       }

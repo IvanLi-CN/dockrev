@@ -297,6 +297,10 @@ export function useServiceDetailPageState(props: {
         }
       } catch (error: unknown) {
         if (expectedPageGeneration !== pageGenerationRef.current || requestId !== stackRefreshRequestIdRef.current) return
+        // A failed fetch must leave the page out of the refreshing state: the
+        // palette waits for it before consuming any intent, so a stuck flag
+        // would swallow every update and rollback asked for from there.
+        setRollbackTargetRefreshing(false)
         setSettingsError(errorMessage(error))
         setSettingsPhase('error')
       }

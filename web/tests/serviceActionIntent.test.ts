@@ -82,4 +82,17 @@ describe('service action intent', () => {
     expect(peekServiceActionIntent('svc-a')).toBeNull()
     expect(readStoredIntent()).toBeNull()
   })
+
+  test('an intent stamped ahead of the clock is dropped, not treated as fresh', () => {
+    storeIntent({
+      stackId: 'stack-a',
+      serviceId: 'svc-a',
+      action: 'update',
+      confirmed: true,
+      createdAt: Date.now() + SERVICE_ACTION_INTENT_TTL_MS,
+    })
+
+    expect(peekServiceActionIntent('svc-a')).toBeNull()
+    expect(readStoredIntent()).toBeNull()
+  })
 })
