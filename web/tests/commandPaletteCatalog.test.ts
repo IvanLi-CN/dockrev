@@ -148,6 +148,9 @@ describe('command palette catalog', () => {
 
   test('records a use when a row actually runs', () => {
     const [service] = buildCatalogCommands([navItem('api', 'web')], actions())
+    // Building the list must not count as using it, or every rendered row would
+    // climb on its own.
+    expect(commandUsageScores().logs ?? 0).toBe(0)
 
     const logs = find(childrenOf(service), '日志')
     logs?.run?.()

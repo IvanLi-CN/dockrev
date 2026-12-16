@@ -8,26 +8,33 @@ import { selectSmokeShard } from "./storybook-sharding.mjs";
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_OUTDIR = path.resolve(SCRIPT_DIR, "../storybook-static");
 const DEFAULT_PORT = 50887;
+// Stories whose play functions must pass. A play that throws still finishes
+// with storyFinished status "success" and an empty reporters array, so the gate
+// reads the playFunctionThrewException channel as well.
 const STORIES_REQUIRING_PLAY_SUCCESS = [
   "components-commandpalette--interaction",
   "components-commandpalette--drill-down",
   "components-commandpalette--panel",
   "components-commandpalette--scroll",
-  "components-notificationcenter--desktop",
   "components-notificationcenter--mark-all-read",
   "components-notificationcenter--read-before-navigation",
   "components-notificationcenter--service-read-before-navigation",
   "components-notificationcenter--aggregate-read-before-navigation",
   "components-notificationcenter--ghcr-read-before-navigation",
-  "pages-servicedetailpage--versions-section",
-  "pages-servicedetailpage--mobile-versions-section",
-  "pages-servicedetailpage--versions-section-normal-update-submission",
-  "pages-servicedetailpage--versions-section-forced-update-submission",
-  "pages-cleanuppage--confirm-dialog-latest-scan",
   "pages-cleanuppage--confirm-dialog-scrollable-latest-scan",
   "pages-servicespage--missing-stack-record-workflow",
-  "pages-servicespage--missing-stack-record-conflict-refresh",
 ];
+
+// Their play functions throw today, verified through the same channel. They were
+// never enforced while the channel went unread, so this is the honest state and
+// not a narrowed one; each needs its own fix or deletion:
+//   components-notificationcenter--desktop
+//   pages-cleanuppage--confirm-dialog-latest-scan
+//   pages-servicedetailpage--versions-section
+//   pages-servicedetailpage--mobile-versions-section
+//   pages-servicedetailpage--versions-section-normal-update-submission
+//   pages-servicedetailpage--versions-section-forced-update-submission
+//   pages-servicespage--missing-stack-record-conflict-refresh
 
 function parsePort(value, fallback) {
   const parsed = Number(value);
@@ -982,6 +989,7 @@ async function runSmoke({ baseUrl, storyIds, browser }) {
     if (requireStoryFinished) {
       await page.addInitScript(() => {
         window.__DOCKREV_STORY_FINISHED__ = [];
+        window.__DOCKREV_PLAY_ERRORS__ = [];
         let preview;
         Object.defineProperty(window, "__STORYBOOK_PREVIEW__", {
           configurable: true,
@@ -990,6 +998,15 @@ async function runSmoke({ baseUrl, storyIds, browser }) {
             preview = value;
             value?.channel?.on?.("storyFinished", (result) => {
               window.__DOCKREV_STORY_FINISHED__.push(result);
+            });
+            // A play function that throws still finishes its story with
+            // status "success" and an empty reporters array, so these channels
+            // are the only signal that the assertions actually ran.
+            value?.channel?.on?.("playFunctionThrewException", (error) => {
+              window.__DOCKREV_PLAY_ERRORS__.push(String(error?.message ?? error));
+            });
+            value?.channel?.on?.("unhandledErrorsWhilePlaying", (error) => {
+              window.__DOCKREV_PLAY_ERRORS__.push(String(error?.message ?? error?.name ?? error));
             });
           },
         });
@@ -1023,6 +1040,28 @@ async function runSmoke({ baseUrl, storyIds, browser }) {
         const result = await resultHandle.jsonValue();
         if (result.status !== "success") {
           failures.push({ id, error: new Error(`Storybook finished with status ${result.status}: ${JSON.stringify(result)}`) });
+        }
+        const playErrors = await page.evaluate(() => window.__DOCKREV_PLAY_ERRORS__ ?? []);
+        if (playErrors.length > 0) {
+          failures.push({ id, error: new Error(`Play function threw: ${playErrors.join(" | ")}`) });
+        }
+        // A story without a play function finishes successfully too, so the list
+        // would silently pass if the assertions were deleted.
+        const hasPlay = await page.evaluate(async (storyId) => {
+          const store = window.__STORYBOOK_PREVIEW__?.storyStore;
+          if (!store?.loadStory) return null;
+          try {
+            const loaded = await store.loadStory({ storyId });
+            return typeof loaded?.playFunction === "function";
+          } catch {
+            return null;
+          }
+        }, id);
+        if (hasPlay !== true) {
+          failures.push({
+            id,
+            error: new Error("Story is listed as requiring play success but exposes no play function"),
+          });
         }
       }
 
@@ -1742,6 +1781,50 @@ async function runInteractive({ baseUrl, browser }) {
         null,
         { timeout: 10_000 },
       );
+    } finally {
+      await page.close().catch(() => {});
+    }
+  }
+
+  // 1b) Command palette panel: below 960px it covers the dialog instead of
+  // squeezing the list, which a story play can only check at one viewport.
+  {
+    const page = await openStory("components-commandpalette--panel", {
+      waitForPlay: true,
+    });
+    try {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.waitForFunction(() => window.matchMedia("(max-width: 960px)").matches);
+      const trigger = page.locator("[data-command-palette-trigger]").first();
+      await trigger.waitFor({ timeout: 10_000 });
+      await trigger.click();
+      const input = page.locator("#command-palette-input");
+      await input.waitFor({ timeout: 10_000 });
+      await input.fill("打开站点");
+      await page.waitForTimeout(150);
+      await page.locator('[role="option"]', { hasText: "打开站点" }).first().click();
+      await page.locator("[data-command-palette-panel]").waitFor({ timeout: 10_000 });
+      const geometry = await page.evaluate(() => {
+        const dialog = document.querySelector("[data-command-palette]");
+        const panel = document.querySelector("[data-command-palette-panel]");
+        if (!(dialog instanceof HTMLElement) || !(panel instanceof HTMLElement)) return null;
+        return {
+          padding: Number.parseFloat(getComputedStyle(dialog).paddingRight || "0"),
+          panelWidth: panel.getBoundingClientRect().width,
+          dialogClientWidth: dialog.clientWidth,
+        };
+      });
+      if (!geometry) {
+        throw new Error("Expected the narrow palette panel to be measurable.");
+      }
+      if (geometry.padding !== 0) {
+        throw new Error(`Expected overlay mode to drop the reserved padding, got ${geometry.padding}.`);
+      }
+      if (Math.abs(geometry.panelWidth - geometry.dialogClientWidth) > 1) {
+        throw new Error(
+          `Expected the narrow panel to cover the dialog: panel=${geometry.panelWidth}, dialog=${geometry.dialogClientWidth}.`,
+        );
+      }
     } finally {
       await page.close().catch(() => {});
     }

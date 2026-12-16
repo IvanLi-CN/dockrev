@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 
 import { getHomepageNav, type HomepageNavItem } from '../api'
-import { href, navigate } from '../routes'
+import { currentRoutePathname, href, navigate, parseRoute } from '../routes'
 import { requestServiceActionIntent } from '../serviceActionIntent'
 import { buildCatalogCommands, type CatalogActions } from './catalog'
 import { useCommandPaletteOpen } from './registry'
@@ -67,14 +67,31 @@ export function useCatalogCommands(): CommandItem[] {
         window.open(site, '_blank', 'noopener,noreferrer')
       },
       runServiceIntent: (target, action, options) => {
-        navigate({
-          name: 'service',
-          stackId: target.stackId,
-          serviceId: target.serviceId,
-        })
+        // A page that is already mounted takes the intent as an event; pushing
+        // the same service again would drop the open section and add a history
+        // entry for the page the operator is on.
+        const current = parseRoute(currentRoutePathname())
+        const onTargetPage =
+          current.name === 'service' &&
+          current.stackId === target.stackId &&
+          current.serviceId === target.serviceId
+        if (!onTargetPage) {
+          navigate({
+            name: 'service',
+            stackId: target.stackId,
+            serviceId: target.serviceId,
+          })
+        }
         requestServiceActionIntent({ ...target, action, confirmed: options?.skipConfirm === true })
       },
-      copyText: (value) => navigator.clipboard.writeText(value),
+      copyText: (value) => {
+        // Clipboard is secure-context only: a plain http LAN deployment has no
+        // navigator.clipboard, and the palette has to say so instead of throwing
+        // a TypeError into the footer.
+        const clipboard = navigator.clipboard
+        if (!clipboard?.writeText) throw new Error('当前环境不支持剪贴板')
+        return clipboard.writeText(value)
+      },
       serviceHref: (target) =>
         href({
           name: 'service',

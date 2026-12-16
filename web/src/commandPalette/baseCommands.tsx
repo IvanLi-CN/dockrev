@@ -173,7 +173,9 @@ export function useBaseCommands(route: Route): CommandItem[] {
     }
     commands.push({
       id: 'theme-cycle',
-      title: '切换主题（跟随系统 → 亮色 → 暗色）',
+      // The cycle order starts from the system theme, so naming it here would
+      // state the opposite order on a light desktop.
+      title: '切换主题',
       group: 'prefs',
       keywords: ['theme', 'cycle', '切换主题'],
       run: () =>

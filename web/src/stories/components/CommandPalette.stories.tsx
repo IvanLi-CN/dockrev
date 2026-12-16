@@ -170,11 +170,18 @@ function LongListHarness() {
   )
 }
 
-function openPalette(canvasElement: HTMLElement): HTMLInputElement {
+// A story's play can run more than once and the open state lives in a module
+// store, so opening starts from a known state instead of toggling it. The click
+// handler only schedules the render, so the dialog is not in the DOM yet when
+// .click() returns.
+async function openPalette(canvasElement: HTMLElement): Promise<HTMLInputElement> {
   const doc = canvasElement.ownerDocument
+  closeCommandPalette()
+  await sleep(30)
   const trigger = canvasElement.querySelector<HTMLButtonElement>('[data-command-palette-trigger]')
   expectStory(trigger, 'expected the palette trigger to render')
   trigger.click()
+  await sleep(60)
   const input = doc.querySelector<HTMLInputElement>('#command-palette-input')
   expectStory(input, 'expected the palette search input to mount')
   return input
@@ -198,6 +205,11 @@ export const Interaction: Story = {
   },
   play: async ({ canvasElement }) => {
     const doc = canvasElement.ownerDocument
+    // The log and the open state are shared with every earlier run of this
+    // play, so a repeat has to start where the first run did.
+    storyLog.length = 0
+    closeCommandPalette()
+    await sleep(30)
 
     doc.defaultView?.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true }))
     await sleep(140)
@@ -206,7 +218,7 @@ export const Interaction: Story = {
     await sleep(140)
     expectStory(!doc.querySelector('[data-command-palette]'), 'expected the keyboard shortcut to close the palette again')
 
-    const input = openPalette(canvasElement)
+    const input = await openPalette(canvasElement)
     await sleep(140)
     expectStory(doc.activeElement === input, 'expected the search input to own focus on open')
     expectStory(
@@ -249,7 +261,8 @@ export const DrillDown: Story = {
   },
   play: async ({ canvasElement }) => {
     const doc = canvasElement.ownerDocument
-    const input = openPalette(canvasElement)
+    storyLog.length = 0
+    const input = await openPalette(canvasElement)
     await sleep(140)
 
     setInputValue(input, 'postgres')
@@ -332,7 +345,8 @@ export const Panel: Story = {
   },
   play: async ({ canvasElement }) => {
     const doc = canvasElement.ownerDocument
-    const input = openPalette(canvasElement)
+    storyLog.length = 0
+    const input = await openPalette(canvasElement)
     await sleep(140)
 
     setInputValue(input, '打开站点')
@@ -360,10 +374,11 @@ export const Panel: Story = {
     const narrow = view?.matchMedia('(max-width: 960px)').matches === true
     const padding = Number.parseFloat(view?.getComputedStyle(dialog).paddingRight ?? '0')
     const panelRect = panel.getBoundingClientRect()
-    const dialogRect = dialog.getBoundingClientRect()
     expectStory(
       narrow
-        ? padding === 0 && Math.abs(panelRect.width - dialogRect.width) < 1
+        ? // `inset: 0` fills the padding box; the dialog's own width includes
+          // its border, so compare against clientWidth.
+          padding === 0 && Math.abs(panelRect.width - dialog.clientWidth) < 1
         : Math.abs(panelRect.width - padding) < 1,
       'expected the panel to cover the list on narrow viewports and squeeze it on wide ones',
     )
@@ -400,7 +415,7 @@ export const Scroll: Story = {
   render: () => <LongListHarness />,
   play: async ({ canvasElement }) => {
     const doc = canvasElement.ownerDocument
-    const input = openPalette(canvasElement)
+    const input = await openPalette(canvasElement)
     await sleep(160)
 
     const list = doc.querySelector<HTMLElement>('#command-palette-list')

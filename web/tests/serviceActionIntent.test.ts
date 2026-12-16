@@ -59,6 +59,9 @@ describe('service action intent', () => {
   })
 
   test('clearing drops the intent, and an unknown action is ignored', () => {
+    requestServiceActionIntent({ stackId: 'stack-a', serviceId: 'svc-a', action: 'update' })
+    expect(peekServiceActionIntent('svc-a')).not.toBeNull()
+
     clearServiceActionIntent()
     expect(peekServiceActionIntent('svc-a')).toBeNull()
 

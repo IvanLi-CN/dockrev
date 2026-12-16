@@ -107,6 +107,9 @@ export function useCommandHotkey() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.altKey) return
+      // Holding the shortcut repeats the event and toggles the palette at the
+      // repeat rate; only the first press counts.
+      if (event.repeat) return
       if (event.key.toLowerCase() !== 'k') return
       event.preventDefault()
       toggleCommandPalette()
@@ -235,13 +238,22 @@ function CommandPaletteDialog() {
     if (!list || visible.length === 0) return
     const fromKeyboard = keyboardMoveRef.current
     keyboardMoveRef.current = false
-    if (!fromKeyboard) return
     // Grouping reorders rows against the command list, so the movement direction
     // comes from where the cursor sits on screen, not from the item index: a
     // "down" step can move up the list when it crosses a group boundary.
     const rows = Array.from(list.querySelectorAll<HTMLElement>('[role="option"]'))
     const position = rows.findIndex((option) => option.id === optionElementId(selectedIndex))
     if (position < 0) return
+    if (!fromKeyboard) {
+      // A list can grow above the cursor (the catalog lands after its first
+      // fetch), and a row nobody can see is a row nobody can reach.
+      const listRect = list.getBoundingClientRect()
+      const rowRect = rows[position].getBoundingClientRect()
+      if (rowRect.top < listRect.top - 1 || rowRect.bottom > listRect.bottom + 1) {
+        rows[position].scrollIntoView({ block: 'nearest' })
+      }
+      return
+    }
     const direction: 1 | -1 = position >= cursorRef.current ? 1 : -1
     cursorRef.current = position
     scrollRowsIntoView(rows, position, direction)
@@ -274,6 +286,10 @@ function CommandPaletteDialog() {
     setPanelIndex(null)
     if (listRef.current) listRef.current.scrollTop = 0
     cursorRef.current = 0
+    // The 返回 button that triggers this unmounts on the root level, so the
+    // caret would land on body with every key but Escape and the hotkey dead.
+    const input = document.getElementById('command-palette-input')
+    if (input instanceof HTMLInputElement) input.focus()
   }
 
   const runAt = (index: number) => {
@@ -313,6 +329,9 @@ function CommandPaletteDialog() {
 
   const moveBy = (delta: 1 | -1) => {
     keyboardMoveRef.current = true
+    // A panel belongs to the row it was opened on: leaving closes it for good,
+    // so walking back must not resurrect it.
+    setPanelIndex(null)
     // Relative to the previous cursor, not to this render's: holding the key can
     // deliver two events before React commits, and a stale base would swallow one.
     setActiveIndex((previous) => nextRenderedIndex(visible, renderOrder, selectable(previous), delta))
@@ -323,6 +342,9 @@ function CommandPaletteDialog() {
     if (!item || item.disabled || busyId) return
     if (item.panel) {
       // The panel is the confirmation step, so opening it is the first Enter.
+      // The panel belongs to the cursor row, so a click on another row moves the
+      // cursor first; a stationary pointer never sends a hover.
+      setActiveIndex(index)
       setPanelIndex(index)
       return
     }
@@ -338,10 +360,15 @@ function CommandPaletteDialog() {
       onActivate={() => {
         // A disabled row cannot hold the cursor, so hovering one must not
         // teleport the selection to the first row.
-        if (!row.item.disabled) setActiveIndex(row.index)
+        if (row.item.disabled) return
+        setActiveIndex(row.index)
+        if (panelIndex !== null && row.index !== selectedIndex) setPanelIndex(null)
       }}
       onRun={() => activate(row.index)}
       onEnterPanel={() => {
+        // A disabled row has no panel and cannot hold the cursor, so its context
+        // menu must not move the selection either.
+        if (row.item.disabled) return
         setActiveIndex(row.index)
         setPanelIndex(row.index)
       }}
@@ -349,6 +376,8 @@ function CommandPaletteDialog() {
   )
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    // Enter commits an IME candidate; that keydown must not run a row.
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return
     if (activePanel && event.key === 'Enter') {
       event.preventDefault()
       runAt(selectedIndex)
@@ -388,12 +417,14 @@ function CommandPaletteDialog() {
     if (event.key === 'Home') {
       event.preventDefault()
       keyboardMoveRef.current = true
+      setPanelIndex(null)
       setActiveIndex(edgeRenderedIndex(visible, renderOrder, 'first'))
       return
     }
     if (event.key === 'End') {
       event.preventDefault()
       keyboardMoveRef.current = true
+      setPanelIndex(null)
       setActiveIndex(edgeRenderedIndex(visible, renderOrder, 'last'))
       return
     }

@@ -159,7 +159,7 @@
   padding-left: 8px;
   border-left: 1px solid color-mix(in srgb, var(--borderColor) 68%, transparent);
   color: var(--muted2);
-  font-family: var(--monoFont, 'JetBrains Mono', 'SFMono-Regular', Menlo, monospace);
+  font-family: var(--font-mono);
   font-size: 11px;
   letter-spacing: 0.02em;
   white-space: nowrap;

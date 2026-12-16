@@ -19,7 +19,7 @@
 - `serviceActionIntent.ts` 的意图新增 `confirmed`；`useServiceDetailPageState` 的 `requestApplyUpdate` / `requestRollback` 接受 `{ skipConfirm }`，为真时跳过 `confirm()` 后继续原有执行路径。
 - `commandPalette/catalog.ts` 为 update / rollback / preview / site 构造面板内容（`updatePanel` / `rollbackPanel` / `previewPanel` / `sitePanel`），数据取自 `HomepageNavItem` 的 `candidate`、`imageRef`、`homepage`。
 - `serviceActionIntent.ts` 提供 `requestServiceActionIntent` / `peekServiceActionIntent` / `clearServiceActionIntent`，页面未挂载时经 `sessionStorage` 传递，已挂载时经自定义事件传递。存储的意图带 `createdAt`，超过 `SERVICE_ACTION_INTENT_TTL_MS`（60 秒）、动作未知或内容损坏即丢弃；命名了别的服务的意图保持原样，留给它自己的页面消费。事件路径同样校验动作，且页面未就绪时不消费事件。
-- `pages/useServiceDetailPageState.tsx` 经 `useServiceActionIntent` 消费意图，先重算页面自身的阻塞原因（`serviceOperationBusyReason`、`busy`、`applySubmitting`、`serviceCandidateBlockedReason`、部署检查、回滚目标），有原因就写回页面错误提示，否则调用页面自己的三个 guarded handler。判定函数放在 `pages/serviceDetailUtils.ts`，与页面行共用同一份，避免两套漂移。该 hook 留在 `serviceActionIntent.ts`，与意图协议同处一文件；回滚确认体在 `components/RollbackConfirmDetails.tsx`，两处抽出把页面 hook 压回 1200 行预算内（抽出前 1239 行）。
+- `pages/useServiceDetailPageState.tsx` 经 `useServiceActionIntent` 消费意图，先重算页面自身的阻塞原因（`serviceOperationBusyReason`、`busy`、`applySubmitting`、`serviceCandidateBlockedReason`、部署检查、回滚目标），有原因就写回页面错误提示，否则调用页面自己的三个 guarded handler。回滚分支按页面回滚行的顺序依次检查部署检查结论、`rollbackTargetRefreshing` 与回滚目标可用性；更新与预览分支检查候选版本与部署检查的更新结论。就绪条件是 `service !== null && !rollbackTargetRefreshing`：`refresh` 先 `setService` 再请求回滚目标，只看服务是否加载会在目标到达前消费意图，回滚因此必然被自己拒绝。判定函数放在 `pages/serviceDetailUtils.ts`，与页面行共用同一份，避免两套漂移。该 hook 留在 `serviceActionIntent.ts`，与意图协议同处一文件；回滚确认体在 `components/RollbackConfirmDetails.tsx`，两处抽出把页面 hook 压回 1200 行预算内（抽出前 1239 行）。
 - `commandPalette/catalog.ts` 对没有候选版本的服务把 "更新服务" 与 "预览更新" 标为不可用并给出原因，不再让面板承诺一个页面必然拒绝的动作。
 - `Shell.tsx` 挂载 `CommandPaletteHost`；顶栏触发按钮由 CSS 媒体查询控制显隐，避免与 Tailwind 工具类同权重覆盖。
 - `pages/OverviewPage.tsx` 只保留"筛选首页服务"查询提供者与清除命令，服务条目改由共享目录提供。
@@ -31,16 +31,18 @@
 - `bun --bun ./node_modules/.bin/eslint src`
 - `bun test`
 - `bun run build-storybook`
-- `bun run test-storybook`（含 `components-commandpalette--interaction` 与 `components-commandpalette--drill-down` 的 play 强制成功）
+- `bun run test-storybook`（`STORIES_REQUIRING_PLAY_SUCCESS` 里每条 story 都必须存在 play 函数并跑完；脚本监听 `storyFinished`、`playFunctionThrewException` 与 `unhandledErrorsWhilePlaying`，并核对 `storyStore.loadStory(id).playFunction`）
 
 ## Current Coverage
 
 - 两级展开、返回、查询恢复、禁用原因与"选中即执行一次"由 `CommandPalette` story 的 play 覆盖。
+- play 断言现在真的执行。`storyFinished` 只报 `success` 与空的 `reporters`，play 抛错走 `playFunctionThrewException`，脚本此前不监听该通道，四条面板 story 全部在第一条断言就抛出而套件仍然全绿；修复后 `Scroll` 的 play 把光标走到第 5 行、`scrollTop` 63px。另有 7 条与本 PR 无关的既有 story play 抛错，已在 `test-storybook.mjs` 逐条点名，未纳入强制列表。
 - 目录树的层级、固定两行、频率上移、跨服务行序一致、衰减、执行即记录、面板与 `skipConfirm`、无候选版本时禁用更新与预览、禁用原因与二级关键词检索由 `web/tests/commandPaletteCatalog.test.ts` 覆盖；其中一条按使用次数断言真实行序（复制镜像引用升到第 3 行），而不是只断言所有服务一致。
 - 意图协议由 `web/tests/serviceActionIntent.test.ts` 覆盖：只被命名的服务读到、写入时带创建时间、未知动作被丢弃并清除、过期意图被丢弃并清除。`useServiceActionIntent` 的挂载行为（就绪前不消费、只触发一次）没有单测，属于 storybook 交互测试之外的空档。
-- `CommandPalette` story：drilldown 段断言二级层级为扁平渲染且无分组容器；panel 段断言点击/右键只打开面板、`data-command-panel` 已置位、视图按 `matchMedia('(max-width: 960px)')` 分别校验挤压（面板宽度 = 预留内边距）或覆盖（内边距 0 且面板宽度等于对话框宽度）、`Esc` 先关面板、`Enter` 在面板内只执行一次并关闭面板。
+- `CommandPalette` story：drilldown 段断言二级层级为扁平渲染且无分组容器；panel 段断言点击/右键只打开面板、`data-command-panel` 已置位、视图按 `matchMedia('(max-width: 960px)')` 分别校验挤压（面板宽度 = 预留内边距）或覆盖（内边距 0 且面板宽度等于 `dialog.clientWidth`）、`Esc` 先关面板、`Enter` 在面板内只执行一次并关闭面板。
+- 挤压与覆盖各有其运行位置：story 校验它所在视口的那一支，覆盖模式另由 `test-storybook.mjs` 的交互段在 390×844 下真实打开面板校验；story 在 1280 下永远走不到覆盖分支。对话框有边框，覆盖比对用 `clientWidth`，用外框宽度会差 2px。
 - 匹配排序、分词命中与禁用项跳过由 `web/tests/commandPalette.test.ts` 覆盖。
-- 首页在窄屏与受限宽度下不再挂载搜索输入，改由外壳触发按钮进入面板，由 `OverviewPage` story 与 `test-storybook` 布局断言覆盖。
+- 首页在窄屏与受限宽度下不再挂载搜索输入，改由外壳触发按钮进入面板：`OverviewPage` story 断言窄屏下顶栏触发按钮 `display: none`、抽屉底部触发按钮有可见盒（`getClientRects()`），`test-storybook` 交互段再按可见性断言。裸 `querySelector` 会同时命中被 CSS 隐藏的顶栏按钮与常驻抽屉里的按钮，那种断言恒真。
 - 更新 / 预览 / 回滚的守卫仍由服务详情页既有 handler 与其场景覆盖保证；面板侧只验证意图投递与跳转，没有新增执行路径。
 
 ## Current Status

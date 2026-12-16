@@ -871,16 +871,22 @@ export function useServiceDetailPageState(props: {
 
   // The command palette asks for an action instead of reaching into this page's
   // guards: it navigates here, then these handlers decide whether it may run.
-  useServiceActionIntent(serviceId, service !== null, (request) => {
+  // `service` is set before the rollback target request settles, so a page that
+  // reports ready there would swallow a rollback intent it cannot judge yet.
+  useServiceActionIntent(serviceId, service !== null && !rollbackTargetRefreshing, (request) => {
     // The palette only knows the catalog snapshot, so the page re-applies its own
     // pre-submit restrictions instead of trusting the row the operator picked.
     const blocked =
       serviceOperationBusyReason(activeOperationOwner, activeOperation?.action) ??
       (busy || applySubmitting ? '服务正在执行其他操作，稍后再试。' : undefined) ??
       (request.action === 'rollback'
-        ? rollbackTarget?.available
-          ? undefined
-          : (rollbackUnavailableReasonLabel(rollbackTarget?.unavailableReason) ?? '当前没有可用的回滚目标')
+        ? // Same conditions the rollback row disables on, in the same order:
+          // the deploy check and a refreshing target are not palette data.
+          (deployCheckOperationImpactReason(deployCheckReport, 'rollback', [serviceId, stackId]) ??
+          (rollbackTargetRefreshing ? ROLLBACK_TARGET_REFRESH_HINT : undefined) ??
+          (rollbackTarget?.available
+            ? undefined
+            : (rollbackUnavailableReasonLabel(rollbackTarget?.unavailableReason) ?? '当前没有可用的回滚目标')))
         : (serviceCandidateBlockedReason(service) ??
           deployCheckOperationImpactReason(deployCheckReport, 'update', [serviceId, stackId])))
     if (blocked) {

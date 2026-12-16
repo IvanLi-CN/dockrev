@@ -151,9 +151,10 @@ export const Default: Story = {
       expectStory(menuButton, "expected narrow overview to expose the context drawer trigger");
       menuButton?.click();
       await sleep(80);
+      const topbarTrigger = doc.querySelector<HTMLElement>(".topbar [data-command-palette-trigger]");
       expectStory(
-        doc.querySelector(".topbar [data-command-palette-trigger]"),
-        "expected the narrow shell to expose the command palette trigger instead of a drawer search",
+        !topbarTrigger || getComputedStyle(topbarTrigger).display === "none",
+        "expected the topbar palette trigger to stay hidden on narrow viewports",
       );
       expectStory(
         doc.querySelector(".mobileMenuEmbeddedContent .homepageDrawerBottomSummary"),
@@ -163,9 +164,12 @@ export const Default: Story = {
         doc.querySelector(".mobileMenuEmbeddedContent .homepageClock[aria-label='抽屉浏览器本地当前时间']"),
         "expected narrow overview clock to belong to the context drawer",
       );
+      const drawerTrigger = doc.querySelector<HTMLElement>(
+        ".mobileMenuDrawer [data-command-palette-trigger]",
+      );
       expectStory(
-        doc.querySelector(".mobileMenuDrawer [data-command-palette-trigger]"),
-        "expected narrow overview to reach search through the command palette",
+        drawerTrigger !== null && drawerTrigger.getClientRects().length > 0,
+        "expected narrow overview to reach search through a visible command palette trigger",
       );
     } else {
       const header = doc.querySelector<HTMLElement>(".topbar .homepageHeaderContent");
@@ -528,7 +532,9 @@ export const AuditProof: Story = {
       "expected audit proof to expose the hidden page heading",
     );
     expectStory(
-      canvasElement.querySelector("[data-command-palette-trigger]"),
+      canvasElement
+        .querySelector("[data-command-palette-trigger]")
+        ?.getAttribute("aria-label") === "打开命令面板",
       "expected audit proof to expose the command palette trigger accessible name",
     );
     expectStory(
