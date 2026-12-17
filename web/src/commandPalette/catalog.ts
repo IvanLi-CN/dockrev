@@ -244,7 +244,6 @@ function serviceChildren(item: HomepageNavItem, actions: CatalogActions): Comman
     group: 'page',
     keywords: [...SERVICE_SECTIONS[id].keywords, 'section', '分区'],
     icon: SERVICE_SECTIONS[id].icon,
-    hint: actions.serviceHref({ ...base, section: id }),
     ...atCurrent(actions, actions.serviceHref({ ...base, section: id })),
     run: tracked(id, () => actions.openService({ ...base, section: id })),
   })
@@ -269,7 +268,6 @@ function serviceChildren(item: HomepageNavItem, actions: CatalogActions): Comman
       title: '打开服务详情',
       group: 'page',
       keywords: ['detail', '详情', '打开'],
-      hint: actions.serviceHref(base),
       icon: Eye,
       ...atCurrent(actions, actions.serviceHref(base)),
       run: tracked('open', () => actions.openService(base)),
@@ -339,7 +337,6 @@ function stackFolder(stackId: string, stackName: string, members: readonly Homep
         title: '打开 Stack 详情',
         group: 'page',
         keywords: ['detail', '详情', '打开'],
-        hint: actions.stackHref(stackId),
         icon: Eye,
         ...atCurrent(actions, actions.stackHref(stackId)),
         run: () => actions.openStack(stackId),

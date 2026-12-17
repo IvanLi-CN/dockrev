@@ -201,11 +201,14 @@ describe('command palette catalog', () => {
     const actionsList = childrenOf(service)
 
     const open = find(actionsList, '打开服务详情')
-    expect(open?.hint).toBe('/services/web/api')
+    // The row names its destination. It used to print its route as well, and on
+    // a real service that path is two ULIDs long: it pushed the title out.
+    expect(open?.hint ?? '').not.toContain('/services/')
     if (open?.run) open.run()
     expect(deps.calls).toEqual(['service:web/api/overview'])
 
     const logs = find(actionsList, '日志')
+    expect(logs?.hint ?? '').not.toContain('/services/')
     if (logs?.run) logs.run()
     expect(deps.calls).toEqual(['service:web/api/overview', 'service:web/api/logs'])
 
