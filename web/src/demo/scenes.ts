@@ -36,7 +36,7 @@ export const DEMO_PERSONA_OPTIONS: ReadonlyArray<{
   note: string
 }> = [
   { value: 'allowed', label: '已授权', note: '命中 allowlist，可使用全部功能' },
-  { value: 'blocked', label: '未授权', note: '401 auth_required，全部功能不可用' },
+  { value: 'blocked', label: '未授权', note: '403 forbidden，全部功能不可用' },
 ]
 
 export const DEMO_PERSONAS: readonly DemoPersonaId[] = DEMO_PERSONA_OPTIONS.map((option) => option.value)

@@ -34,7 +34,9 @@ function reasonLabel(input: { status: number; reason?: string; scheme: AuthSchem
     case 'authz_config_missing':
       return '没有配置允许的用户或组。'
     case 'authz_not_administrator':
-      return '身份已由身份提供方确认，但不在允许名单内。'
+      if (scheme === 'oidc') return '身份已由身份提供方确认，但不在允许名单内。'
+      if (scheme === 'forward') return '入口代理已确认身份，但不在允许名单内。'
+      return '身份已确认，但不在允许名单内。'
     default:
       return status === 403 ? '身份已确认，但不在允许名单内。' : '当前请求未通过 Dockrev 鉴权。'
   }
@@ -59,6 +61,9 @@ export function UnauthorizedPage(props: {
   // A confirmed identity that is not an administrator cannot be fixed by signing in again with
   // the same account, so the only way out is ending the session and starting over.
   const logoutTarget = props.status === 403 ? (auth?.logoutUrl ?? null) : null
+  // Ending Dockrev's session leaves the provider's own session intact, so the account switch has to
+  // ask the provider for fresh credentials instead of letting it sign the same subject back in.
+  const switchTarget = props.status === 403 ? authNavigationUrl(auth?.loginUrl) : null
 
   return (
     <div className="deployWelcomeRoot">
@@ -127,7 +132,15 @@ export function UnauthorizedPage(props: {
               </Button>
             ) : null}
             {logoutTarget ? (
-              <Button variant="primary" onClick={() => void signOutAndReload(logoutTarget)}>
+              <Button
+                variant="primary"
+                onClick={() =>
+                  void signOutAndReload(
+                    logoutTarget,
+                    switchTarget ? `${switchTarget}?switch=1` : null,
+                  )
+                }
+              >
                 登出并更换账号
               </Button>
             ) : null}

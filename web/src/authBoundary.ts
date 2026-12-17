@@ -60,12 +60,8 @@ function sameOriginPath(path: string | null | undefined): string | null {
 
 /** Absolute browser destination for a server-declared auth path. */
 export function authNavigationUrl(path: string | null | undefined): string | null {
-  const trimmed = (path ?? '').trim()
-  if (!trimmed) return null
-  const relative = sameOriginPath(trimmed)
-  if (relative) return `${API_BASE}${relative}`
-  if (/^https?:\/\//i.test(trimmed)) return trimmed
-  return null
+  const relative = sameOriginPath(path)
+  return relative ? `${API_BASE}${relative}` : null
 }
 
 export function isAnonymousPublicApiRequest(path: string, method = 'GET'): boolean {
@@ -167,12 +163,22 @@ async function postAuthLogout(logoutUrl: string | null | undefined): Promise<boo
   return true
 }
 
-/** Ends the session when the deployment exposes a logout path, then reloads. */
-export async function signOutAndReload(logoutUrl: string | null | undefined): Promise<void> {
+/**
+ * Ends the session when the deployment exposes a logout path, then navigates.
+ *
+ * The default reload re-runs the app as the visitor the deployment still recognizes. A confirmed
+ * non-administrator needs the login route instead: ending Dockrev's session does not end the
+ * identity provider's own session, so only a fresh login can change the subject.
+ */
+export async function signOutAndReload(
+  logoutUrl: string | null | undefined,
+  next?: string | null,
+): Promise<void> {
   try {
     await postAuthLogout(logoutUrl)
   } catch {
     // An unreachable logout endpoint must not trap the operator in the console.
   }
-  window.location.reload()
+  if (next) window.location.assign(next)
+  else window.location.reload()
 }

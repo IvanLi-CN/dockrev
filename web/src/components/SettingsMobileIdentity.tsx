@@ -40,7 +40,11 @@ export function SettingsMobileIdentity(props: { auth: SettingsResponse['auth'] }
           </Badge>
         </div>
         <div className="settingsMobileIdentityMeta">
-          {authIdentity.currentGroups === '-' ? '未识别用户组' : authIdentity.currentGroups}
+          {authIdentity.scheme === 'public'
+            ? '公开模式不校验身份'
+            : authIdentity.currentGroups === '-'
+              ? '未识别用户组'
+              : authIdentity.currentGroups}
         </div>
         {authIdentity.logoutUrl ? (
           <Button variant="ghost" loading={signingOut} onClick={() => void signOut()}>

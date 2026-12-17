@@ -234,6 +234,8 @@ describe('unauthorized page follows the declared scheme', () => {
     expect(authNavigationUrl('/\\evil.test')).toBeNull()
     expect(authNavigationUrl('/\t/evil.test')).toBeNull()
     expect(authNavigationUrl('//evil.test')).toBeNull()
+    // A server-declared absolute URL would hand window.location an arbitrary origin.
+    expect(authNavigationUrl('https://evil.test/api/auth/login')).toBeNull()
   })
 
   test('authz_config_missing names the missing allowlist under every scheme', () => {
