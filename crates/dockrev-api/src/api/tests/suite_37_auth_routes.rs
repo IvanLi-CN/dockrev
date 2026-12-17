@@ -510,3 +510,23 @@ async fn public_mode_answers_a_protected_route_without_identity() {
     assert_eq!(body["auth"]["scheme"], "public");
     assert_eq!(body["auth"]["authorizationMode"], "public_mode");
 }
+
+#[tokio::test]
+async fn a_logout_that_cannot_revoke_the_row_still_clears_the_cookie() {
+    // The browser must not keep a token the operator believes is gone, even when the delete failed;
+    // the status still reports the failure because the row may survive.
+    let failed = api::auth_routes::logout_response(Err(anyhow::anyhow!("database is locked")));
+    assert_eq!(failed.status(), 500);
+    let cleared = failed
+        .headers()
+        .get("set-cookie")
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_string)
+        .unwrap_or_default();
+    assert!(cleared.starts_with(crate::auth_session::SESSION_COOKIE));
+    assert!(cleared.contains("Max-Age=0"));
+
+    let revoked = api::auth_routes::logout_response(Ok(()));
+    assert_eq!(revoked.status(), 303);
+    assert!(revoked.headers().get("set-cookie").is_some());
+}

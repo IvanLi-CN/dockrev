@@ -108,18 +108,35 @@ pub async fn logout(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     provider(&state)?;
-    if let Some(token) = auth_session::cookie_token(&headers) {
-        state
-            .db
-            .delete_auth_session(&dockrev_common::auth_session::hash_token(&token))
-            .await
-            .map_err(|error| ApiError::internal(error.to_string()))?;
-    }
-    let mut response = Redirect::to("/").into_response();
+    let revocation = match auth_session::cookie_token(&headers) {
+        Some(token) => {
+            state
+                .db
+                .delete_auth_session(&dockrev_common::auth_session::hash_token(&token))
+                .await
+        }
+        None => Ok(()),
+    };
+    let response = logout_response(revocation);
+    Ok(response)
+}
+
+/// Answers a logout by clearing the browser's cookie whatever the revocation returned.
+///
+/// The browser must never keep presenting a token the operator believes is gone, so the failure is
+/// reported in the status (the row may still exist) while the cookie is cleared regardless.
+pub(crate) fn logout_response(revocation: anyhow::Result<()>) -> Response {
+    let mut response = match revocation {
+        Ok(()) => Redirect::to("/").into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "logout could not revoke the session");
+            ApiError::internal("logout could not revoke the session").into_response()
+        }
+    };
     response
         .headers_mut()
         .insert(header::SET_COOKIE, auth_session::clear_cookie_value());
-    Ok(response)
+    response
 }
 
 fn provider(state: &AppState) -> Result<&Arc<crate::oidc::OidcProvider>, ApiError> {
