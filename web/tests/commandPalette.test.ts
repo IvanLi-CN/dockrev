@@ -2,11 +2,48 @@ import { describe, expect, test } from 'bun:test'
 
 import { edgeRenderedIndex, filterCommands, nextRenderedIndex } from '../src/commandPalette/match'
 import { readRegisteredCommands, registerCommands } from '../src/commandPalette/registry'
+import { rowTail } from '../src/commandPalette/rowTail'
 import type { CommandItem } from '../src/commandPalette/types'
 
 function command(overrides: Partial<CommandItem> & { id: string; title: string }): CommandItem {
   return { group: 'navigate', run: () => {}, ...overrides }
 }
+
+// The exact shape the palette used to print on a service row.
+const ULID_ROUTE = '/services/stk_01M8VW2KSCCTFWS4RM4T67P0Z4/svc_01M9DTMXB0W43Z4BZBA8PA4WPV/versions'
+
+describe('command palette row tail', () => {
+  test('never puts an app route on a row: it is internal navigation with no reader value', () => {
+    expect(rowTail(command({ id: 'versions', title: '版本与更新', hint: ULID_ROUTE }))).toBeNull()
+    expect(rowTail(command({ id: 'queue', title: '任务队列', hint: '/queue' }))).toBeNull()
+    expect(rowTail(command({ id: 'job', title: '更新服务', hint: '/queue/job_01M9DTMX' }))).toBeNull()
+  })
+
+  test('keeps a same-origin site path: a leading slash is not proof of internal', () => {
+    // normalizeHomepageHref accepts /docs as a service homepage on this origin.
+    expect(rowTail(command({ id: 'docs', title: '打开站点', hint: '/docs' }))).toBe('/docs')
+    expect(rowTail(command({ id: 'health', title: '打开站点', hint: '/healthz?probe=1' }))).toBe('/healthz?probe=1')
+  })
+
+  test('keeps a tail that says something the title does not', () => {
+    expect(rowTail(command({ id: 'site', title: '打开站点', hint: 'https://api.test' }))).toBe('https://api.test')
+    expect(rowTail(command({ id: 'stack', title: 'Postgres', hint: 'web' }))).toBe('web')
+    expect(rowTail(command({ id: 'members', title: 'Stack web', hint: '3 个服务' }))).toBe('3 个服务')
+  })
+
+  test('shows the reason instead of the hint on a disabled row, and never nothing', () => {
+    const refused = command({
+      id: 'update',
+      title: '更新服务',
+      hint: ULID_ROUTE,
+      disabled: true,
+      disabledReason: '暂无候选版本，无法更新',
+    })
+
+    expect(rowTail(refused)).toBe('暂无候选版本，无法更新')
+    expect(rowTail(command({ id: 'unknown', title: '更新服务', disabled: true }))).toBe('当前不可用')
+  })
+})
 
 describe('command palette matching', () => {
   test('ranks an exact title above a prefix above a substring', () => {

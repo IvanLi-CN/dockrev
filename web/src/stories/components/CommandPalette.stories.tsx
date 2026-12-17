@@ -123,6 +123,29 @@ const storyCommands = (log: string[]): CommandItem[] => [
       log.push('long-hint')
     },
   },
+  {
+    // The router's own shape for a service section. The row must not print it:
+    // it is internal navigation, and it is wider than the title it replaces.
+    id: 'story-route-hint',
+    title: '版本与更新',
+    group: 'page',
+    keywords: ['route'],
+    hint: '/services/stk_01M8VW2KSCCTFWS4RM4T67P0Z4/svc_01M9DTMXB0W43Z4BZBA8PA4WPV/versions',
+    run: () => {
+      log.push('route-hint')
+    },
+  },
+  {
+    id: 'story-long-reason',
+    title: '删除跟踪仓库',
+    group: 'operations',
+    keywords: ['reason'],
+    disabled: true,
+    disabledReason: '该服务使用自我升级入口，请改用「升级 Dockrev」，普通更新与回滚不会出现在这里。',
+    run: () => {
+      log.push('long-reason')
+    },
+  },
 ]
 
 // Interleaved on purpose: grouping lays the rows out by group, so the item order
@@ -293,14 +316,34 @@ export const Interaction: Story = {
       'expected a folder to be chooseable even when its actions include disabled ones',
     )
 
+    // Widths are compared as a share of the row so the check does not depend on
+    // the canvas size. The tail used to take 89% of the row and leave the title
+    // at 1.4%; a title that keeps a third of the row is the readable state.
+    const titleShare = (row: HTMLElement): number => {
+      const title = row.querySelector<HTMLElement>('.flex-1')
+      expectStory(title, 'expected every row to render a title')
+      return title.getBoundingClientRect().width / row.getBoundingClientRect().width
+    }
+
     const longRow = optionsIn(doc).find((option) => option.textContent?.includes('打开长链接'))
     expectStory(longRow, 'expected the long-hint row at the root')
-    const longTitle = longRow.querySelector<HTMLElement>('.flex-1')
-    expectStory(longTitle, 'expected the long-hint row to render a title')
+    expectStory(titleShare(longRow) > 0.28, 'expected a long row hint to leave the title its width')
+
+    const routeRow = optionsIn(doc).find((option) => option.textContent?.includes('版本与更新'))
+    expectStory(routeRow, 'expected the route-hint row at the root')
     expectStory(
-      longTitle.getBoundingClientRect().width > 80,
-      'expected a long row hint to leave the title its width',
+      routeRow.querySelector('span.font-mono') === null,
+      'expected the palette to hide an app route instead of printing it',
     )
+    expectStory(titleShare(routeRow) > 0.5, 'expected the route-hint row to keep its whole title width')
+
+    const reasonRow = optionsIn(doc).find((option) => option.textContent?.includes('删除跟踪仓库'))
+    expectStory(reasonRow, 'expected the long-reason row at the root')
+    expectStory(
+      reasonRow.getAttribute('aria-disabled') === 'true',
+      'expected the long-reason row to stay disabled',
+    )
+    expectStory(titleShare(reasonRow) > 0.28, 'expected a long disabled reason to leave the title its width')
 
     setInputValue(input, 'zzzz')
     await sleep(140)
