@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils'
 import { useBaseCommands } from './baseCommands'
 import { useCatalogCommands } from './catalogCommands'
 import { edgeRenderedIndex, filterCommands, nextRenderedIndex } from './match'
+import { rowTail } from './rowTail'
 import {
   closeCommandPalette,
   toggleCommandPalette,
@@ -134,6 +135,7 @@ function CommandOption(props: {
 }) {
   const { item, index } = props.row
   const Icon = item.icon
+  const tail = rowTail(item)
   return (
     <div
       id={optionElementId(index)}
@@ -170,13 +172,18 @@ function CommandOption(props: {
         <span aria-hidden="true" className="size-4 shrink-0" />
       )}
       <span className="min-w-0 flex-1 truncate">{item.title}</span>
-      {/* The tail shrinks and truncates itself: a long URL, image ref or reason
-          must cut at its own cap, never crowd out the title, which is the only
-          thing that says what the row does. */}
-      {item.disabled ? (
-        <span className="min-w-0 max-w-[55%] shrink truncate text-xs text-muted-foreground">{item.disabledReason ?? '当前不可用'}</span>
-      ) : item.hint ? (
-        <span className="min-w-0 max-w-[50%] shrink truncate font-mono text-[11px] text-muted-foreground">{item.hint}</span>
+      {/* The tail shrinks and truncates itself: a long URL or reason must cut at
+          its own cap, never crowd out the title, which is the only thing that
+          says what the row does. */}
+      {tail ? (
+        <span
+          className={cn(
+            'min-w-0 shrink truncate text-muted-foreground',
+            item.disabled ? 'max-w-[55%] text-xs' : 'max-w-[50%] font-mono text-[11px]',
+          )}
+        >
+          {tail}
+        </span>
       ) : null}
       {item.children ? (
         <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />

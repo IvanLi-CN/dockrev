@@ -36,7 +36,8 @@ type CommandBase = {
   keywords?: string[]
   /**
    * Right-aligned short affordance: a site URL, a stack name, a count. Never a
-   * route path -- a service route is two ULIDs long and squeezes the title out.
+   * route path: an app route is internal navigation with no reader value, and a
+   * service route is two ULIDs long. `rowTail` drops one if a producer passes it.
    */
   hint?: string
   icon?: LucideIcon

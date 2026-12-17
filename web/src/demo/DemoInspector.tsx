@@ -717,7 +717,7 @@ export function DemoInspector() {
             >
               <InspectorHeader
                 onClose={() => setDrawerOpen(false)}
-                pathname={shareState.sceneId === scene.id ? scene.path || '/' : '/'}
+                sceneLabel={scene.label}
                 version={dockrevBuildInfo().version}
               />
               <PanelBody {...bodyProps} />
@@ -757,7 +757,7 @@ export function DemoInspector() {
         onBubble={() => setOpen(false)}
         onDockToggle={() => setLayout((current) => ({ ...current, side: current.side === 'left' ? 'right' : 'left' }))}
         onClose={() => setOpen(false)}
-        pathname={scene.path || '/'}
+        sceneLabel={scene.label}
         side={layout.side}
         version={dockrevBuildInfo().version}
       />
@@ -767,7 +767,9 @@ export function DemoInspector() {
 }
 
 function InspectorHeader(props: {
-  pathname: string
+  /** The scene the demo is showing, by its name. The app route that backs it is
+   * internal navigation and belongs nowhere on screen. */
+  sceneLabel: string
   version: string
   side?: 'left' | 'right'
   onClose: () => void
@@ -806,7 +808,7 @@ function InspectorHeader(props: {
           <ShieldCheck aria-hidden="true" size={12} />
           SIMULATED
         </span>
-        <code title={props.pathname}>{props.pathname}</code>
+        <code>{props.sceneLabel}</code>
         <code className="demoInspectorVersion" title={`build ${props.version}`}>
           {props.version}
         </code>
