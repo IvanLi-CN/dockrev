@@ -62,12 +62,14 @@
 | 异步数据态 | `d_case` | `default`、`cold`、`cache-refresh`、`error`、`job-detail-retry` |
 | 管理事件流 | `d_events` | `default`、`reconnecting` |
 | 清理场景 | `d_cleanup` | 三个 cleanup scenario |
+| 数据规模 | `d_volume` | `sample`、`realistic` |
 
 - Dockrev 只有一种授权结论：命中 allowlist 即已授权，否则 `401 auth_required`，没有角色层级（见 `docs/adr/0023-demo-identity-follows-product-authz.md`）。
 - `blocked` 时 mock 必须在任何路由处理之前返回与后端同构的 401，`details` 复用 `authz_error` 字段；公共豁免与后端一致（`GET /api/health`、`GET /api/version`、`/api/webhooks/*`）。
 - 未授权时前端已有链路渲染 `UnauthorizedPage`，demo 不新增阻断逻辑；切换回 `allowed` 后无需整页刷新即恢复控制台。
 - 授权优先于网络：`blocked` 不得先渲染业务骨架再报错，也不得被离线的 `TypeError` 掩盖。
 - 网络与延迟在 Inspector 中是一个三态控件（正常/慢速/离线）：选择离线保留此前的延迟，离开离线恢复该延迟；自定义延迟仍只在高级区启用，并被控件以当前值呈现。
+- 数据规模是叠加而不是替换：`sample` 是场景自带的最小数据集，讲清一屏；`realistic` 在其上再追加 6 个 Stack、25 个服务与 23 个任务（混合运行中、排队、成功、失败、取消），让列表、网格、队列与命令面板在真实体量下被看见。两种规模共用同一批场景锚点（`stack-prod`、`svc-prod-api` 等），深链场景与分享链接不因规模切换而失效。种子 id、digest 与相对时间固定，同一规模的两次渲染一致，截图不漂移。
 - 主题不复制成第二份 demo 状态：Inspector 读写产品自身的 `setThemePreference` / `subscribeTheme`。
 - 离线让所有被接管的 `/api/**` 请求以 `TypeError` 失败（浏览器语义），不伪造 503、不回退真实后端；慢速统一 `+1500 ms`。
 - 场景切换只重置场景自有状态（async case / events / cleanup），环境选择必须保留。

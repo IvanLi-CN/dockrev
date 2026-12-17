@@ -48,6 +48,13 @@ export type DemoCleanupScenario =
   | 'cleanup-console-confirm-failed'
 
 /**
+ * How much data the demo seeds. `sample` is the hand-written fixture a scene
+ * needs to show one screen; `realistic` adds a second, larger world so a
+ * reviewer can judge lists, grids, the queue and the command palette at scale.
+ */
+export type DemoDataVolume = 'sample' | 'realistic'
+
+/**
  * Everything a reviewer can reproduce from a URL. Scene and environment state
  * live in the query string; panel geometry and open/closed state stay local.
  *
@@ -65,6 +72,7 @@ export type DemoShareState = {
   asyncCase: DemoAsyncCase
   events: DemoManagementEventsMode
   cleanup: DemoCleanupScenario
+  volume: DemoDataVolume
   controlsHidden: boolean
 }
 

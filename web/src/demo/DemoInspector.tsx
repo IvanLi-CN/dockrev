@@ -30,6 +30,7 @@ import { Button, IconButton, Input, SelectField, Switch, ToggleGroup, ToggleGrou
 import {
   DEMO_ASYNC_CASE_OPTIONS,
   DEMO_CLEANUP_OPTIONS,
+  DEMO_DATA_VOLUME_OPTIONS,
   DEMO_EVENTS_OPTIONS,
   DEMO_MAX_CUSTOM_DELAY_MS,
   DEMO_MOTION_OPTIONS,
@@ -502,6 +503,18 @@ function DataControls() {
           options={DEMO_CLEANUP_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
           value={shareState.cleanup}
         />
+      </label>
+      <label className="demoInspectorField">
+        <span>数据规模</span>
+        <SelectField
+          ariaLabel="数据规模"
+          onChange={(value) => updateDemoShareState({ volume: value as DemoShareState['volume'] })}
+          options={DEMO_DATA_VOLUME_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
+          value={shareState.volume}
+        />
+        <small className="demoInspectorSettingNote">
+          {DEMO_DATA_VOLUME_OPTIONS.find((option) => option.value === shareState.volume)?.note}
+        </small>
       </label>
     </section>
   )

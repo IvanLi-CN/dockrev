@@ -17,6 +17,7 @@
 - [x] 移除 docs 站 demo 组装、404 桥与 `/demo` 链接
 - [x] scene registry / share state / client-side 场景切换
 - [x] Inspector 环境控制（身份/连接/延迟/主题/动效 + 高级区 + 模拟写入）
+- [x] 数据规模预设 `d_volume`：`sample` 用场景自带 fixture，`realistic` 由 `mock/dockrevMockApi/fixturesVolume.ts` 叠加上 6 Stack / 25 服务 / 23 任务；stored fixture 以 `version: 3` + `volume` 作身份，切换规模时重新播种而不是复用旧快照
 - [x] bootstrap 失败面与拦截断言
 - [x] mock fixture 下沉到 `web/src/mock/**`
 - [x] Release 驱动的 EdgeOne 发布脚本与 CI 校验

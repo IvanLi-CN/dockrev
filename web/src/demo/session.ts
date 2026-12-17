@@ -1,4 +1,5 @@
 import { buildFixture } from '../mock/dockrevMockApi/fixturesMisc'
+import { withRealisticVolume } from '../mock/dockrevMockApi/fixturesVolume'
 import { versionReleaseNotes } from '../mock/serviceDetailFixtures'
 import type {
   DockrevMockGitHubReleasesDataset,
@@ -32,8 +33,9 @@ export const DEMO_GITHUB_RELEASES_BY_SERVICE_ID = {
 } satisfies Record<string, DockrevMockGitHubReleasesDataset>
 
 type StoredDemoFixture = {
-  version: 2
+  version: 3
   sceneId: DemoSceneId
+  volume: DemoShareState['volume']
   fixture: Fixture
 }
 
@@ -167,7 +169,8 @@ export function applyDemoOverrides(fixture: Fixture, shareState: DemoShareState)
 }
 
 export function buildDemoSeedFixture(shareState: DemoShareState): Fixture {
-  return applyDemoOverrides(buildFixture(demoScene(shareState.sceneId).fixtureScenario), shareState)
+  const seeded = buildFixture(demoScene(shareState.sceneId).fixtureScenario)
+  return applyDemoOverrides(shareState.volume === 'realistic' ? withRealisticVolume(seeded) : seeded, shareState)
 }
 
 export function readStoredDemoFixture(shareState: DemoShareState): Fixture | null {
@@ -177,7 +180,8 @@ export function readStoredDemoFixture(shareState: DemoShareState): Fixture | nul
     const raw = storage.getItem(DEMO_FIXTURE_STORAGE_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<StoredDemoFixture>
-    if (parsed.version !== 2 || parsed.sceneId !== shareState.sceneId || !parsed.fixture) return null
+    if (parsed.version !== 3 || parsed.sceneId !== shareState.sceneId) return null
+    if (parsed.volume !== shareState.volume || !parsed.fixture) return null
     return applyDemoOverrides(parsed.fixture, shareState)
   } catch {
     return null
@@ -188,8 +192,9 @@ export function saveDemoFixture(fixture: Fixture, shareState: DemoShareState) {
   const storage = demoStorage()
   if (!storage) return
   const payload: StoredDemoFixture = {
-    version: 2,
+    version: 3,
     sceneId: shareState.sceneId,
+    volume: shareState.volume,
     fixture: applyDemoOverrides(fixture, shareState),
   }
   try {
