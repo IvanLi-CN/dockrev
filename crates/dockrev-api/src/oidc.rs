@@ -5,6 +5,11 @@
 //!
 //! Verification is intentionally narrow: RS256 and ES256 signatures over the JWS, then `iss`,
 //! `aud`, `exp`/`nbf` and `nonce`. Every other claim is carried as data.
+//!
+//! The ID token proves the subject; the claims the allowlist compares against (`preferred_username`,
+//! `groups`) usually live on the userinfo endpoint, because scopes gate that document rather than
+//! the token. Authelia in particular omits them from the token unless a per-client claims policy
+//! adds them.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -55,6 +60,9 @@ struct DiscoveryDocument {
     authorization_endpoint: String,
     token_endpoint: String,
     jwks_uri: String,
+    /// Absent when the provider states every claim inside the ID token.
+    #[serde(default)]
+    userinfo_endpoint: Option<String>,
 }
 
 #[derive(Clone)]
@@ -98,6 +106,8 @@ struct JwkDocument {
 struct TokenResponseBody {
     #[serde(default)]
     id_token: Option<String>,
+    #[serde(default)]
+    access_token: Option<String>,
     #[serde(default)]
     error: Option<String>,
     #[serde(default)]
@@ -239,15 +249,53 @@ impl OidcProvider {
             serde_json::from_str(&body).context("decode the token endpoint response")?;
         let id_token = body
             .id_token
+            .as_deref()
             .ok_or_else(|| anyhow::anyhow!("identity provider returned no ID token"))?;
 
-        let claims = self.verify_id_token(&id_token, &pending.nonce).await?;
-        Ok(LoginIdentity {
-            subject: string_claim(&claims, "sub").unwrap_or_default(),
-            user: string_claim(&claims, &self.config.user_claim),
-            groups: string_list_claim(&claims, &self.config.groups_claim),
-            avatar_url: string_claim(&claims, "picture"),
-        })
+        let claims = self.verify_id_token(id_token, &pending.nonce).await?;
+        let userinfo = self.fetch_userinfo(&document, &body).await?;
+        identity_from_claims(&claims, userinfo.as_ref(), &self.config)
+    }
+
+    /// Reads the claims the ID token does not carry.
+    ///
+    /// A provider that advertises no userinfo endpoint states its claims inside the token, so this
+    /// returns `None` there. Once an endpoint is advertised, a failed call fails the login on
+    /// purpose: the visitor would otherwise be installed without the identity the allowlist
+    /// compares against, which reads as "authenticated but not an administrator" for everyone.
+    async fn fetch_userinfo(
+        &self,
+        document: &DiscoveryDocument,
+        token: &TokenResponseBody,
+    ) -> anyhow::Result<Option<Value>> {
+        let Some(endpoint) = document.userinfo_endpoint.as_deref() else {
+            return Ok(None);
+        };
+        let access_token = token
+            .access_token
+            .as_deref()
+            .ok_or_else(|| anyhow::anyhow!("identity provider returned no access token"))?;
+        let response = self
+            .http
+            .get(endpoint)
+            .header(
+                reqwest::header::AUTHORIZATION,
+                format!("Bearer {access_token}"),
+            )
+            .header(reqwest::header::ACCEPT, "application/json")
+            .send()
+            .await
+            .context("read the userinfo endpoint")?;
+        let status = response.status();
+        let body = response
+            .text()
+            .await
+            .context("read the userinfo response")?;
+        if !status.is_success() {
+            anyhow::bail!("identity provider rejected the userinfo request: {status}");
+        }
+        let claims: Value = serde_json::from_str(&body).context("decode the userinfo response")?;
+        Ok(Some(claims))
     }
 
     async fn discovery(&self) -> anyhow::Result<Arc<DiscoveryDocument>> {
@@ -607,6 +655,45 @@ fn validate_claims(
     Ok(())
 }
 
+/// Assembles the identity from the verified ID token and the userinfo document.
+///
+/// The token is authoritative for the subject; userinfo may only fill what the token left out.
+/// OIDC requires both documents to describe the same subject, so a disagreement is rejected
+/// instead of resolved: a token issued for another client must not be able to install an identity.
+fn identity_from_claims(
+    id_token: &Value,
+    userinfo: Option<&Value>,
+    config: &OidcConfig,
+) -> anyhow::Result<LoginIdentity> {
+    let subject = string_claim(id_token, "sub")
+        .ok_or_else(|| anyhow::anyhow!("identity provider returned no subject"))?;
+    if let Some(reported) = userinfo.and_then(|claims| string_claim(claims, "sub"))
+        && reported != subject
+    {
+        anyhow::bail!("userinfo subject {reported} does not match the ID token subject {subject}");
+    }
+    let claim = |name: &str| {
+        string_claim(id_token, name)
+            .or_else(|| userinfo.and_then(|claims| string_claim(claims, name)))
+    };
+    let groups = {
+        let from_token = string_list_claim(id_token, &config.groups_claim);
+        if from_token.is_empty() {
+            userinfo
+                .map(|claims| string_list_claim(claims, &config.groups_claim))
+                .unwrap_or_default()
+        } else {
+            from_token
+        }
+    };
+    Ok(LoginIdentity {
+        subject,
+        user: claim(&config.user_claim),
+        groups,
+        avatar_url: claim("picture"),
+    })
+}
+
 fn string_claim(claims: &Value, name: &str) -> Option<String> {
     claims
         .get(name)
@@ -679,7 +766,76 @@ mod tests {
             authorization_endpoint: "https://idp.test/authorize".to_string(),
             token_endpoint: "https://idp.test/token".to_string(),
             jwks_uri: "https://idp.test/keys".to_string(),
+            userinfo_endpoint: Some("https://idp.test/userinfo".to_string()),
         }
+    }
+
+    #[test]
+    fn userinfo_supplies_the_claims_the_id_token_omits() {
+        let provider = test_provider();
+        // Authelia answers exactly this: the token proves the subject and nothing else.
+        let id_token = json!({ "iss": "https://idp.test", "sub": "user-1", "aud": "dockrev" });
+        let userinfo = json!({
+            "sub": "user-1",
+            "preferred_username": "ivan",
+            "groups": ["admin", "dev"],
+            "picture": "https://idp.test/a.png"
+        });
+
+        let identity = identity_from_claims(&id_token, Some(&userinfo), &provider.config).unwrap();
+
+        assert_eq!(identity.subject, "user-1");
+        assert_eq!(identity.user.as_deref(), Some("ivan"));
+        assert_eq!(identity.groups, ["admin".to_string(), "dev".to_string()]);
+        assert_eq!(
+            identity.avatar_url.as_deref(),
+            Some("https://idp.test/a.png")
+        );
+    }
+
+    #[test]
+    fn the_id_token_keeps_the_claims_it_already_carries() {
+        let provider = test_provider();
+        let id_token = json!({
+            "sub": "user-1",
+            "preferred_username": "from-token",
+            "groups": ["from-token"]
+        });
+        let userinfo = json!({
+            "sub": "user-1",
+            "preferred_username": "from-userinfo",
+            "groups": ["from-userinfo"]
+        });
+
+        let identity = identity_from_claims(&id_token, Some(&userinfo), &provider.config).unwrap();
+
+        assert_eq!(identity.user.as_deref(), Some("from-token"));
+        assert_eq!(identity.groups, ["from-token".to_string()]);
+    }
+
+    #[test]
+    fn a_userinfo_subject_that_disagrees_is_rejected() {
+        let provider = test_provider();
+        let id_token = json!({ "sub": "user-1" });
+        let userinfo = json!({ "sub": "someone-else", "preferred_username": "ivan" });
+
+        let error = identity_from_claims(&id_token, Some(&userinfo), &provider.config)
+            .err()
+            .expect("a mismatched subject is rejected");
+
+        assert!(error.to_string().contains("does not match"), "{error}");
+    }
+
+    #[test]
+    fn an_identity_without_a_subject_is_rejected() {
+        let provider = test_provider();
+        let claims = json!({ "preferred_username": "ivan" });
+
+        let error = identity_from_claims(&claims, None, &provider.config)
+            .err()
+            .expect("an identity without a subject is rejected");
+
+        assert!(error.to_string().contains("no subject"), "{error}");
     }
 
     #[test]
