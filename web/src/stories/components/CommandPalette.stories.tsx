@@ -356,7 +356,15 @@ export const Interaction: Story = {
     await sleep(140)
     const update = optionsIn(doc).find((option) => option.textContent?.includes('更新全部'))
     expectStory(update, 'expected the update command to match the query')
-    expectStory(update.getAttribute('aria-selected') === 'true', 'expected the first enabled match to be selected')
+    // Which row wins is the ranker's business, and a fixture can join the match
+    // set at any time. What has to hold is that the cursor lands on the first
+    // enabled row, not on a label a fixture happens to share.
+    const firstEnabled = optionsIn(doc).find((option) => option.getAttribute('aria-disabled') !== 'true')
+    expectStory(firstEnabled, 'expected the query to match at least one enabled row')
+    expectStory(
+      firstEnabled.getAttribute('aria-selected') === 'true',
+      'expected the first enabled match to be selected',
+    )
 
     update.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
     await sleep(180)
