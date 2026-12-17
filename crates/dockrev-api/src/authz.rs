@@ -22,6 +22,9 @@ pub struct IdentityAssertion {
     pub user: Option<String>,
     pub groups: Vec<String>,
     pub avatar_url: Option<String>,
+    /// Whether an identity provider proved the visitor, even when the claims it sent carry no
+    /// username and no group. A session row proves that; a request header does not.
+    pub confirmed: bool,
 }
 
 impl IdentityAssertion {
@@ -30,6 +33,7 @@ impl IdentityAssertion {
             user: read_header_value(headers, &config.auth_forward_header_name),
             groups: read_groups(headers, &config.auth_group_header_name),
             avatar_url: read_avatar_url(headers),
+            confirmed: false,
         }
     }
 
@@ -157,7 +161,10 @@ pub fn authorize(
         ));
     }
 
-    if assertion.is_empty() {
+    // A header-less request asserted nothing at all. A session that the identity provider minted
+    // asserted who the visitor is, even when the claims carry neither a username nor a group, so
+    // that case belongs to the forbidden conclusion below.
+    if assertion.is_empty() && !assertion.confirmed {
         return Err(failure(
             AuthzConclusion::Unauthorized,
             "identity_missing",
@@ -168,13 +175,17 @@ pub fn authorize(
         ));
     }
 
+    let message = if assertion.is_empty() {
+        "the signed-in identity carries no username or group claim"
+    } else if config.auth_scheme == AuthScheme::Oidc {
+        "signed-in identity is not an administrator"
+    } else {
+        "forward auth identity is not an administrator"
+    };
     Err(failure(
         AuthzConclusion::Forbidden,
         "authz_not_administrator",
-        match config.auth_scheme {
-            AuthScheme::Oidc => "signed-in identity is not an administrator",
-            _ => "forward auth identity is not an administrator",
-        },
+        message,
     ))
 }
 
@@ -481,6 +492,20 @@ mod tests {
         assert_eq!(err.conclusion, AuthzConclusion::Unauthorized);
         assert_eq!(err.reason, "identity_missing");
         assert_eq!(err.message, "login session is missing or expired");
+    }
+
+    #[test]
+    fn claimless_session_is_forbidden_rather_than_unauthorized() {
+        let mut config = config(AuthScheme::Oidc);
+        config.auth_allowed_user = Some("alice".to_string());
+        let confirmed = IdentityAssertion {
+            confirmed: true,
+            ..IdentityAssertion::default()
+        };
+
+        let err = authorize(&config, &confirmed).unwrap_err();
+        assert_eq!(err.conclusion, AuthzConclusion::Forbidden);
+        assert_eq!(err.reason, "authz_not_administrator");
     }
 
     #[test]

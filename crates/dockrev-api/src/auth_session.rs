@@ -16,6 +16,11 @@ pub use dockrev_common::auth_session::{format_timestamp, hash_token, needs_touch
 
 pub const SESSION_COOKIE: &str = common::SESSION_COOKIE;
 
+/// Ties a pending login to the browser that started it, so a callback captured from another
+/// browser cannot install that browser's identity here.
+pub const LOGIN_STATE_COOKIE: &str = "dockrev_login_state";
+const LOGIN_STATE_PATH: &str = "/api/auth";
+
 #[derive(Clone, Debug)]
 pub struct AuthSessionRecord {
     pub token_hash: String,
@@ -34,6 +39,8 @@ impl AuthSessionRecord {
             user: self.username.clone(),
             groups: self.groups.clone(),
             avatar_url: self.avatar_url.clone(),
+            // The row exists only because the identity provider answered for this visitor.
+            confirmed: true,
         }
     }
 
@@ -109,6 +116,27 @@ pub fn clear_cookie_value() -> HeaderValue {
     .expect("cleared session cookie value is header safe")
 }
 
+/// The login state this browser started, if it started one.
+pub fn login_state(headers: &HeaderMap) -> Option<String> {
+    read_cookie(headers, LOGIN_STATE_COOKIE)
+}
+
+/// Scoped to the login routes: a state cookie has no business travelling with API calls.
+pub fn set_login_state_cookie(state: &str) -> HeaderValue {
+    let value = format!(
+        "{LOGIN_STATE_COOKIE}={state}; Path={LOGIN_STATE_PATH}; HttpOnly; Secure; SameSite=Lax; Max-Age={}",
+        common::SESSION_ABSOLUTE_SECONDS.min(600)
+    );
+    HeaderValue::from_str(&value).expect("login state cookie value is header safe")
+}
+
+pub fn clear_login_state_cookie() -> HeaderValue {
+    HeaderValue::from_str(&format!(
+        "{LOGIN_STATE_COOKIE}=; Path={LOGIN_STATE_PATH}; HttpOnly; Secure; SameSite=Lax; Max-Age=0"
+    ))
+    .expect("cleared login state cookie value is header safe")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -130,6 +158,30 @@ mod tests {
         assert_eq!(cookie_token(&headers_with_cookie("theme=dark")), None);
         assert_eq!(cookie_token(&headers_with_cookie("dockrev_session=")), None);
         assert_eq!(cookie_token(&HeaderMap::new()), None);
+    }
+
+    #[test]
+    fn the_login_state_cookie_is_scoped_to_the_login_routes() {
+        let value = set_login_state_cookie("state-1")
+            .to_str()
+            .unwrap()
+            .to_string();
+        assert!(value.starts_with("dockrev_login_state=state-1"));
+        assert!(value.contains("Path=/api/auth"));
+        assert!(value.contains("HttpOnly"));
+        assert!(value.contains("Secure"));
+        assert!(value.contains("SameSite=Lax"));
+        assert!(value.contains("Max-Age=600"));
+    }
+
+    #[test]
+    fn the_login_state_is_read_back_only_from_its_own_cookie() {
+        let headers = headers_with_cookie("dockrev_session=token; dockrev_login_state=state-1");
+        assert_eq!(login_state(&headers).as_deref(), Some("state-1"));
+        assert_eq!(
+            login_state(&headers_with_cookie("dockrev_session=token")),
+            None
+        );
     }
 
     #[test]

@@ -134,7 +134,10 @@ impl OidcProvider {
     }
 
     /// Builds the authorization URL and remembers what the callback must prove.
-    pub async fn begin_login(&self) -> anyhow::Result<String> {
+    ///
+    /// The state is returned as well so the caller can bind it to the browser: a callback captured
+    /// from another browser must not be able to install that browser's identity here.
+    pub async fn begin_login(&self) -> anyhow::Result<(String, String)> {
         let document = self.discovery().await?;
         let state = random_token()?;
         let nonce = random_token()?;
@@ -159,8 +162,8 @@ impl OidcProvider {
             .append_pair("code_challenge", &challenge)
             .append_pair("code_challenge_method", "S256");
 
-        self.remember_attempt(state, nonce, pkce_verifier)?;
-        Ok(url.to_string())
+        self.remember_attempt(state.clone(), nonce, pkce_verifier)?;
+        Ok((url.to_string(), state))
     }
 
     pub async fn complete_login(&self, code: &str, state: &str) -> anyhow::Result<LoginIdentity> {
@@ -345,8 +348,17 @@ impl OidcProvider {
             .map_err(|_| anyhow::anyhow!("login attempt store is poisoned"))?;
         let now = Instant::now();
         attempts.retain(|_, attempt| now.duration_since(attempt.created_at) < LOGIN_ATTEMPT_TTL);
-        if attempts.len() >= MAX_LOGIN_ATTEMPTS {
-            anyhow::bail!("too many pending logins");
+        // This route is unauthenticated, so a full store must not become a way to stop everyone
+        // from signing in: make room by dropping the oldest attempt instead of refusing this one.
+        while attempts.len() >= MAX_LOGIN_ATTEMPTS {
+            let Some(oldest) = attempts
+                .iter()
+                .min_by_key(|(_, attempt)| attempt.created_at)
+                .map(|(state, _)| state.clone())
+            else {
+                break;
+            };
+            attempts.remove(&oldest);
         }
         attempts.insert(
             state,

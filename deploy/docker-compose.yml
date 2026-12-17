@@ -69,6 +69,8 @@ services:
       DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV: "${DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV:-false}"
       # Shared with the API so the console can validate OIDC login sessions read-only.
       DOCKREV_DB_PATH: "/data/dockrev.sqlite3"
+      # Required whenever DOCKREV_AUTH_MODE=oidc: a session minted by another issuer is refused.
+      DOCKREV_AUTH_OIDC_ISSUER: "${DOCKREV_AUTH_OIDC_ISSUER:-}"
       DOCKREV_SUPERVISOR_COMPOSE_BIN: "docker-compose"
       # Option B (docker-socket-proxy):
       # DOCKREV_SUPERVISOR_DOCKER_HOST: "tcp://docker-socket-proxy:2375"

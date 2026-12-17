@@ -529,7 +529,16 @@ fn warn_legacy_ghcr_webhook_interval_env(name: &str) {
 
 fn auth_scheme_from_env() -> anyhow::Result<AuthScheme> {
     let raw = std::env::var("DOCKREV_AUTH_MODE").ok();
-    let Some(raw) = raw.as_deref() else {
+    auth_scheme_from_value(raw.as_deref())
+}
+
+/// Reads the declared scheme out of its raw value.
+///
+/// An absent variable and an invalid one are different mistakes: the first is what every older
+/// deployment looks like after an upgrade, so its message also names the value that keeps the old
+/// behavior.
+fn auth_scheme_from_value(raw: Option<&str>) -> anyhow::Result<AuthScheme> {
+    let Some(raw) = raw else {
         return Err(anyhow::anyhow!(
             "DOCKREV_AUTH_MODE must be set to one of: forward, oidc, public (an existing deployment that relied on the implicit Forward Auth path should set DOCKREV_AUTH_MODE=forward)"
         ));
@@ -671,6 +680,27 @@ fn parse_legacy_fixed_value(raw_value: &str) -> Result<usize, ()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_missing_scheme_names_the_variable_and_the_accepted_values() {
+        let err = super::auth_scheme_from_value(None).unwrap_err().to_string();
+        assert!(err.contains("DOCKREV_AUTH_MODE"));
+        assert!(err.contains("forward, oidc, public"));
+        // An existing deployment that upgrades keeps working once it declares what it already had.
+        assert!(err.contains("DOCKREV_AUTH_MODE=forward"));
+    }
+
+    #[test]
+    fn the_declared_scheme_is_parsed_and_invalid_values_are_refused() {
+        assert_eq!(
+            super::auth_scheme_from_value(Some(" OIDC ")).unwrap(),
+            super::AuthScheme::Oidc
+        );
+        let err = super::auth_scheme_from_value(Some("proxy"))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("invalid value 'proxy'"));
+    }
+
     #[test]
     fn parse_legacy_fixed_value_accepts_matching_value() {
         assert_eq!(super::parse_legacy_fixed_value("5"), Ok(5));

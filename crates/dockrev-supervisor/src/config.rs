@@ -74,16 +74,12 @@ impl Config {
         let auth_oidc_issuer = std::env::var("DOCKREV_AUTH_OIDC_ISSUER")
             .ok()
             .and_then(non_empty);
-        // Without an allowlist a validated session can never be authorized, so the console would
-        // refuse every request no matter who signs in.
-        if auth_scheme == AuthScheme::Oidc
-            && auth_allowed_user.is_none()
-            && auth_allowed_group.is_none()
-        {
-            return Err(anyhow::anyhow!(
-                "DOCKREV_AUTH_MODE=oidc requires DOCKREV_AUTH_ALLOWED_USER or DOCKREV_AUTH_ALLOWED_GROUP"
-            ));
-        }
+        validate_oidc_startup(
+            auth_scheme,
+            auth_allowed_user.as_deref(),
+            auth_allowed_group.as_deref(),
+            auth_oidc_issuer.as_deref(),
+        )?;
         // Session validation reads the same database the API writes; it never calls the API, which
         // is restarting exactly when this console must stay reachable.
         let auth_db_path = std::env::var("DOCKREV_DB_PATH")
@@ -217,13 +213,59 @@ fn normalize_base_path(input: &str) -> anyhow::Result<String> {
     Ok(out.to_string())
 }
 
+/// Refuses the two shapes in which the console would start healthy and then refuse every validated
+/// session: no allowlist to decide against, and no issuer to match the stored session against.
+fn validate_oidc_startup(
+    scheme: AuthScheme,
+    allowed_user: Option<&str>,
+    allowed_group: Option<&str>,
+    issuer: Option<&str>,
+) -> anyhow::Result<()> {
+    if scheme != AuthScheme::Oidc {
+        return Ok(());
+    }
+    if allowed_user.is_none() && allowed_group.is_none() {
+        return Err(anyhow::anyhow!(
+            "DOCKREV_AUTH_MODE=oidc requires DOCKREV_AUTH_ALLOWED_USER or DOCKREV_AUTH_ALLOWED_GROUP"
+        ));
+    }
+    if issuer.is_none() {
+        return Err(anyhow::anyhow!(
+            "DOCKREV_AUTH_MODE=oidc requires DOCKREV_AUTH_OIDC_ISSUER so stored login sessions can be matched"
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::non_empty;
+    use super::{AuthScheme, non_empty, validate_oidc_startup};
 
     #[test]
     fn non_empty_trims_whitespace() {
         assert_eq!(non_empty("  alice  ".to_string()).as_deref(), Some("alice"));
         assert_eq!(non_empty("   ".to_string()), None);
+    }
+
+    #[test]
+    fn oidc_startup_requires_an_allowlist_and_the_issuer() {
+        let issuer = Some("https://idp.test");
+        let missing_allowlist =
+            validate_oidc_startup(AuthScheme::Oidc, None, None, issuer).unwrap_err();
+        assert!(missing_allowlist.to_string().contains("ALLOWED_USER"));
+
+        let missing_issuer =
+            validate_oidc_startup(AuthScheme::Oidc, Some("alice"), None, None).unwrap_err();
+        assert!(missing_issuer.to_string().contains("OIDC_ISSUER"));
+
+        validate_oidc_startup(AuthScheme::Oidc, Some("alice"), None, issuer).unwrap();
+        validate_oidc_startup(AuthScheme::Oidc, None, Some("ops"), issuer).unwrap();
+    }
+
+    #[test]
+    fn forward_and_public_start_without_any_oidc_configuration() {
+        for scheme in [AuthScheme::Forward, AuthScheme::Public] {
+            validate_oidc_startup(scheme, None, None, None).unwrap();
+        }
     }
 }

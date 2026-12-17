@@ -16,11 +16,16 @@ pub const CALLBACK_PATH: &str = "/api/auth/callback";
 
 pub async fn login(State(state): State<Arc<AppState>>) -> Result<Response, ApiError> {
     let oidc = provider(&state)?;
-    let url = oidc
+    let (url, login_state) = oidc
         .begin_login()
         .await
         .map_err(|error| identity_provider_unavailable(&state, error))?;
-    Ok(Redirect::to(&url).into_response())
+    let mut response = Redirect::to(&url).into_response();
+    response.headers_mut().insert(
+        header::SET_COOKIE,
+        auth_session::set_login_state_cookie(&login_state),
+    );
+    Ok(response)
 }
 
 #[derive(Deserialize)]
@@ -32,6 +37,7 @@ pub struct CallbackQuery {
 
 pub async fn callback(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     Query(query): Query<CallbackQuery>,
 ) -> Result<Response, ApiError> {
     let oidc = provider(&state)?;
@@ -50,6 +56,15 @@ pub async fn callback(
         .filter(|value| !value.is_empty())
         .ok_or_else(|| ApiError::invalid_argument("login state is missing"))?;
 
+    // The state must also come back to the browser that started the login: otherwise a captured
+    // callback would install someone else's identity in this browser.
+    if auth_session::login_state(&headers).as_deref() != Some(login_state.as_str()) {
+        return Err(ApiError::invalid_argument(
+            "the login did not start in this browser; start again",
+        )
+        .with_details(json!({ "reason": "oidc_login_state_mismatch" })));
+    }
+
     let identity = oidc
         .complete_login(&code, &login_state)
         .await
@@ -65,7 +80,10 @@ pub async fn callback(
     let mut response = Redirect::to("/").into_response();
     response
         .headers_mut()
-        .insert(header::SET_COOKIE, auth_session::set_cookie_value(&token));
+        .append(header::SET_COOKIE, auth_session::set_cookie_value(&token));
+    response
+        .headers_mut()
+        .append(header::SET_COOKIE, auth_session::clear_login_state_cookie());
     Ok(response)
 }
 

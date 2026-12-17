@@ -1099,6 +1099,7 @@ fn authz_error(state: &AppState, failure: AuthzFailure) -> ApiError {
         "avatarUrl": failure.avatar_url,
         "authorizationMode": auth_view.authorization_mode,
         "loginUrl": auth_view.login_url,
+        "logoutUrl": auth_view.logout_url,
         "identityProviderIssuer": auth_view.identity_provider_issuer,
     });
 

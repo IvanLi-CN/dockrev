@@ -137,9 +137,8 @@ pub(crate) fn require_session_user(app: &App, headers: &HeaderMap) -> Result<Str
     {
         return Ok(user.unwrap_or_else(|| format!("group:{allowed_group}")));
     }
-    if user.is_none() && groups.is_empty() {
-        return Err(ApiError::auth_required());
-    }
+    // The row proves a completed login, so a claim the deployment cannot match is a
+    // non-administrator, not a missing session: the same conclusion the API reaches.
     Err(ApiError::forbidden())
 }
 
