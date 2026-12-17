@@ -242,9 +242,10 @@ describe('unauthorized page follows the declared scheme', () => {
     // Whether the page sits outside the shell is decided in App.tsx and pinned by the demo e2e;
     // asserting it here would only test the string, since this component never emitted the shell.
 
-    // Both actions render the same button component, so one CSS rule sizes them together.
+    // All actions render the same button component, so one CSS rule sizes them together.
+    expect(html).toContain('返回导航页')
     const buttons = html.match(/<button[^>]*class="[^"]*"/g) ?? []
-    expect(buttons).toHaveLength(2)
+    expect(buttons).toHaveLength(3)
     for (const button of buttons) expect(button).toContain('btn')
   })
 
