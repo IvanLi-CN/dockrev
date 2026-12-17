@@ -78,7 +78,8 @@ const PERSONA_ICONS: Record<DemoPersonaId, typeof UserRound> = {
 
 function personaNote(scheme: DemoAuthScheme, persona: DemoPersonaId): string {
   if (scheme === 'public') return '公开模式：模拟鉴权不生效，所有 API 可用。'
-  if (persona === 'anonymous') return '没有登录会话：所有 API 返回 401 auth_required，未授权页提供登录入口。'
+  // Only the oidc scheme carries a login URL, so the note must not promise that button.
+  if (persona === 'anonymous') return '没有登录会话：所有 API 返回 401 auth_required。'
   if (persona === 'blocked') return '未命中 allowlist：所有 API 返回 403 forbidden，控制台不可用。'
   return '命中 allowlist：可使用全部功能。'
 }

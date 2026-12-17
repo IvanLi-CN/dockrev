@@ -236,10 +236,11 @@ describe('unauthorized page follows the declared scheme', () => {
       />,
     )
 
-    // Nested in the shell, the page would advertise navigation the visitor cannot open.
+    // The gate renders its own container instead of borrowing the welcome layout.
     expect(html).toContain('authGateCard')
-    expect(html).not.toContain('appShell')
     expect(html).not.toContain('deployWelcome')
+    // Whether the page sits outside the shell is decided in App.tsx and pinned by the demo e2e;
+    // asserting it here would only test the string, since this component never emitted the shell.
 
     // Both actions render the same button component, so one CSS rule sizes them together.
     const buttons = html.match(/<button[^>]*class="[^"]*"/g) ?? []
