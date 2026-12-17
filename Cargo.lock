@@ -687,7 +687,11 @@ dependencies = [
 name = "dockrev-common"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "hex",
+ "ring",
  "semver",
+ "time",
 ]
 
 [[package]]
@@ -698,6 +702,7 @@ dependencies = [
  "axum",
  "dockrev-common",
  "reqwest",
+ "rusqlite",
  "semver",
  "serde",
  "serde_json",

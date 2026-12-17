@@ -17,7 +17,7 @@ description: Dockrev 生产运维、备份恢复与升级回滚。
 - 匿名健康：`GET /api/health`、`GET /api/version`
 - 运维预检：`GET /api/deploy-check/report`
 - Supervisor 健康：`GET /supervisor/health`
-- 若匿名访问受保护接口收到 `401 auth_required`，说明 Dockrev 的透明透传边界仍在生效；不要把这类 401 误判为网关故障。
+- 受保护接口的拒绝结论由 `DOCKREV_AUTH_MODE` 决定：`forward` 和 `oidc` 下没有可用身份返回 `401 auth_required`（`identity_missing` 或 `authz_config_missing`），身份已确认但不是管理员返回 `403 forbidden`（`authz_not_administrator`）；`public` 下不产生认证结论。把这些结论当作应用边界信号，不要误判为网关故障。
 
 ## 备份策略
 

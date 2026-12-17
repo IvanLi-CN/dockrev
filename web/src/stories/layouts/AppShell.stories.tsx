@@ -58,7 +58,11 @@ const demoAuthIdentity = buildTopbarAuthIdentityFromSettings({
   currentUser: 'alice',
   forwardHeaderName: 'X-Forwarded-User',
   groupHeaderName: 'Remote-Groups',
+  loginUrl: null,
+  logoutUrl: null,
+  identityProviderIssuer: null,
   matchedBy: 'user',
+  scheme: 'forward',
 })
 
 const meta: Meta<typeof AppShell> = {

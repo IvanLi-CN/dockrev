@@ -33,8 +33,10 @@ use url::Url;
 
 use crate::github;
 use crate::{
-    authz::{self, AuthzFailure, AuthzMatchKind, RequestAuth},
+    auth_session,
+    authz::{self, AuthzConclusion, AuthzFailure, AuthzMatchKind, IdentityAssertion, RequestAuth},
     backup,
+    config::AuthScheme,
     db::GitHubPackagesWebhookDeliveryRecordInput,
     deploy_check_refresh_worker, discovery,
     error::ApiError,
@@ -46,6 +48,7 @@ use crate::{
 };
 use types::*;
 
+mod auth_routes;
 mod cleanup_routes;
 mod discovery_routes;
 mod github_packages;
@@ -186,8 +189,20 @@ async fn management_events_status(
     Ok(Json(state.management_events.metrics().await))
 }
 
+/// Login routes exist only where a login can happen. Forward Auth and public mode have none.
+fn auth_router(scheme: AuthScheme) -> Router<Arc<AppState>> {
+    if scheme != AuthScheme::Oidc {
+        return Router::new();
+    }
+    Router::new()
+        .route(authz::LOGIN_PATH, get(auth_routes::login))
+        .route(auth_routes::CALLBACK_PATH, get(auth_routes::callback))
+        .route(authz::LOGOUT_PATH, post(auth_routes::logout))
+}
+
 pub fn router(state: Arc<AppState>) -> Router {
     Router::<Arc<AppState>>::new()
+        .merge(auth_router(state.config.auth_scheme))
         .route("/api/health", get(health))
         .route("/api/version", get(version))
         .route("/api/events", get(management_events))
@@ -681,6 +696,7 @@ async fn get_settings(
         schedules,
         release_notes: release_notes.into(),
         auth: AuthSettings {
+            scheme: auth_view.scheme.to_string(),
             forward_header_name: auth_view.forward_header_name,
             group_header_name: auth_view.group_header_name,
             allow_anonymous_in_dev: auth_view.allow_anonymous_in_dev,
@@ -691,6 +707,9 @@ async fn get_settings(
             current_groups: authz::mask_list(&auth.groups),
             avatar_url: auth.avatar_url.clone(),
             matched_by: authz_match_label(&auth.matched_by).to_string(),
+            login_url: auth_view.login_url,
+            logout_url: auth_view.logout_url,
+            identity_provider_issuer: auth_view.identity_provider_issuer,
         },
         instance: InstanceSettings { public_base_url },
     }))
@@ -938,12 +957,7 @@ async fn get_deploy_check_report(
                 None
             },
             last_error,
-            report: Some(attach_authz_checks(
-                state.as_ref(),
-                &headers,
-                report,
-                Ok(auth),
-            )),
+            report: Some(attach_authz_checks(state.as_ref(), report, Ok(auth))),
         }));
     }
 
@@ -1017,19 +1031,65 @@ async fn require_user(state: &AppState, headers: &HeaderMap) -> Result<RequestAu
     authorize_request(state, headers).await
 }
 
+/// Produces the identity facts of this request. The scheme decides where they come from; turning
+/// them into an authorization decision is shared by every scheme.
+async fn current_assertion(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<IdentityAssertion, ApiError> {
+    if state.config.auth_scheme != AuthScheme::Oidc {
+        return Ok(IdentityAssertion::from_headers(&state.config, headers));
+    }
+    let Some(token) = auth_session::cookie_token(headers) else {
+        return Ok(IdentityAssertion::default());
+    };
+    let token_hash = auth_session::hash_token(&token);
+    let Some(record) = state
+        .db
+        .load_auth_session(&token_hash)
+        .await
+        .map_err(map_internal)?
+    else {
+        return Ok(IdentityAssertion::default());
+    };
+    let now = auth_session::now();
+    if !record.is_active(now) {
+        let _ = state.db.delete_auth_session(&token_hash).await;
+        return Ok(IdentityAssertion::default());
+    }
+    // A session minted by an identity provider this deployment no longer trusts must not keep
+    // working for the rest of its lifetime, so the stored issuer has to match the configured one.
+    let configured_issuer = state
+        .config
+        .auth_oidc
+        .as_ref()
+        .map(|oidc| oidc.issuer.trim_end_matches('/'));
+    if configured_issuer != Some(record.issuer.trim_end_matches('/')) {
+        let _ = state.db.delete_auth_session(&token_hash).await;
+        return Ok(IdentityAssertion::default());
+    }
+    if auth_session::needs_touch(&record.last_seen_at, now)
+        && let Some(stamp) = auth_session::format_timestamp(now)
+    {
+        let _ = state.db.touch_auth_session(&token_hash, &stamp).await;
+    }
+    Ok(record.assertion())
+}
+
 async fn authorize_request(state: &AppState, headers: &HeaderMap) -> Result<RequestAuth, ApiError> {
-    match authz::authorize_request(&state.config, headers) {
+    let assertion = current_assertion(state, headers).await?;
+    match authz::authorize(&state.config, &assertion) {
         Ok(auth) => Ok(auth),
-        Err(failure) => Err(authz_error(state, failure).await),
+        Err(failure) => Err(authz_error(state, failure)),
     }
 }
 
-async fn authz_error(state: &AppState, failure: AuthzFailure) -> ApiError {
+fn authz_error(state: &AppState, failure: AuthzFailure) -> ApiError {
     let auth_view = authz::config_view(&state.config);
-
-    ApiError::auth_required().with_details(json!({
+    let details = json!({
         "reason": failure.reason,
         "message": failure.message,
+        "scheme": auth_view.scheme,
         "forwardHeaderName": auth_view.forward_header_name,
         "groupHeaderName": auth_view.group_header_name,
         "allowedUserMasked": auth_view.allowed_user_masked,
@@ -1038,16 +1098,23 @@ async fn authz_error(state: &AppState, failure: AuthzFailure) -> ApiError {
         "currentGroups": authz::mask_list(&failure.current_groups),
         "avatarUrl": failure.avatar_url,
         "authorizationMode": auth_view.authorization_mode,
-    }))
+        "loginUrl": auth_view.login_url,
+        "logoutUrl": auth_view.logout_url,
+        "identityProviderIssuer": auth_view.identity_provider_issuer,
+    });
+
+    match failure.conclusion {
+        AuthzConclusion::Forbidden => ApiError::forbidden().with_details(details),
+        AuthzConclusion::Unauthorized => ApiError::auth_required().with_details(details),
+    }
 }
 
 fn attach_authz_checks(
     state: &AppState,
-    headers: &HeaderMap,
     mut report: DeployCheckReportResponse,
     auth: Result<RequestAuth, ApiError>,
 ) -> DeployCheckReportResponse {
-    let mut checks = build_authz_checks(state, headers, &auth);
+    let mut checks = build_authz_checks(state, &auth);
     checks.extend(report.checks);
     report.checks = checks;
     report
@@ -1058,6 +1125,7 @@ fn authz_match_label(kind: &AuthzMatchKind) -> &'static str {
         AuthzMatchKind::User => "user",
         AuthzMatchKind::Group => "group",
         AuthzMatchKind::AnonymousDev => "anonymous_dev",
+        AuthzMatchKind::Public => "public",
     }
 }
 
@@ -1106,83 +1174,112 @@ fn deploy_check_fail(
 
 fn build_authz_checks(
     state: &AppState,
-    headers: &HeaderMap,
     auth: &Result<RequestAuth, ApiError>,
 ) -> Vec<DeployCheckItem> {
-    let configured =
+    let scheme = state.config.auth_scheme.as_str();
+    let allowlist_configured =
         state.config.auth_allowed_user.is_some() || state.config.auth_allowed_group.is_some();
-    let config_evidence = format!(
-        "user={}; group={}; forwardHeader={}; groupHeader={}",
+    let configured = state.config.auth_scheme == AuthScheme::Public || allowlist_configured;
+    let allowlist_evidence = format!(
+        "user={}; group={}",
         authz::mask_value(state.config.auth_allowed_user.as_deref())
             .unwrap_or_else(|| "unset".to_string()),
         authz::mask_value(state.config.auth_allowed_group.as_deref())
             .unwrap_or_else(|| "unset".to_string()),
-        state.config.auth_forward_header_name,
-        state.config.auth_group_header_name,
     );
-    let config_check = if configured {
-        deploy_check_pass(
-            "core.forward_auth_authorization_config",
-            "项目鉴权目标已配置",
+    let config_evidence = match state.config.auth_scheme {
+        AuthScheme::Public => "scheme=public; no identity is required".to_string(),
+        AuthScheme::Forward => format!(
+            "scheme=forward; {allowlist_evidence}; forwardHeader={}; groupHeader={}",
+            state.config.auth_forward_header_name, state.config.auth_group_header_name,
+        ),
+        AuthScheme::Oidc => format!(
+            "scheme=oidc; {allowlist_evidence}; issuer={}; userClaim={}; groupsClaim={}",
+            state
+                .config
+                .auth_oidc
+                .as_ref()
+                .map(|oidc| oidc.issuer.as_str())
+                .unwrap_or("unset"),
+            state
+                .config
+                .auth_oidc
+                .as_ref()
+                .map(|oidc| oidc.user_claim.as_str())
+                .unwrap_or("unset"),
+            state
+                .config
+                .auth_oidc
+                .as_ref()
+                .map(|oidc| oidc.groups_claim.as_str())
+                .unwrap_or("unset"),
+        ),
+    };
+    let (config_summary, config_impact) = match state.config.auth_scheme {
+        AuthScheme::Public => (
+            "public mode accepts every request",
+            "公开模式由部署显式选择，任何访问者都可使用全部功能",
+        ),
+        _ if allowlist_configured => (
             "authorization target is configured",
             "未配置允许用户/组时，生产环境无法判断谁可访问 Dockrev",
+        ),
+        _ => (
+            "authorization target is missing",
+            "未配置允许用户/组时，生产环境无法判断谁可访问 Dockrev",
+        ),
+    };
+    let config_check = if configured {
+        deploy_check_pass(
+            "core.auth_authorization_config",
+            "项目鉴权目标已配置",
+            config_summary,
+            config_impact,
             config_evidence,
         )
     } else {
         deploy_check_fail(
-            "core.forward_auth_authorization_config",
+            "core.auth_authorization_config",
             "项目鉴权目标已配置",
-            "authorization target is missing",
-            "未配置允许用户/组时，生产环境无法判断谁可访问 Dockrev",
+            config_summary,
+            config_impact,
             config_evidence,
-            "设置 `DOCKREV_AUTH_ALLOWED_USER` 或 `DOCKREV_AUTH_ALLOWED_GROUP`（二选一或同时设置）；开发模式仅建议本地临时使用。",
+            "设置 `DOCKREV_AUTH_ALLOWED_USER` 或 `DOCKREV_AUTH_ALLOWED_GROUP`（二选一或同时设置），或把 `DOCKREV_AUTH_MODE` 改为 public。",
         )
     };
 
-    let user = headers
-        .get(&state.config.auth_forward_header_name)
-        .and_then(|value| value.to_str().ok())
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(ToString::to_string);
-    let groups = headers
-        .get(&state.config.auth_group_header_name)
-        .and_then(|value| value.to_str().ok())
-        .map(|raw| {
-            raw.split(',')
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
-    let request_evidence = format!(
-        "currentUser={}; currentGroups={}",
-        authz::mask_value(user.as_deref()).unwrap_or_else(|| "missing".to_string()),
-        if groups.is_empty() {
-            "missing".to_string()
-        } else {
-            authz::mask_list(&groups).join(",")
-        },
-    );
     let request_check = match auth {
         Ok(request_auth) => deploy_check_pass(
-            "core.forward_auth_request_authorization",
+            "core.auth_request_authorization",
             "当前请求满足项目鉴权",
             "request is authorized for Dockrev",
-            "不满足时，当前访问者会被重定向到自检页或 401 提示页",
+            "不满足时，当前访问者会看到未授权或无权访问提示页",
             format!(
-                "{request_evidence}; matchedBy={}",
-                authz_match_label(&request_auth.matched_by)
+                "scheme={scheme}; currentUser={}; currentGroups={}; matchedBy={}",
+                authz::mask_value(request_auth.user.as_deref())
+                    .unwrap_or_else(|| "missing".to_string()),
+                if request_auth.groups.is_empty() {
+                    "missing".to_string()
+                } else {
+                    authz::mask_list(&request_auth.groups).join(",")
+                },
+                authz_match_label(&request_auth.matched_by),
             ),
         ),
         Err(_) => deploy_check_fail(
-            "core.forward_auth_request_authorization",
+            "core.auth_request_authorization",
             "当前请求满足项目鉴权",
             "request is not authorized for Dockrev",
-            "不满足时，当前访问者会被重定向到自检页或 401 提示页",
-            request_evidence,
-            "确认 Traefik/Authelia 已注入正确的 Forward Auth 用户/组头，并让当前身份命中 `DOCKREV_AUTH_ALLOWED_USER` 或 `DOCKREV_AUTH_ALLOWED_GROUP`。",
+            "不满足时，当前访问者会看到未授权或无权访问提示页",
+            format!("scheme={scheme}; currentUser=missing; currentGroups=missing"),
+            match state.config.auth_scheme {
+                AuthScheme::Oidc => {
+                    "确认身份提供方下发了配置的用户名或组 claim，并让当前身份命中 `DOCKREV_AUTH_ALLOWED_USER` 或 `DOCKREV_AUTH_ALLOWED_GROUP`。"
+                }
+                _ => {
+                    "确认 Traefik/Authelia 已注入正确的 Forward Auth 用户/组头，并让当前身份命中 `DOCKREV_AUTH_ALLOWED_USER` 或 `DOCKREV_AUTH_ALLOWED_GROUP`。"
+                }
+            },
         ),
     };
 

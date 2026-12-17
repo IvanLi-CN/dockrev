@@ -2,7 +2,7 @@ import apps from "@iconify-icons/mdi/apps";
 import { Icon } from "@iconify/react";
 import { useMemo, useState } from "react";
 
-import { apiBaseUrl } from "../api";
+import { apiBaseUrl } from "../apiBase";
 
 const DEFAULT_MONOCHROME_ICON_COLOR = "#dbeafe";
 const MAX_STORED_FAILED_ICONS = 80;

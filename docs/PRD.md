@@ -41,7 +41,7 @@ Dockrev 是自托管的 Docker/Compose 更新管理器，把“发现服务、�
 ### 非目标
 
 - 不做托管式 fleet 管理、多租户或跨组织资源编排。
-- 不引入 RBAC / 多角色权限模型；授权沿用 Forward Auth 的身份与 allowlist。
+- 不引入 RBAC / 多角色权限模型；授权沿用 `forward` / `oidc` 方案提供的身份与 allowlist，`public` 方案不做身份与 allowlist 判定（见 [ADR 0025](./adr/0025-explicit-auth-scheme.md)）。
 - 不做跨 tag 的版本升级；更新语义限定为同 tag 的新 digest。
 - 不编排 Kubernetes、Swarm 或非 Compose 工作负载。
 - 不替代监控平台：资源监控用于操作判断，不承诺长期时序存储。

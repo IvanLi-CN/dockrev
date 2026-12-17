@@ -43,6 +43,7 @@ include!("suite_12.rs");
 include!("suite_13.rs");
 include!("suite_14.rs");
 include!("suite_15.rs");
+include!("suite_37_auth_routes.rs");
 include!("suite_16.rs");
 include!("suite_17.rs");
 include!("suite_18.rs");

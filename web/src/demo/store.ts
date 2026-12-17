@@ -47,7 +47,7 @@ function writeShareState(shareState: DemoShareState) {
  * Scene-owned state needs the mock model rebuilt. Environment state (identity,
  * connection, latency, motion) is applied in place so a review keeps the page.
  */
-const MODEL_KEYS = ['sceneId', 'persona', 'asyncCase', 'events', 'cleanup'] as const
+const MODEL_KEYS = ['sceneId', 'persona', 'scheme', 'asyncCase', 'events', 'cleanup'] as const
 
 export function updateDemoShareState(patch: DemoShareStatePatch) {
   const previous = snapshot.shareState

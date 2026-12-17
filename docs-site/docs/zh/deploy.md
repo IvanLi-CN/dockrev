@@ -16,15 +16,15 @@ description: Dockrev 生产部署与透明 Forward Auth 接入说明。
 ## 推荐上线步骤
 
 1. 准备目录与凭据文件（只读挂载 Docker config）。
-2. 校验反向代理能在已登录时注入可信 Forward Auth 用户/组头，并在未登录时仍让请求透传到 Dockrev。
+2. `DOCKREV_AUTH_MODE=forward` 时，校验反向代理能在已登录时注入可信用户/组头，并在未登录时仍让请求透传到 Dockrev。
 3. 启动 compose 并检查匿名健康接口。
 4. 使用命中 allowlist 的身份完成首轮 discovery/check 与 deploy-check 回归。
 
 ## 生产必备项
 
-- 设置 `DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV=false`
-- 由入口注入 `DOCKREV_AUTH_FORWARD_HEADER_NAME`，如使用组鉴权再注入 `DOCKREV_AUTH_GROUP_HEADER_NAME`
-- 至少配置一个 `DOCKREV_AUTH_ALLOWED_USER` 或 `DOCKREV_AUTH_ALLOWED_GROUP`
+- 显式声明认证方案：`DOCKREV_AUTH_MODE=forward`（或 `oidc`）；`public` 不产生身份也不做 allowlist 判定，只有另一层负责准入时才可选用
+- 仅 `forward`：由入口注入 `DOCKREV_AUTH_FORWARD_HEADER_NAME`，如使用组鉴权再注入 `DOCKREV_AUTH_GROUP_HEADER_NAME`
+- `forward` 与 `oidc` 至少配置一个 `DOCKREV_AUTH_ALLOWED_USER` 或 `DOCKREV_AUTH_ALLOWED_GROUP`；`public` 不需要
 - 持久化 DB（`DOCKREV_DB_PATH`）与 supervisor state
 - 以只读方式把 compose 文件挂载到容器内相同绝对路径
 
@@ -47,7 +47,7 @@ description: Dockrev 生产部署与透明 Forward Auth 接入说明。
 
 - **Traefik**：路由、TLS、转发 Forward Auth 子请求。
 - **Authelia**：登录会话与可信身份来源；在 Dockrev 拓扑里不承担用户/组/路径 ACL。
-- **Dockrev / Supervisor**：划分公共匿名面与受保护业务面，并根据 `DOCKREV_AUTH_ALLOWED_USER` / `DOCKREV_AUTH_ALLOWED_GROUP` 判定是否允许访问。
+- **Dockrev / Supervisor**：认证方案决定身份从哪里来（`forward` 读代理头，`oidc` 读 Dockrev 自己的登录会话），并划分公共匿名面与受保护业务面；`DOCKREV_AUTH_ALLOWED_USER` / `DOCKREV_AUTH_ALLOWED_GROUP` 由 `forward` 与 `oidc` 共用，拒绝访问时返回 `401 auth_required` 或 `403 forbidden`。
 
 ### 透明透传接法
 
@@ -75,14 +75,20 @@ http:
           - Remote-Groups
 ```
 
-Dockrev / Supervisor 侧继续只信任透传头与单值 allowlist：
+Dockrev / Supervisor 侧继续只信任透传头与单值 allowlist（`DOCKREV_AUTH_MODE=forward`）：
 
 ```env
+DOCKREV_AUTH_MODE=forward
 DOCKREV_AUTH_FORWARD_HEADER_NAME=Remote-User
 DOCKREV_AUTH_GROUP_HEADER_NAME=Remote-Groups
 DOCKREV_AUTH_ALLOWED_USER=
 DOCKREV_AUTH_ALLOWED_GROUP=ops
-DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV=false
+# MODE=oidc 时改用以下四项，不再读取代理头
+# DOCKREV_AUTH_OIDC_ISSUER=https://auth.example.com
+# DOCKREV_AUTH_OIDC_CLIENT_ID=dockrev
+# DOCKREV_AUTH_OIDC_CLIENT_SECRET=
+# DOCKREV_AUTH_OIDC_REDIRECT_URL=https://dockrev.example.com/api/auth/callback
+# DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV 只在 forward 下生效且默认 false，生产不要开启
 ```
 
 这套接法的运行语义是：
@@ -91,9 +97,13 @@ DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV=false
 - 请求即便没有会话，也不会在网关被 Dockrev 专用 ACL 拦下；Dockrev 会对受保护 API、业务 UI、`/supervisor/*` 返回自己的 `401 auth_required`。
 - `DOCKREV_AUTH_ALLOWED_USER` 与 `DOCKREV_AUTH_ALLOWED_GROUP` 各只接受一个值；两者同时配置时，命中任意一个即可通过。
 
+`oidc` 方案下，在身份提供方注册的回调地址固定为 `<公开地址>/api/auth/callback`，不由实例公开地址推导；登录会话存在 Dockrev 主 SQLite 中，服务重启后仍然有效；登出即删除该会话。
+
 ### 路由边界
 
-- **公共匿名 API**：`GET /api/health`、`GET /api/version`、`/api/webhooks/*`
+以下边界适用于 `forward` 与 `oidc`；`public` 下没有受保护路由，全部 API/UI/`/supervisor/*` 对任何访问者开放。
+
+- **公共匿名 API**：`GET /api/health`、`GET /api/version`、`/api/webhooks/*`；`DOCKREV_AUTH_MODE=oidc` 下另有 `GET /api/auth/login`、`GET /api/auth/callback`、`POST /api/auth/logout`
 - **受保护 API**：除上述外的全部 `/api/**`，包括 `GET /api/deploy-check/report`
 - **受保护 UI / Supervisor**：全部 SPA 业务路由、`/supervisor/*`
 - **Webhook 校验**：仍由 Dockrev 自己处理，不依赖网关 ACL

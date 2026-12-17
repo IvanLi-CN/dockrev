@@ -3,6 +3,7 @@ import type { DockrevApiScenario } from '../mock/dockrevMockApi/shared'
 import { LEGACY_PERSONA_MAP } from './types'
 import type {
   DemoAsyncCase,
+  DemoAuthScheme,
   DemoCleanupScenario,
   DemoConnection,
   DemoDelayMode,
@@ -35,10 +36,22 @@ export const DEMO_PERSONA_OPTIONS: ReadonlyArray<{
   note: string
 }> = [
   { value: 'allowed', label: '已授权', note: '命中 allowlist，可使用全部功能' },
-  { value: 'blocked', label: '未授权', note: '401 auth_required，全部功能不可用' },
+  { value: 'blocked', label: '未授权', note: '403 forbidden，全部功能不可用' },
 ]
 
 export const DEMO_PERSONAS: readonly DemoPersonaId[] = DEMO_PERSONA_OPTIONS.map((option) => option.value)
+
+export const DEMO_SCHEMES: readonly DemoAuthScheme[] = ['forward', 'oidc', 'public']
+
+export const DEMO_SCHEME_OPTIONS: ReadonlyArray<{
+  value: DemoAuthScheme
+  label: string
+  note: string
+}> = [
+  { value: 'forward', label: 'Forward Auth', note: '身份来自入口代理注入的请求头。' },
+  { value: 'oidc', label: 'OIDC', note: '身份来自身份提供方登录后的会话。' },
+  { value: 'public', label: '公开模式', note: '显式声明为公开，不校验身份。' },
+]
 
 export const DEMO_CONNECTION_OPTIONS: ReadonlyArray<{ value: DemoConnection; label: string }> = [
   { value: 'online', label: '在线' },
@@ -251,6 +264,7 @@ function normalizePersona(value: string | null | undefined, fallback: DemoPerson
 export function defaultDemoEnvironment(sceneId: DemoSceneId) {
   return {
     persona: demoScene(sceneId).entryPersona,
+    scheme: 'forward' as const,
     connection: 'online' as const,
     delay: 'normal' as const,
     delayMs: DEMO_SLOW_DELAY_MS,
@@ -303,6 +317,7 @@ export function readDemoShareState(url: URL, session?: DemoShareState | null): D
   return {
     sceneId,
     persona: normalizePersona(url.searchParams.get('d_persona'), defaults.persona),
+    scheme: normalizeFromList(url.searchParams.get('d_scheme'), DEMO_SCHEMES, defaults.scheme),
     connection: normalizeFromList(url.searchParams.get('d_connection'), DEMO_CONNECTIONS, defaults.connection),
     delay: normalizeFromList(delayParam, ['normal', 'slow', 'custom'] as const, defaults.delay),
     delayMs: validDelayMs ? parsedDelayMs : defaults.delayMs,
@@ -332,6 +347,7 @@ export function applyDemoShareStateToSearchParams(params: URLSearchParams, state
   params.set('demo', state.sceneId)
   const defaults = defaultShareState(state.sceneId)
   if (!sameValue(state.persona, defaults.persona)) params.set('d_persona', state.persona)
+  if (!sameValue(state.scheme, defaults.scheme)) params.set('d_scheme', state.scheme)
   if (!sameValue(state.connection, defaults.connection)) params.set('d_connection', state.connection)
   if (!sameValue(state.delay, defaults.delay)) params.set('d_delay', state.delay)
   if (!sameValue(state.delayMs, defaults.delayMs)) params.set('d_delay_ms', String(state.delayMs))

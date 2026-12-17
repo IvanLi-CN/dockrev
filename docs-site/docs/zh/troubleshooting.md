@@ -9,17 +9,18 @@ description: Dockrev 常见问题的定位路径与修复建议。
 
 排查项：
 
-- 是否注入了 `DOCKREV_AUTH_FORWARD_HEADER_NAME` 指定的用户头
-- 如启用组鉴权，是否同时注入了 `DOCKREV_AUTH_GROUP_HEADER_NAME` 指定的组头
+- 认证方案是否与意图一致（`DOCKREV_AUTH_MODE`）
+- `forward`：是否注入了 `DOCKREV_AUTH_FORWARD_HEADER_NAME` 指定的用户头，启用组鉴权时是否同时注入了 `DOCKREV_AUTH_GROUP_HEADER_NAME` 指定的组头
+- `oidc`：登录会话是否仍然有效，supervisor 是否与 API 共用同一个 `DOCKREV_DB_PATH` 与相同的 `DOCKREV_AUTH_OIDC_ISSUER`
 - `DOCKREV_AUTH_ALLOWED_USER` / `DOCKREV_AUTH_ALLOWED_GROUP` 是否与当前身份匹配
-- 生产环境是否误开启匿名开关
 
 立即处理：
 
-1. 确认 `DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV=false`（生产）。
-2. 在网关补齐 `DOCKREV_AUTH_FORWARD_HEADER_NAME`（默认 `X-Forwarded-User`），必要时再补齐 `DOCKREV_AUTH_GROUP_HEADER_NAME`（默认 `Remote-Groups`）。
-3. 确认 `DOCKREV_AUTH_ALLOWED_USER` / `DOCKREV_AUTH_ALLOWED_GROUP` 至少配置一个，且与当前身份命中其一。
-4. 刷新后若仍 401，查看网关与 Dockrev 日志中的请求头透传情况。
+1. 确认 `DOCKREV_AUTH_MODE` 与想启用的认证方案一致（`forward`、`oidc`、`public` 之一）。
+2. 确认 `DOCKREV_AUTH_ALLOWED_USER` / `DOCKREV_AUTH_ALLOWED_GROUP` 至少配置一个（`forward` 与 `oidc`），且与当前身份命中其一。
+3. 若是 `401 auth_required`，说明没有可用身份：`forward` 下在网关补齐 `DOCKREV_AUTH_FORWARD_HEADER_NAME`（默认 `X-Forwarded-User`），必要时再补齐 `DOCKREV_AUTH_GROUP_HEADER_NAME`（默认 `Remote-Groups`）；`oidc` 下检查登录会话是否有效并重新登录。
+4. 若是 `403 forbidden`，说明身份已到达但不属于允许名单：核对允许名单取值；`oidc` 下还要确认身份提供方下发了 `DOCKREV_AUTH_OIDC_USER_CLAIM` 或 `DOCKREV_AUTH_OIDC_GROUPS_CLAIM` 指定的 claim（取决于你配置的是用户还是组）。会话保存的是登录时的 claim 快照，所以改完名单或组之后该浏览器必须重新登录才会生效。
+5. 刷新后仍未通过，查看网关与 Dockrev 日志中的请求头透传或登录会话情况。
 
 ## 2) 自动发现不到 compose 项目
 
@@ -75,13 +76,13 @@ description: Dockrev 常见问题的定位路径与修复建议。
 排查项：
 
 - `/supervisor/self-upgrade` 是否可达
-- Forward Auth 是否同时传到 supervisor 路径
+- `forward` 下 Forward Auth 是否同时传到 supervisor 路径；`oidc` 下 supervisor 的 `DOCKREV_DB_PATH` 与 `DOCKREV_AUTH_OIDC_ISSUER` 是否与 API 一致
 - `DOCKREV_SUPERVISOR_TARGET_IMAGE_REPO` 是否配置正确
 
 立即处理：
 
-1. 直接请求 `/supervisor/self-upgrade`，确认返回非 401。
-2. 若 401，仅修复 supervisor 路径的 Forward Auth 透传。
+1. 直接请求 `/supervisor/self-upgrade`，确认返回 `200`。
+2. 若 401，`forward` 下修复 supervisor 路径的 Forward Auth 透传，`oidc` 下核对 supervisor 与 API 是否共用同一份 `DOCKREV_DB_PATH` 与相同的 `DOCKREV_AUTH_OIDC_ISSUER`；若 403，说明身份已到达但不在 supervisor 的允许名单内，核对 `DOCKREV_AUTH_ALLOWED_USER` / `DOCKREV_AUTH_ALLOWED_GROUP`（`oidc` 下还需确认身份提供方下发了相应 claim）。
 3. 校验 `DOCKREV_IMAGE_REPO` 与 `DOCKREV_SUPERVISOR_TARGET_IMAGE_REPO` 是否一致。
 
 ## 6) Job 卡住 running

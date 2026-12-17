@@ -17,7 +17,7 @@ description: Production operations, backup/restore, and upgrade/rollback.
 - Anonymous liveness: `GET /api/health`, `GET /api/version`
 - Operator preflight: `GET /api/deploy-check/report`
 - Supervisor health: `GET /supervisor/health`
-- Anonymous `401 auth_required` on protected routes is expected in the transparent Forward Auth model; treat it as an application boundary signal, not a gateway outage.
+- Protected routes answer according to `DOCKREV_AUTH_MODE`: under `forward` and `oidc` a missing or unusable identity returns `401 auth_required` (`identity_missing` or `authz_config_missing`), and a confirmed identity that is not an administrator returns `403 forbidden` (`authz_not_administrator`); `public` produces no authentication conclusion. Treat these answers as an application boundary signal, not a gateway outage.
 
 ## Backup strategy
 

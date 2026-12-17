@@ -103,6 +103,8 @@ async fn test_state_with_compose_bin(
         auth_allowed_user: None,
         auth_allowed_group: None,
         auth_allow_anonymous_in_dev: true,
+        auth_scheme: crate::config::AuthScheme::Forward,
+        auth_oidc: None,
         self_upgrade_url: "/supervisor/".to_string(),
         dockrev_image_repo: "ghcr.io/ivanli-cn/dockrev".to_string(),
         webhook_secret: Some("secret".to_string()),
@@ -162,6 +164,7 @@ async fn test_state_with_compose_bin(
         deploy_check_refresh_worker,
         resource_hub,
         service_log_hub,
+        None,
     )
 }
 
@@ -181,6 +184,8 @@ async fn test_state(db_path: &str) -> Arc<AppState> {
         auth_allowed_user: None,
         auth_allowed_group: None,
         auth_allow_anonymous_in_dev: true,
+        auth_scheme: crate::config::AuthScheme::Forward,
+        auth_oidc: None,
         self_upgrade_url: "/supervisor/".to_string(),
         dockrev_image_repo: "ghcr.io/ivanli-cn/dockrev".to_string(),
         webhook_secret: Some("secret".to_string()),
@@ -243,6 +248,7 @@ async fn test_state(db_path: &str) -> Arc<AppState> {
         deploy_check_refresh_worker,
         resource_hub,
         service_log_hub,
+        None,
     )
 }
 
@@ -262,6 +268,8 @@ async fn test_state_auth_required(db_path: &str) -> Arc<AppState> {
         auth_allowed_user: None,
         auth_allowed_group: None,
         auth_allow_anonymous_in_dev: false,
+        auth_scheme: crate::config::AuthScheme::Forward,
+        auth_oidc: None,
         self_upgrade_url: "/supervisor/".to_string(),
         dockrev_image_repo: "ghcr.io/ivanli-cn/dockrev".to_string(),
         webhook_secret: Some("secret".to_string()),
@@ -323,6 +331,7 @@ async fn test_state_auth_required(db_path: &str) -> Arc<AppState> {
         deploy_check_refresh_worker,
         resource_hub,
         service_log_hub,
+        None,
     )
 }
 
@@ -347,6 +356,8 @@ async fn test_state_with_authz(
         auth_allowed_user: allowed_user.map(ToString::to_string),
         auth_allowed_group: allowed_group.map(ToString::to_string),
         auth_allow_anonymous_in_dev: allow_anonymous_in_dev,
+        auth_scheme: crate::config::AuthScheme::Forward,
+        auth_oidc: None,
         self_upgrade_url: "/supervisor/".to_string(),
         dockrev_image_repo: "ghcr.io/ivanli-cn/dockrev".to_string(),
         webhook_secret: Some("secret".to_string()),
@@ -408,6 +419,7 @@ async fn test_state_with_authz(
         deploy_check_refresh_worker,
         resource_hub,
         service_log_hub,
+        None,
     )
 }
 

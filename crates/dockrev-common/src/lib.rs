@@ -1,5 +1,8 @@
 use semver::Version;
 
+pub mod auth;
+pub mod auth_session;
+
 pub fn normalized_semver_from_oci_version(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed == "<no value>" {

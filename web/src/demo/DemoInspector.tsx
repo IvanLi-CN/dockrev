@@ -36,6 +36,7 @@ import {
   DEMO_NETWORK_OPTIONS,
   DEMO_PERSONA_OPTIONS,
   DEMO_SCENES,
+  DEMO_SCHEME_OPTIONS,
   DEMO_SLOW_DELAY_MS,
   buildDemoHref,
   clampDemoDelayMs,
@@ -48,6 +49,7 @@ import { readDemoInspectorLayout, resolveDemoInspectorTop, writeDemoInspectorLay
 import { resetDemoSession, selectDemoScene, updateDemoShareState, useDemoRuntime } from './store'
 import type {
   DemoAsyncCase,
+  DemoAuthScheme,
   DemoCleanupScenario,
   DemoManagementEventsMode,
   DemoMotionPreference,
@@ -223,9 +225,44 @@ function EnvironmentControls(props: {
           })}
         </ToggleGroup>
         <small className="demoInspectorSettingNote">
-          {shareState.persona === 'blocked'
-            ? '未命中 allowlist：所有 API 返回 401，控制台不可用。'
-            : '命中 allowlist：可使用全部功能。'}
+          {shareState.scheme === 'public'
+            ? '公开模式：模拟鉴权不生效，所有 API 可用。'
+            : shareState.persona === 'blocked'
+              ? '未命中 allowlist：所有 API 返回 403 forbidden，控制台不可用。'
+              : '命中 allowlist：可使用全部功能。'}
+        </small>
+      </div>
+
+      <div className="demoInspectorSetting">
+        <span className="demoInspectorSettingLabel">
+          <ShieldCheck aria-hidden="true" size={13} />
+          认证方案
+        </span>
+        <ToggleGroup
+          className="demoInspectorSegmented"
+          onValueChange={(value) => {
+            if (value) updateDemoShareState({ scheme: value as DemoAuthScheme })
+          }}
+          type="single"
+          value={shareState.scheme}
+          aria-label="认证方案"
+        >
+          {DEMO_SCHEME_OPTIONS.map((option) => (
+            <ToggleGroupItem
+              className="demoInspectorSegment"
+              key={option.value}
+              value={option.value}
+              size="sm"
+              variant="outline"
+              aria-label={option.label}
+              data-testid={`demo-scheme-${option.value}`}
+            >
+              {option.label}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+        <small className="demoInspectorSettingNote">
+          {DEMO_SCHEME_OPTIONS.find((option) => option.value === shareState.scheme)?.note ?? ''}
         </small>
       </div>
 

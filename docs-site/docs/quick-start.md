@@ -23,7 +23,8 @@ mkdir -p data
 cp ~/.docker/config.json data/docker-config.json
 # If you rely on Docker contexts, configure DOCKREV_DOCKER_CONFIG with a real config.json path instead of a renamed copy.
 
-docker compose up --build
+# 本地演示没有身份提供方，所以显式选择公开模式；生产用 forward（配 allowlist）或 oidc。
+DOCKREV_AUTH_MODE=public docker compose up --build
 ```
 
 访问入口：
@@ -60,13 +61,13 @@ bun run bootstrap:worktree
 ### 后端
 
 ```bash
-DOCKREV_HTTP_ADDR=127.0.0.1:50883 DOCKREV_DB_PATH=/tmp/dockrev.sqlite3 cargo run -p dockrev-api --bin dockrev
+DOCKREV_AUTH_MODE=public DOCKREV_HTTP_ADDR=127.0.0.1:50883 DOCKREV_DB_PATH=/tmp/dockrev.sqlite3 cargo run -p dockrev-api --bin dockrev
 ```
 
 ### Supervisor
 
 ```bash
-DOCKREV_SUPERVISOR_HTTP_ADDR=127.0.0.1:50884 cargo run -p dockrev-supervisor --bin dockrev-supervisor
+DOCKREV_AUTH_MODE=public DOCKREV_SUPERVISOR_HTTP_ADDR=127.0.0.1:50884 cargo run -p dockrev-supervisor --bin dockrev-supervisor
 ```
 
 ### 前端
@@ -86,4 +87,4 @@ bun run dev
 
 - 容器启动失败：`docker compose logs --tail=200`
 - API 不通：确认 `50883` 未被占用（`lsof -iTCP:50883 -sTCP:LISTEN -n -P`）
-- 页面 401：检查反向代理是否注入了 `X-Forwarded-User`（以及你配置的组头，如 `Remote-Groups`），并确认 Dockrev 允许的用户/组配置正确
+- 页面 401 / 403：按 `DOCKREV_AUTH_MODE` 排查——`forward` 检查入口代理是否注入了 `X-Forwarded-User`（以及组头，如 `Remote-Groups`），并确认 `DOCKREV_AUTH_ALLOWED_USER` / `DOCKREV_AUTH_ALLOWED_GROUP` 与当前身份匹配；`oidc` 检查登录会话与 allowlist；`public` 下不应出现认证拒绝

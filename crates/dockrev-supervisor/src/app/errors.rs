@@ -17,6 +17,14 @@ impl ApiError {
         }
     }
 
+    pub(crate) fn forbidden() -> Self {
+        Self {
+            status: StatusCode::FORBIDDEN,
+            code: "forbidden",
+            message: "forbidden".to_string(),
+        }
+    }
+
     pub(crate) fn invalid_argument(msg: impl Into<String>) -> Self {
         Self {
             status: StatusCode::BAD_REQUEST,

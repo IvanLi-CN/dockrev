@@ -11,11 +11,14 @@ export type DemoSceneId =
   | 'deploy-check'
 
 /**
- * Dockrev has a single authorization outcome: the forward-auth identity either
+ * Dockrev has a single authorization outcome: the current identity either
  * matches the allowlist or gets `401 auth_required`. There are no role tiers, so
  * the demo exposes exactly these two states.
  */
 export type DemoPersonaId = 'allowed' | 'blocked'
+
+/** The authentication scheme a deployment declares through DOCKREV_AUTH_MODE. */
+export type DemoAuthScheme = 'forward' | 'oidc' | 'public'
 
 /** Legacy share links used role-like personas; they map onto the real states. */
 export const LEGACY_PERSONA_MAP: Record<string, DemoPersonaId> = {
@@ -54,6 +57,7 @@ export type DemoCleanupScenario =
 export type DemoShareState = {
   sceneId: DemoSceneId
   persona: DemoPersonaId
+  scheme: DemoAuthScheme
   connection: DemoConnection
   delay: DemoDelayMode
   delayMs: number

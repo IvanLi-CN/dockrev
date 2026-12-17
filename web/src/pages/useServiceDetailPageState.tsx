@@ -613,7 +613,7 @@ export function useServiceDetailPageState(props: {
       } catch (e: unknown) {
         if (generation !== pageGenerationRef.current) return
         if (e instanceof ApiError) {
-          if (e.status === 401) setError('需要登录/鉴权（Forward Auth）')
+          if (e.status === 401) setError('需要登录或当前身份未获授权')
           else if (e.status === 409) {
             const details = e.details
             const existingJobId = conflictingJobId(e)
@@ -711,7 +711,7 @@ export function useServiceDetailPageState(props: {
         setNotice({ jobId: resp.jobId, kind: 'update' })
       } catch (e: unknown) {
         if (generation !== pageGenerationRef.current) return
-        if (e instanceof ApiError && e.status === 401) setError('需要登录/鉴权（Forward Auth）')
+        if (e instanceof ApiError && e.status === 401) setError('需要登录或当前身份未获授权')
         else if (e instanceof ApiError && e.status === 409) {
           setError('扫描结果已变化，请刷新并重新扫描后再更新')
           await requestRefresh()
@@ -791,7 +791,7 @@ export function useServiceDetailPageState(props: {
       } catch (e: unknown) {
         if (generation !== pageGenerationRef.current) return
         if (e instanceof ApiError) {
-          if (e.status === 401) setError('需要登录/鉴权（Forward Auth）')
+          if (e.status === 401) setError('需要登录或当前身份未获授权')
           else if (e.status === 409) {
             const existingJobId = conflictingJobId(e)
             if (existingJobId) {

@@ -22,7 +22,9 @@ mkdir -p data
 cp ~/.docker/config.json data/docker-config.json
 # If you rely on Docker contexts, configure DOCKREV_DOCKER_CONFIG with a real config.json path instead of a renamed copy.
 
-docker compose up --build
+# This local demo has no identity provider, so it declares public mode explicitly.
+# A production deployment uses forward with an allowlist, or oidc.
+DOCKREV_AUTH_MODE=public docker compose up --build
 ```
 
 Entry points:
@@ -30,6 +32,12 @@ Entry points:
 - UI: `http://127.0.0.1:50883/`
 - API health: `http://127.0.0.1:50883/api/health`
 - Supervisor: `http://127.0.0.1:50883/supervisor/`
+
+## If startup fails
+
+- Compose container failed: `docker compose logs --tail=200`
+- API unreachable: check that `50883` is free (`lsof -iTCP:50883 -sTCP:LISTEN -n -P`)
+- Page returns 401 or 403: check `DOCKREV_AUTH_MODE` - under `forward` the gateway must inject `X-Forwarded-User` (and a group header such as `Remote-Groups`) and the allowlist must match the current identity; under `oidc` check the login session and the allowlist; under `public` an authentication refusal should not appear at all.
 
 ## Installed app icon updates
 
@@ -62,13 +70,13 @@ bun run bootstrap:worktree
 ### Backend
 
 ```bash
-DOCKREV_HTTP_ADDR=127.0.0.1:50883 DOCKREV_DB_PATH=/tmp/dockrev.sqlite3 cargo run -p dockrev-api --bin dockrev
+DOCKREV_AUTH_MODE=public DOCKREV_HTTP_ADDR=127.0.0.1:50883 DOCKREV_DB_PATH=/tmp/dockrev.sqlite3 cargo run -p dockrev-api --bin dockrev
 ```
 
 ### Supervisor
 
 ```bash
-DOCKREV_SUPERVISOR_HTTP_ADDR=127.0.0.1:50884 cargo run -p dockrev-supervisor --bin dockrev-supervisor
+DOCKREV_AUTH_MODE=public DOCKREV_SUPERVISOR_HTTP_ADDR=127.0.0.1:50884 cargo run -p dockrev-supervisor --bin dockrev-supervisor
 ```
 
 ### Web UI

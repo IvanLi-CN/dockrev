@@ -13,6 +13,7 @@ use crate::{
 #[derive(Clone)]
 pub struct AppState {
     pub config: Config,
+    pub oidc: Option<Arc<crate::oidc::OidcProvider>>,
     pub db: Db,
     pub metrics: MetricsStore,
     pub operational_reads: OperationalReadModel,
@@ -46,6 +47,7 @@ impl AppState {
         deploy_check_refresh_worker: Arc<DeployCheckRefreshWorker>,
         resource_hub: Arc<RealtimeSamplerHub>,
         service_log_hub: Arc<ServiceLogHub>,
+        oidc: Option<Arc<crate::oidc::OidcProvider>>,
     ) -> Arc<Self> {
         let management_events = db.management_events();
         let lifecycle_observer = Arc::new(
@@ -54,6 +56,7 @@ impl AppState {
         );
         Arc::new(Self {
             config,
+            oidc,
             db,
             metrics,
             operational_reads,

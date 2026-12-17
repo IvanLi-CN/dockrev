@@ -707,6 +707,9 @@ export type IgnoreRule = {
   note?: string | null
 }
 
+/** The single authentication scheme a deployment declares through DOCKREV_AUTH_MODE. */
+export type AuthScheme = 'forward' | 'oidc' | 'public'
+
 export type SettingsResponse = {
   backup: {
     enabled: boolean
@@ -742,6 +745,7 @@ export type SettingsResponse = {
     }
   }
   auth: {
+    scheme: AuthScheme
     forwardHeaderName: string
     groupHeaderName: string
     allowAnonymousInDev: boolean
@@ -752,6 +756,9 @@ export type SettingsResponse = {
     currentGroups: string[]
     avatarUrl?: string | null
     matchedBy?: string | null
+    loginUrl?: string | null
+    logoutUrl?: string | null
+    identityProviderIssuer?: string | null
   }
   instance: {
     // Optional for backward compatibility with older servers.

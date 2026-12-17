@@ -40,12 +40,13 @@ import { AppShellStatusBanner } from "./components/AppShellStatusBanner";
 import { IconButton } from "./ui";
 import { ClipboardCheck, RefreshCw } from "lucide-react";
 import { shouldApplyUpdateOnPathnameNavigation } from "./pwaUpdateLifecycle";
+import { getSettings } from "./api";
 import {
   AUTH_RECOVERED_EVENT,
   AUTH_REQUIRED_EVENT,
-  getSettings,
-  type AuthRequiredDetails,
-} from "./api";
+  isAuthBlockConclusion,
+  type AuthFailure,
+} from "./authBoundary";
 import {
   hasActiveCoreFailure,
   hasCurrentStartupCoreFailure,
@@ -119,7 +120,7 @@ function pageTitle(route: Route): { title: string; pageSubtitle?: string } {
     case "settings":
       return {
         title: "系统设置",
-        pageSubtitle: "Forward Auth · 用户/组鉴权 · 通知配置 · 备份默认策略",
+        pageSubtitle: "身份与访问控制 · 通知配置 · 备份默认策略",
       };
     case "service":
       return {
@@ -211,9 +212,7 @@ export default function App() {
   const [deployCheckReport, setDeployCheckReport] = useState<
     import("./api").DeployCheckReportResponse | null
   >(null);
-  const [authFailure, setAuthFailure] = useState<AuthRequiredDetails | null>(
-    null,
-  );
+  const [authFailure, setAuthFailure] = useState<AuthFailure | null>(null);
   const [authIdentity, setAuthIdentity] = useState<TopbarAuthIdentity>(() =>
     buildFallbackTopbarAuthIdentity(),
   );
@@ -334,17 +333,19 @@ export default function App() {
     if (typeof window === "undefined") return;
 
     const onAuthRequired = (event: Event) => {
-      const detail = (
-        event as CustomEvent<{ details?: AuthRequiredDetails | null }>
-      ).detail;
-      const nextAuthFailure = detail?.details ?? null;
+      const detail = (event as CustomEvent<AuthFailure | undefined>).detail;
+      if (!detail || !isAuthBlockConclusion(detail.status, detail.code)) return;
+      const nextDetails = detail.details ?? null;
       authFailureActiveRef.current = true;
       authFailureVersionRef.current += 1;
-      setAuthFailure(nextAuthFailure);
-      if (nextAuthFailure) {
-        setAuthIdentity(
-          buildTopbarAuthIdentityFromAuthRequired(nextAuthFailure),
-        );
+      setAuthFailure({
+        status: detail.status,
+        code: detail.code,
+        message: detail.message,
+        details: nextDetails,
+      });
+      if (nextDetails) {
+        setAuthIdentity(buildTopbarAuthIdentityFromAuthRequired(nextDetails));
       } else {
         setAuthIdentity(buildFallbackTopbarAuthIdentity());
       }
@@ -482,7 +483,11 @@ export default function App() {
             {/* An unauthorized session has no console, so console-level stream
                 health is noise here; the authorization reason is the only fact
                 that matters. */}
-            <UnauthorizedPage authDetails={authFailure} />
+            <UnauthorizedPage
+              status={authFailure.status}
+              code={authFailure.code}
+              details={authFailure.details}
+            />
           </AppShell>
         </NotificationProvider>
       </DeployCheckProvider>

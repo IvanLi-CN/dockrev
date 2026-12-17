@@ -26,7 +26,20 @@ services:
       DOCKREV_DB_PATH: "/data/dockrev.sqlite3"
       DOCKREV_DOCKER_CONFIG: "/data/docker-config.json"
       DOCKREV_COMPOSE_BIN: "docker-compose"
-      DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV: "false"
+      DOCKREV_AUTH_MODE: "${DOCKREV_AUTH_MODE:-forward}"
+      # Identity sources for every scheme, passed through so this one file can run any of them.
+      # Empty values fall back to the binary's own defaults.
+      DOCKREV_AUTH_ALLOWED_USER: "${DOCKREV_AUTH_ALLOWED_USER:-}"
+      DOCKREV_AUTH_ALLOWED_GROUP: "${DOCKREV_AUTH_ALLOWED_GROUP:-}"
+      DOCKREV_AUTH_FORWARD_HEADER_NAME: "${DOCKREV_AUTH_FORWARD_HEADER_NAME:-}"
+      DOCKREV_AUTH_GROUP_HEADER_NAME: "${DOCKREV_AUTH_GROUP_HEADER_NAME:-}"
+      DOCKREV_AUTH_OIDC_ISSUER: "${DOCKREV_AUTH_OIDC_ISSUER:-}"
+      DOCKREV_AUTH_OIDC_CLIENT_ID: "${DOCKREV_AUTH_OIDC_CLIENT_ID:-}"
+      DOCKREV_AUTH_OIDC_CLIENT_SECRET: "${DOCKREV_AUTH_OIDC_CLIENT_SECRET:-}"
+      DOCKREV_AUTH_OIDC_REDIRECT_URL: "${DOCKREV_AUTH_OIDC_REDIRECT_URL:-}"
+      # This local compose has no identity provider in front. Keep it "false" and add an
+      # allowlist for a real deployment; set it "true" only for a local run.
+      DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV: "${DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV:-false}"
       DOCKREV_SELF_UPGRADE_URL: "/supervisor/"
       DOCKREV_IMAGE_REPO: "dockrev"
       DOCKREV_SUPERVISOR_STATE_PATH: "/supervisor-state/self-upgrade.json"
@@ -61,6 +74,18 @@ services:
       # For this local compose (image is dockrev:local), make auto-match work:
       DOCKREV_SUPERVISOR_TARGET_IMAGE_REPO: "dockrev"
       DOCKREV_SUPERVISOR_STATE_PATH: "/supervisor-state/self-upgrade.json"
+      DOCKREV_AUTH_MODE: "${DOCKREV_AUTH_MODE:-forward}"
+      # See the API comment: this topology has no identity source in front of it.
+      DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV: "${DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV:-false}"
+      # Shared with the API so the console can validate OIDC login sessions read-only.
+      DOCKREV_DB_PATH: "/data/dockrev.sqlite3"
+      # Required whenever DOCKREV_AUTH_MODE=oidc: a session minted by another issuer is refused.
+      DOCKREV_AUTH_OIDC_ISSUER: "${DOCKREV_AUTH_OIDC_ISSUER:-}"
+      # The console decides with the same allowlist, so oidc startup fails without one of them.
+      DOCKREV_AUTH_ALLOWED_USER: "${DOCKREV_AUTH_ALLOWED_USER:-}"
+      DOCKREV_AUTH_ALLOWED_GROUP: "${DOCKREV_AUTH_ALLOWED_GROUP:-}"
+      DOCKREV_AUTH_FORWARD_HEADER_NAME: "${DOCKREV_AUTH_FORWARD_HEADER_NAME:-}"
+      DOCKREV_AUTH_GROUP_HEADER_NAME: "${DOCKREV_AUTH_GROUP_HEADER_NAME:-}"
       DOCKREV_SUPERVISOR_COMPOSE_BIN: "docker-compose"
       # Option B (docker-socket-proxy):
       # DOCKREV_SUPERVISOR_DOCKER_HOST: "tcp://docker-socket-proxy:2375"

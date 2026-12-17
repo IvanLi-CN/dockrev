@@ -21,6 +21,12 @@ impl ApiError {
         Self::new(StatusCode::UNAUTHORIZED, "auth_required", "auth required")
     }
 
+    /// The identity is known but is not an administrator. Distinct from `auth_required`, which
+    /// means no acceptable identity at all.
+    pub fn forbidden() -> Self {
+        Self::new(StatusCode::FORBIDDEN, "forbidden", "forbidden")
+    }
+
     pub fn unauthorized() -> Self {
         Self::new(StatusCode::UNAUTHORIZED, "unauthorized", "unauthorized")
     }

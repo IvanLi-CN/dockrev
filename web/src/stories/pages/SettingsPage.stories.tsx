@@ -28,7 +28,7 @@ function preparePublicBaseUrlSuggestionStorage(mode: 'clear' | 'dismissed' = 'cl
 }
 
 function renderSettingsPage(
-  pageSubtitle = 'Forward Auth · 用户/组鉴权 · 通知配置 · 备份默认策略',
+  pageSubtitle = '身份与访问控制 · 通知配置 · 备份默认策略',
   options?: { publicBaseUrlSuggestion?: 'clear' | 'dismissed'; section?: SettingsSection },
 ) {
   preparePublicBaseUrlSuggestionStorage(options?.publicBaseUrlSuggestion ?? 'clear')
@@ -136,7 +136,7 @@ export const MobileAccountSubpage: Story = {
     dockrevApiScenario: 'settings-configured',
     viewport: { defaultViewport: 'mobile' },
   },
-  render: () => renderSettingsPage('Forward Auth · 用户/组鉴权', { section: 'account' }),
+  render: () => renderSettingsPage('身份与访问控制', { section: 'account' }),
 }
 
 export const ResourceMonitorCoordinator: Story = {

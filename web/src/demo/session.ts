@@ -5,7 +5,13 @@ import type {
   Fixture,
 } from '../mock/dockrevMockApi/shared'
 import { demoScene } from './scenes'
-import type { DemoMutationRecord, DemoSceneId, DemoSessionSnapshot, DemoShareState } from './types'
+import type {
+  DemoAuthScheme,
+  DemoMutationRecord,
+  DemoSceneId,
+  DemoSessionSnapshot,
+  DemoShareState,
+} from './types'
 
 export const DEMO_FIXTURE_STORAGE_KEY = 'dockrev:demo:fixture:v1'
 export const DEMO_MUTATIONS_STORAGE_KEY = 'dockrev:demo:mutations:v1'
@@ -86,28 +92,56 @@ function seedVersionService(next: Fixture) {
  * public base URL, webhook callback and the deploy-check summary all point at
  * the mock surface so a reviewer never mistakes a seeded value for their host.
  */
+function demoSchemeFields(scheme: DemoAuthScheme) {
+  switch (scheme) {
+    case 'oidc':
+      return {
+        scheme,
+        authorizationMode: 'user_or_group',
+        allowAnonymousInDev: false,
+        loginUrl: '/api/auth/login',
+        logoutUrl: '/api/auth/logout',
+        identityProviderIssuer: 'https://idp.demo.example.com/realms/dockrev',
+      }
+    case 'public':
+      return {
+        scheme,
+        authorizationMode: 'public_mode',
+        allowAnonymousInDev: false,
+        loginUrl: null,
+        logoutUrl: null,
+        identityProviderIssuer: null,
+      }
+    default:
+      return {
+        scheme,
+        authorizationMode: 'user_or_group',
+        allowAnonymousInDev: true,
+        loginUrl: null,
+        logoutUrl: null,
+        identityProviderIssuer: null,
+      }
+  }
+}
+
 export function applyDemoOverrides(fixture: Fixture, shareState: DemoShareState): Fixture {
   const next = cloneFixture(fixture)
   seedVersionService(next)
 
-  // Dockrev has one authorization outcome. `allowed` describes an identity that
-  // matched the allowlist; `blocked` describes one that did not, and the mock API
-  // answers it with the product's own `401 auth_required` instead of this model.
-  next.settings.auth = shareState.persona === 'allowed'
-    ? {
-        ...next.settings.auth,
-        currentUser: 'demo-operator',
-        currentGroups: ['dockrev-maintainers'],
-        matchedBy: 'group',
-        avatarUrl: null,
-      }
-    : {
-        ...next.settings.auth,
-        currentUser: 'demo-visitor',
-        currentGroups: [],
-        matchedBy: null,
-        avatarUrl: null,
-      }
+  // Dockrev has one authorization outcome per identity. `allowed` describes an
+  // identity that matched the allowlist; `blocked` describes one that did not, and
+  // the mock API answers it with the product's own `401 auth_required` instead of
+  // this model. Public mode declares that no identity is checked at all.
+  const scheme = shareState.scheme
+  const allowed = scheme !== 'public' && shareState.persona === 'allowed'
+  next.settings.auth = {
+    ...next.settings.auth,
+    ...demoSchemeFields(scheme),
+    currentUser: scheme === 'public' ? null : allowed ? 'demo-operator' : 'demo-visitor',
+    currentGroups: scheme === 'public' ? [] : allowed ? ['dockrev-maintainers'] : [],
+    matchedBy: scheme === 'public' ? 'public' : allowed ? 'group' : null,
+    avatarUrl: null,
+  }
 
   const demoBaseUrl = currentDemoBaseUrl()
   if (!demoBaseUrl) return next

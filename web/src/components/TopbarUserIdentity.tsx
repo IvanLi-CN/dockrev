@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ShieldCheck, UserRound } from 'lucide-react'
-import { Mono, Popover, PopoverContent, PopoverTrigger } from '../ui'
+import { signOutAndReload } from '../authBoundary'
+import { Button, Mono, Popover, PopoverContent, PopoverTrigger } from '../ui'
 import { buildFallbackTopbarAuthIdentity, type TopbarAuthIdentity } from '../topbarAuthIdentity'
 import { useHoverPinnedPopover } from './HoverPinnedPopover'
 
@@ -37,6 +38,14 @@ export function TopbarUserIdentity(props: {
   const { contentProps, open, triggerProps } = useHoverPinnedPopover({
     hoverEnabled: hoverCapable,
   })
+  const [signingOut, setSigningOut] = useState(false)
+  const showForwardRows = authIdentity.scheme === null || authIdentity.scheme === 'forward'
+
+  const signOut = async () => {
+    if (!authIdentity.logoutUrl || signingOut) return
+    setSigningOut(true)
+    await signOutAndReload(authIdentity.logoutUrl)
+  }
 
   return (
     <Popover open={open} onOpenChange={() => {}}>
@@ -115,18 +124,38 @@ export function TopbarUserIdentity(props: {
               <div className="label">命中方式</div>
               <div className="mono">{authIdentity.matchedBy}</div>
             </div>
-            <div className="kvRow">
-              <div className="label">用户头</div>
-              <div className="mono">
-                <Mono>{authIdentity.forwardHeaderName}</Mono>
+            {showForwardRows ? (
+              <div className="kvRow">
+                <div className="label">用户头</div>
+                <div className="mono">
+                  <Mono>{authIdentity.forwardHeaderName}</Mono>
+                </div>
               </div>
-            </div>
-            <div className="kvRow">
-              <div className="label">组头</div>
-              <div className="mono">
-                <Mono>{authIdentity.groupHeaderName}</Mono>
+            ) : null}
+            {showForwardRows ? (
+              <div className="kvRow">
+                <div className="label">组头</div>
+                <div className="mono">
+                  <Mono>{authIdentity.groupHeaderName}</Mono>
+                </div>
               </div>
-            </div>
+            ) : null}
+            {authIdentity.identityProviderIssuer ? (
+              <div className="kvRow">
+                <div className="label">身份提供方</div>
+                <div className="mono">{authIdentity.identityProviderIssuer}</div>
+              </div>
+            ) : null}
+            {authIdentity.logoutUrl ? (
+              <div className="kvRow">
+                <div className="label">登录会话</div>
+                <div className="mono">
+                  <Button variant="ghost" loading={signingOut} onClick={() => void signOut()}>
+                    登出
+                  </Button>
+                </div>
+              </div>
+            ) : null}
           </div>
 
         </PopoverContent>

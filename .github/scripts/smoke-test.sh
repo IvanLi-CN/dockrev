@@ -28,6 +28,7 @@ base_url="http://${addr}"
 
 export DOCKREV_HTTP_ADDR="${addr}"
 export DOCKREV_DB_PATH="${db_path}"
+export DOCKREV_AUTH_MODE="${DOCKREV_SMOKE_AUTH_MODE:-forward}"
 
 echo "[smoke] starting: ${DOCKREV_SMOKE_BIN} (addr=${addr})"
 "${DOCKREV_SMOKE_BIN}" >"${log_path}" 2>&1 &
@@ -56,6 +57,13 @@ if ! echo "${html}" | grep -qi "<!doctype html"; then
   exit 1
 fi
 echo "[smoke] ui ok"
+
+status="$(curl -s -o /dev/null -w '%{http_code}' "${base_url}/api/settings")"
+if [[ "${status}" != "401" ]]; then
+  echo "[smoke] GET /api/settings without an identity returned ${status}, expected 401" >&2
+  exit 1
+fi
+echo "[smoke] auth boundary ok"
 
 if [[ -n "${APP_EFFECTIVE_VERSION:-}" ]]; then
   ver_json="$(curl -fsS "${base_url}/api/version")"
