@@ -14,10 +14,26 @@ use crate::state::AppState;
 
 pub const CALLBACK_PATH: &str = "/api/auth/callback";
 
-pub async fn login(State(state): State<Arc<AppState>>) -> Result<Response, ApiError> {
+#[derive(Deserialize)]
+pub struct LoginQuery {
+    /// `switch=1` asks the provider for fresh credentials. The console can only end its own
+    /// session, so changing account has to start with the provider signing someone else in.
+    #[serde(default)]
+    switch: Option<String>,
+}
+
+pub async fn login(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<LoginQuery>,
+) -> Result<Response, ApiError> {
     let oidc = provider(&state)?;
+    let force_reauthentication = query
+        .switch
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"));
     let (url, login_state) = oidc
-        .begin_login()
+        .begin_login(force_reauthentication)
         .await
         .map_err(|error| identity_provider_unavailable(&state, error))?;
     let mut response = Redirect::to(&url).into_response();

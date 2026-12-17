@@ -80,7 +80,10 @@ pub fn needs_touch(last_seen_at: &str, at: OffsetDateTime) -> bool {
     })
 }
 
-/// Cutoff below which a row can be removed: past its absolute lifetime or past its idle window.
+/// Cutoff below which a row is past its idle window and can be removed.
+///
+/// Absolute expiry is enforced on read by `is_active`; a row past it becomes deletable through this
+/// cutoff once its idle window also lapses.
 pub fn idle_cutoff(at: OffsetDateTime) -> OffsetDateTime {
     at - time::Duration::seconds(SESSION_IDLE_SECONDS)
 }

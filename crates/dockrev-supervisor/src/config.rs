@@ -66,25 +66,25 @@ impl Config {
                 .parse::<AuthScheme>()
                 .map_err(anyhow::Error::msg)?,
             Err(_) => {
-                return Err(anyhow::anyhow!(
-                    "DOCKREV_AUTH_MODE must be set to one of: forward, oidc, public (an existing deployment that relied on the implicit Forward Auth path should set DOCKREV_AUTH_MODE=forward)"
-                ));
+                return Err(anyhow::anyhow!(dockrev_common::auth::missing_mode_message()));
             }
         };
         let auth_oidc_issuer = std::env::var("DOCKREV_AUTH_OIDC_ISSUER")
             .ok()
             .and_then(non_empty);
+        // Session validation reads the same database the API writes; it never calls the API, which
+        // is restarting exactly when this console must stay reachable.
+        let auth_db_path_env = std::env::var("DOCKREV_DB_PATH").ok().and_then(non_empty);
         validate_oidc_startup(
             auth_scheme,
             auth_allowed_user.as_deref(),
             auth_allowed_group.as_deref(),
             auth_oidc_issuer.as_deref(),
+            auth_db_path_env.as_deref(),
         )?;
-        // Session validation reads the same database the API writes; it never calls the API, which
-        // is restarting exactly when this console must stay reachable.
-        let auth_db_path = std::env::var("DOCKREV_DB_PATH")
+        let auth_db_path = auth_db_path_env
             .map(PathBuf::from)
-            .unwrap_or_else(|_| PathBuf::from("./data/dockrev.sqlite3"));
+            .unwrap_or_else(|| PathBuf::from("./data/dockrev.sqlite3"));
 
         let target_image_repo = std::env::var("DOCKREV_SUPERVISOR_TARGET_IMAGE_REPO")
             .unwrap_or_else(|_| "ghcr.io/ivanli-cn/dockrev".to_string());
@@ -213,13 +213,15 @@ fn normalize_base_path(input: &str) -> anyhow::Result<String> {
     Ok(out.to_string())
 }
 
-/// Refuses the two shapes in which the console would start healthy and then refuse every validated
-/// session: no allowlist to decide against, and no issuer to match the stored session against.
+/// Refuses the shapes in which the console would start healthy and then refuse every validated
+/// session: no allowlist to decide against, no issuer to match the stored session against, and no
+/// database declared to read the sessions from.
 fn validate_oidc_startup(
     scheme: AuthScheme,
     allowed_user: Option<&str>,
     allowed_group: Option<&str>,
     issuer: Option<&str>,
+    database: Option<&str>,
 ) -> anyhow::Result<()> {
     if scheme != AuthScheme::Oidc {
         return Ok(());
@@ -232,6 +234,11 @@ fn validate_oidc_startup(
     if issuer.is_none() {
         return Err(anyhow::anyhow!(
             "DOCKREV_AUTH_MODE=oidc requires DOCKREV_AUTH_OIDC_ISSUER so stored login sessions can be matched"
+        ));
+    }
+    if database.is_none() {
+        return Err(anyhow::anyhow!(
+            "DOCKREV_AUTH_MODE=oidc requires DOCKREV_DB_PATH: the default path inside this container is not the database the API writes"
         ));
     }
     Ok(())
@@ -248,24 +255,32 @@ mod tests {
     }
 
     #[test]
-    fn oidc_startup_requires_an_allowlist_and_the_issuer() {
+    fn oidc_startup_requires_an_allowlist_the_issuer_and_the_database() {
         let issuer = Some("https://idp.test");
+        let database = Some("/data/dockrev.sqlite3");
         let missing_allowlist =
-            validate_oidc_startup(AuthScheme::Oidc, None, None, issuer).unwrap_err();
+            validate_oidc_startup(AuthScheme::Oidc, None, None, issuer, database).unwrap_err();
         assert!(missing_allowlist.to_string().contains("ALLOWED_USER"));
 
         let missing_issuer =
-            validate_oidc_startup(AuthScheme::Oidc, Some("alice"), None, None).unwrap_err();
+            validate_oidc_startup(AuthScheme::Oidc, Some("alice"), None, None, database)
+                .unwrap_err();
         assert!(missing_issuer.to_string().contains("OIDC_ISSUER"));
 
-        validate_oidc_startup(AuthScheme::Oidc, Some("alice"), None, issuer).unwrap();
-        validate_oidc_startup(AuthScheme::Oidc, None, Some("ops"), issuer).unwrap();
+        // A path that is merely defaulted can point at a database the API never writes, so the
+        // console would answer every validated session with an internal error.
+        let missing_database =
+            validate_oidc_startup(AuthScheme::Oidc, Some("alice"), None, issuer, None).unwrap_err();
+        assert!(missing_database.to_string().contains("DOCKREV_DB_PATH"));
+
+        validate_oidc_startup(AuthScheme::Oidc, Some("alice"), None, issuer, database).unwrap();
+        validate_oidc_startup(AuthScheme::Oidc, None, Some("ops"), issuer, database).unwrap();
     }
 
     #[test]
     fn forward_and_public_start_without_any_oidc_configuration() {
         for scheme in [AuthScheme::Forward, AuthScheme::Public] {
-            validate_oidc_startup(scheme, None, None, None).unwrap();
+            validate_oidc_startup(scheme, None, None, None, None).unwrap();
         }
     }
 }

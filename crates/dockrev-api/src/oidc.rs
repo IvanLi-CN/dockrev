@@ -25,6 +25,9 @@ use tokio::sync::RwLock;
 use crate::config::OidcConfig;
 
 const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a failed discovery is remembered. `/api/auth/login` is unauthenticated, so a broken
+/// provider must not become one outbound request per attempt.
+const DISCOVERY_RETRY_AFTER: Duration = Duration::from_secs(30);
 const LOGIN_ATTEMPT_TTL: Duration = Duration::from_secs(10 * 60);
 const MAX_LOGIN_ATTEMPTS: usize = 128;
 const CLOCK_LEEWAY_SECONDS: i64 = 60;
@@ -105,6 +108,7 @@ pub struct OidcProvider {
     config: OidcConfig,
     http: reqwest::Client,
     discovery: RwLock<Option<Arc<DiscoveryDocument>>>,
+    discovery_failed_at: Mutex<Option<Instant>>,
     signing_keys: RwLock<Option<Arc<Vec<Jwk>>>>,
     keys_fetched_at: Mutex<Option<Instant>>,
     attempts: Mutex<HashMap<String, PendingLogin>>,
@@ -123,6 +127,7 @@ impl OidcProvider {
             config,
             http,
             discovery: RwLock::new(None),
+            discovery_failed_at: Mutex::new(None),
             signing_keys: RwLock::new(None),
             keys_fetched_at: Mutex::new(None),
             attempts: Mutex::new(HashMap::new()),
@@ -137,14 +142,39 @@ impl OidcProvider {
     ///
     /// The state is returned as well so the caller can bind it to the browser: a callback captured
     /// from another browser must not be able to install that browser's identity here.
-    pub async fn begin_login(&self) -> anyhow::Result<(String, String)> {
+    ///
+    /// `force_reauthentication` makes the provider ask for credentials again. Dockrev can only end
+    /// its own session, so switching account has to come from the provider; without this hint it
+    /// signs the same subject straight back in.
+    pub async fn begin_login(
+        &self,
+        force_reauthentication: bool,
+    ) -> anyhow::Result<(String, String)> {
         let document = self.discovery().await?;
         let state = random_token()?;
         let nonce = random_token()?;
         let pkce_verifier = random_token()?;
         let challenge = URL_SAFE_NO_PAD
             .encode(digest::digest(&digest::SHA256, pkce_verifier.as_bytes()).as_ref());
+        let url = self.authorization_url(
+            &document,
+            &state,
+            &nonce,
+            &challenge,
+            force_reauthentication,
+        )?;
+        self.remember_attempt(state.clone(), nonce, pkce_verifier)?;
+        Ok((url, state))
+    }
 
+    fn authorization_url(
+        &self,
+        document: &DiscoveryDocument,
+        state: &str,
+        nonce: &str,
+        challenge: &str,
+        force_reauthentication: bool,
+    ) -> anyhow::Result<String> {
         let mut scopes = vec!["openid", "profile", "email"];
         if self.config.request_groups_scope {
             scopes.push("groups");
@@ -157,13 +187,17 @@ impl OidcProvider {
             .append_pair("client_id", &self.config.client_id)
             .append_pair("redirect_uri", &self.config.redirect_url)
             .append_pair("scope", &scopes.join(" "))
-            .append_pair("state", &state)
-            .append_pair("nonce", &nonce)
-            .append_pair("code_challenge", &challenge)
+            .append_pair("state", state)
+            .append_pair("nonce", nonce)
+            .append_pair("code_challenge", challenge)
             .append_pair("code_challenge_method", "S256");
+        if force_reauthentication {
+            url.query_pairs_mut()
+                .append_pair("prompt", "login")
+                .append_pair("max_age", "0");
+        }
 
-        self.remember_attempt(state.clone(), nonce, pkce_verifier)?;
-        Ok((url.to_string(), state))
+        Ok(url.to_string())
     }
 
     pub async fn complete_login(&self, code: &str, state: &str) -> anyhow::Result<LoginIdentity> {
@@ -188,17 +222,21 @@ impl OidcProvider {
             .await
             .context("exchange the authorization code")?;
         let status = response.status();
-        let body: TokenResponseBody = response
-            .json()
+        let body = response
+            .text()
             .await
-            .context("decode the token endpoint response")?;
+            .context("read the token endpoint response")?;
         if !status.is_success() {
-            let reason = body
-                .error_description
-                .or(body.error)
+            // An error body is not a token response, so decoding it strictly would replace the
+            // rejection with a parse failure and hide the reason the provider gave.
+            let reason = serde_json::from_str::<TokenResponseBody>(&body)
+                .ok()
+                .and_then(|parsed| parsed.error_description.or(parsed.error))
                 .unwrap_or_else(|| status.to_string());
             anyhow::bail!("identity provider rejected the authorization code: {reason}");
         }
+        let body: TokenResponseBody =
+            serde_json::from_str(&body).context("decode the token endpoint response")?;
         let id_token = body
             .id_token
             .ok_or_else(|| anyhow::anyhow!("identity provider returned no ID token"))?;
@@ -216,6 +254,34 @@ impl OidcProvider {
         if let Some(document) = self.discovery.read().await.as_ref() {
             return Ok(Arc::clone(document));
         }
+        if let Some(failed_at) = self.failed_discovery_at()
+            && failed_at.elapsed() < DISCOVERY_RETRY_AFTER
+        {
+            anyhow::bail!("identity provider discovery failed moments ago; retry shortly");
+        }
+        let document = match self.fetch_discovery().await {
+            Ok(document) => {
+                if let Ok(mut slot) = self.discovery_failed_at.lock() {
+                    *slot = None;
+                }
+                document
+            }
+            Err(error) => {
+                if let Ok(mut slot) = self.discovery_failed_at.lock() {
+                    *slot = Some(Instant::now());
+                }
+                return Err(error);
+            }
+        };
+        let mut guard = self.discovery.write().await;
+        Ok(Arc::clone(guard.get_or_insert(Arc::new(document))))
+    }
+
+    fn failed_discovery_at(&self) -> Option<Instant> {
+        self.discovery_failed_at.lock().ok().and_then(|at| *at)
+    }
+
+    async fn fetch_discovery(&self) -> anyhow::Result<DiscoveryDocument> {
         let issuer = self.config.issuer.trim_end_matches('/');
         let url = format!("{issuer}/.well-known/openid-configuration");
         let document: DiscoveryDocument = self
@@ -237,9 +303,7 @@ impl OidcProvider {
                 self.config.issuer
             );
         }
-        let document = Arc::new(document);
-        let mut guard = self.discovery.write().await;
-        Ok(Arc::clone(guard.get_or_insert(document)))
+        Ok(document)
     }
 
     async fn signing_keys(&self, refresh: bool) -> anyhow::Result<Arc<Vec<Jwk>>> {
@@ -595,6 +659,57 @@ fn decode_fixed<const N: usize>(raw: &str) -> Option<[u8; N]> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn test_provider() -> OidcProvider {
+        OidcProvider::new(OidcConfig {
+            issuer: "https://idp.test".to_string(),
+            client_id: "dockrev".to_string(),
+            client_secret: "secret".to_string(),
+            redirect_url: "https://dockrev.test/api/auth/callback".to_string(),
+            user_claim: "preferred_username".to_string(),
+            groups_claim: "groups".to_string(),
+            request_groups_scope: true,
+        })
+        .expect("test provider")
+    }
+
+    fn test_document() -> DiscoveryDocument {
+        DiscoveryDocument {
+            issuer: "https://idp.test".to_string(),
+            authorization_endpoint: "https://idp.test/authorize".to_string(),
+            token_endpoint: "https://idp.test/token".to_string(),
+            jwks_uri: "https://idp.test/keys".to_string(),
+        }
+    }
+
+    #[test]
+    fn the_authorization_url_forces_reauthentication_only_when_asked() {
+        let provider = test_provider();
+        let document = test_document();
+        let pairs = |force: bool| {
+            let raw = provider
+                .authorization_url(&document, "state-1", "nonce-1", "challenge-1", force)
+                .unwrap();
+            url::Url::parse(&raw)
+                .unwrap()
+                .query_pairs()
+                .into_owned()
+                .collect::<HashMap<String, String>>()
+        };
+
+        let plain = pairs(false);
+        assert_eq!(plain["state"], "state-1");
+        assert_eq!(plain["nonce"], "nonce-1");
+        assert_eq!(plain["code_challenge"], "challenge-1");
+        assert_eq!(plain["code_challenge_method"], "S256");
+        assert_eq!(plain["scope"], "openid profile email groups");
+        assert!(!plain.contains_key("prompt"));
+        assert!(!plain.contains_key("max_age"));
+
+        let forced = pairs(true);
+        assert_eq!(forced["prompt"], "login");
+        assert_eq!(forced["max_age"], "0");
+    }
 
     /// Deterministic RS256 vector: the RSA modulus of a throwaway 2048-bit key, and a JWT it signed.
     const TEST_MODULUS_B64: &str = "pH6fsYQ4h1mObt_Sjkh8-jJYHHg4d9DKb7XlC-eoD2Rfvx39sVHZe2BSBu-T3MopgpiCYgx81DtH0t7Ria3ZJs05gs5WCoSf6ACWAnngrIAMXxnS2qo1qjAk7mqm5xyogvVUrZGjXeNyKrJaig18b93QSsRQKmhsFGDIbOAptc_TTM4UYrFmrPXauOq7USDgSXhbKKIZUzo7xozASKta8UBs62st7FlLaLiW6c2iSXqvFAjuaLItK3hYGeOR6WDWZ9GZLFShUShsR0DIQ5jYpdqzfKsUnDkHTgPGB8tlVEDDXWoF1q3szKgClAdQhauECke27BOoBLxbVaUJzC-AEQ";

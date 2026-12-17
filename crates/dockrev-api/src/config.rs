@@ -539,9 +539,7 @@ fn auth_scheme_from_env() -> anyhow::Result<AuthScheme> {
 /// behavior.
 fn auth_scheme_from_value(raw: Option<&str>) -> anyhow::Result<AuthScheme> {
     let Some(raw) = raw else {
-        return Err(anyhow::anyhow!(
-            "DOCKREV_AUTH_MODE must be set to one of: forward, oidc, public (an existing deployment that relied on the implicit Forward Auth path should set DOCKREV_AUTH_MODE=forward)"
-        ));
+        return Err(anyhow::anyhow!(dockrev_common::auth::missing_mode_message()));
     };
     raw.trim().parse::<AuthScheme>().map_err(anyhow::Error::msg)
 }

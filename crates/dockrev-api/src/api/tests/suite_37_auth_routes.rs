@@ -114,7 +114,9 @@ async fn login_routes_exist_only_under_oidc() {
         assert_eq!(callback.status(), 404);
 
         // Unknown POST paths all answer the same way, so matching that control proves the logout
-        // route is absent instead of merely refusing this one request.
+        // route is absent instead of merely refusing this one request. The status alone cannot: the
+        // guarded handlers answer 404 themselves when no provider is configured, while an unmatched
+        // path answers 405 with no body, so only the body tells the two apart.
         let unknown = app
             .clone()
             .oneshot(
@@ -137,8 +139,17 @@ async fn login_routes_exist_only_under_oidc() {
             )
             .await
             .unwrap();
-        assert_eq!(logout.status(), unknown.status());
         assert!(logout.headers().get("set-cookie").is_none());
+        let logout_status = logout.status();
+        let unknown_status = unknown.status();
+        let logout_body = axum::body::to_bytes(logout.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let unknown_body = axum::body::to_bytes(unknown.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(logout_status, unknown_status);
+        assert_eq!(logout_body, unknown_body);
     }
 }
 

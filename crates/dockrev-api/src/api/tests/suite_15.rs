@@ -683,6 +683,9 @@ async fn oidc_session_authorizes_without_forward_headers() {
             Request::builder()
                 .method("GET")
                 .uri("/api/settings")
+                // The allowlisted user's own header proves the session is the only identity
+                // source: a fallback to the forwarded headers would authorize this request.
+                .header("X-Forwarded-User", "alice")
                 .body(Body::empty())
                 .unwrap(),
         )

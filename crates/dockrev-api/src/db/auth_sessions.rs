@@ -110,9 +110,11 @@ WHERE token_hash = ?1
 
     /// Drops sessions that are past their idle window; the absolute lifetime is enforced on read.
     ///
-    /// The comparison runs on the stored text, and two RFC 3339 values inside the same second can
-    /// order by their subsecond digits. The window is cleanup only - the read path parses the stamps
-    /// - so the worst case is a dead row surviving a fraction of a second longer.
+    /// The comparison runs on the stored text, and two RFC 3339 values inside the same second order
+    /// by their subsecond digits: a stamp that carries a fraction sorts before one that does not, so
+    /// the text order can be wrong in either direction within that second. The window is cleanup
+    /// only and the read path parses the stamps, so the worst case is a dead row surviving, or a live
+    /// row being dropped, by less than a second at the boundary.
     pub async fn delete_idle_auth_sessions(&self, idle_cutoff: &str) -> anyhow::Result<usize> {
         let idle_cutoff = idle_cutoff.to_string();
         self.call(move |conn| {

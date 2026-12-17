@@ -42,6 +42,16 @@ impl FromStr for AuthScheme {
     }
 }
 
+/// The message an absent declaration must produce.
+///
+/// Both binaries read the same variable and the upgrade case is the common one, so the text that
+/// tells an operator to declare what they already had lives beside the values it names.
+pub fn missing_mode_message() -> String {
+    format!(
+        "{AUTH_MODE_ENV} must be set to one of: forward, oidc, public (an existing deployment that relied on the implicit Forward Auth path should set {AUTH_MODE_ENV}=forward)"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
