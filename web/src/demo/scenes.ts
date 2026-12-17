@@ -6,6 +6,7 @@ import type {
   DemoAuthScheme,
   DemoCleanupScenario,
   DemoConnection,
+  DemoDataVolume,
   DemoDelayMode,
   DemoManagementEventsMode,
   DemoMotionPreference,
@@ -133,6 +134,13 @@ export const DEMO_CLEANUP_OPTIONS: ReadonlyArray<{ value: DemoCleanupScenario; l
 export const DEMO_CLEANUP_SCENARIOS: readonly DemoCleanupScenario[] = DEMO_CLEANUP_OPTIONS.map(
   (option) => option.value,
 )
+
+export const DEMO_DATA_VOLUME_OPTIONS: ReadonlyArray<{ value: DemoDataVolume; label: string; note: string }> = [
+  { value: 'sample', label: '示例数据', note: '每个场景自带的最小数据集，讲清一屏。' },
+  { value: 'realistic', label: '真实规模', note: '再叠加 6 个 Stack、25 个服务、23 个任务，用来看列表与面板在真实体量下的样子。' },
+]
+
+export const DEMO_DATA_VOLUMES: readonly DemoDataVolume[] = DEMO_DATA_VOLUME_OPTIONS.map((option) => option.value)
 
 /** Slow mode adds one fixed, documented latency on top of the mock's own timing. */
 export const DEMO_SLOW_DELAY_MS = 1500
@@ -269,6 +277,7 @@ export function defaultDemoEnvironment(sceneId: DemoSceneId) {
     delay: 'normal' as const,
     delayMs: DEMO_SLOW_DELAY_MS,
     motion: 'system' as const,
+    volume: 'sample' as const,
   }
 }
 
@@ -325,6 +334,7 @@ export function readDemoShareState(url: URL, session?: DemoShareState | null): D
     asyncCase: normalizeFromList(url.searchParams.get('d_case'), DEMO_ASYNC_CASES, defaults.asyncCase),
     events: normalizeFromList(url.searchParams.get('d_events'), DEMO_EVENTS_MODES, defaults.events),
     cleanup: normalizeFromList(url.searchParams.get('d_cleanup'), DEMO_CLEANUP_SCENARIOS, defaults.cleanup),
+    volume: normalizeFromList(url.searchParams.get('d_volume'), DEMO_DATA_VOLUMES, defaults.volume),
     controlsHidden: url.searchParams.get('d_controls') === 'hidden',
   }
 }
@@ -355,6 +365,7 @@ export function applyDemoShareStateToSearchParams(params: URLSearchParams, state
   if (!sameValue(state.asyncCase, defaults.asyncCase)) params.set('d_case', state.asyncCase)
   if (!sameValue(state.events, defaults.events)) params.set('d_events', state.events)
   if (!sameValue(state.cleanup, defaults.cleanup)) params.set('d_cleanup', state.cleanup)
+  if (!sameValue(state.volume, defaults.volume)) params.set('d_volume', state.volume)
   if (state.controlsHidden) params.set('d_controls', 'hidden')
 }
 
