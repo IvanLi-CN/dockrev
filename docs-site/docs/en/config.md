@@ -15,7 +15,7 @@ description: Runtime configuration reference for Dockrev API and Supervisor.
 6. `DOCKREV_SUPERVISOR_STATE_PATH` on durable storage
 7. `DOCKREV_IMAGE_REPO` matching the image repo you actually deploy
 
-`DOCKREV_AUTH_MODE=oidc` additionally requires `DOCKREV_AUTH_OIDC_ISSUER`, `DOCKREV_AUTH_OIDC_CLIENT_ID`, `DOCKREV_AUTH_OIDC_CLIENT_SECRET`, and `DOCKREV_AUTH_OIDC_REDIRECT_URL`; the supervisor also needs `DOCKREV_DB_PATH` pointing at the shared database.
+`DOCKREV_AUTH_MODE=oidc` additionally requires `DOCKREV_AUTH_OIDC_ISSUER`, `DOCKREV_AUTH_OIDC_CLIENT_ID`, `DOCKREV_AUTH_OIDC_CLIENT_SECRET`, and `DOCKREV_AUTH_OIDC_REDIRECT_URL`; the supervisor also needs `DOCKREV_DB_PATH` pointing at the shared database and the same `DOCKREV_AUTH_OIDC_ISSUER`.
 
 ## API core config (`dockrev-api`)
 
@@ -82,10 +82,11 @@ When a runtime digest is already known, Docker Hub manifest checks use `HEAD` fi
 | `DOCKREV_SUPERVISOR_BASE_PATH` | `/supervisor` | Mounted base path |
 | `DOCKREV_AUTH_MODE` | required | Auth scheme; must match the API |
 | `DOCKREV_DB_PATH` | `./data/dockrev.sqlite3` | Shared SQLite database; under `oidc` the supervisor validates login sessions read-only |
+| `DOCKREV_AUTH_OIDC_ISSUER` | required for `oidc` | must equal the API's issuer; a session recorded under any other issuer is refused |
 | `DOCKREV_AUTH_FORWARD_HEADER_NAME` | `X-Forwarded-User` | Supervisor Forward Auth user header name |
 | `DOCKREV_AUTH_GROUP_HEADER_NAME` | `Remote-Groups` | Supervisor Forward Auth group header name |
-| `DOCKREV_AUTH_ALLOWED_USER` | empty | Single allowed Supervisor username |
-| `DOCKREV_AUTH_ALLOWED_GROUP` | empty | Single allowed Supervisor group |
+| `DOCKREV_AUTH_ALLOWED_USER` | empty | Single allowed Supervisor username; under `oidc` at least one of the pair is required |
+| `DOCKREV_AUTH_ALLOWED_GROUP` | empty | Single allowed Supervisor group; under `oidc` at least one of the pair is required |
 | `DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV` | `false` | Dev escape hatch for forward only; ignored in oidc and public mode |
 | `DOCKREV_SUPERVISOR_TARGET_IMAGE_REPO` | `ghcr.io/ivanli-cn/dockrev` | Target image repo for self-upgrade |
 | `DOCKREV_SUPERVISOR_TARGET_CONTAINER_ID` | empty | Override auto-matched container |

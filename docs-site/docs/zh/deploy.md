@@ -101,7 +101,7 @@ DOCKREV_AUTH_ALLOWED_GROUP=ops
 
 ### 路由边界
 
-- **公共匿名 API**：`GET /api/health`、`GET /api/version`、`/api/webhooks/*`
+- **公共匿名 API**：`GET /api/health`、`GET /api/version`、`/api/webhooks/*`；`DOCKREV_AUTH_MODE=oidc` 下另有 `GET /api/auth/login`、`GET /api/auth/callback`、`POST /api/auth/logout`
 - **受保护 API**：除上述外的全部 `/api/**`，包括 `GET /api/deploy-check/report`
 - **受保护 UI / Supervisor**：全部 SPA 业务路由、`/supervisor/*`
 - **Webhook 校验**：仍由 Dockrev 自己处理，不依赖网关 ACL

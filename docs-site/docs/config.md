@@ -15,7 +15,7 @@ description: Dockrev API 与 Supervisor 运行参数说明。
 6. `DOCKREV_SUPERVISOR_STATE_PATH`（指向持久卷）
 7. `DOCKREV_IMAGE_REPO`（与你实际部署的 Dockrev 镜像仓库一致）
 
-`DOCKREV_AUTH_MODE=oidc` 时还必须配置 `DOCKREV_AUTH_OIDC_ISSUER`、`DOCKREV_AUTH_OIDC_CLIENT_ID`、`DOCKREV_AUTH_OIDC_CLIENT_SECRET`、`DOCKREV_AUTH_OIDC_REDIRECT_URL`；supervisor 还需要 `DOCKREV_DB_PATH` 指向同一份数据库。
+；supervisor 还需要 `DOCKREV_DB_PATH` 指向同一份数据库，以及取值相同的 `DOCKREV_AUTH_OIDC_ISSUER`。
 
 ## API 核心配置（`dockrev-api`）
 
@@ -83,10 +83,11 @@ description: Dockrev API 与 Supervisor 运行参数说明。
 | `DOCKREV_SUPERVISOR_BASE_PATH` | `/supervisor` | 挂载路径 |
 | `DOCKREV_AUTH_MODE` | 必填 | 认证方案，必须与 API 一致 |
 | `DOCKREV_DB_PATH` | `./data/dockrev.sqlite3` | 指向 API 共用的同一份 SQLite；`oidc` 下只读校验登录会话 |
+| `DOCKREV_AUTH_OIDC_ISSUER` | 必填（`oidc`） | 必须与 API 的取值一致；会话记录的 issuer 不一致时 supervisor 一律拒绝该会话 |
 | `DOCKREV_AUTH_FORWARD_HEADER_NAME` | `X-Forwarded-User` | Supervisor 读取的 Forward Auth 用户头名 |
 | `DOCKREV_AUTH_GROUP_HEADER_NAME` | `Remote-Groups` | Supervisor 读取的 Forward Auth 组头名 |
-| `DOCKREV_AUTH_ALLOWED_USER` | 空 | Supervisor 允许的单个用户名 |
-| `DOCKREV_AUTH_ALLOWED_GROUP` | 空 | Supervisor 允许的单个组名 |
+| `DOCKREV_AUTH_ALLOWED_USER` | 空 | Supervisor 允许的单个用户名；`oidc` 下与 `_GROUP` 至少配置一项 |
+| `DOCKREV_AUTH_ALLOWED_GROUP` | 空 | Supervisor 允许的单个组名；`oidc` 下与 `_USER` 至少配置一项 |
 | `DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV` | `false` | 仅 `forward` 生效的开发期逃生口；`oidc` 与 `public` 模式下忽略 |
 | `DOCKREV_SUPERVISOR_TARGET_IMAGE_REPO` | `ghcr.io/ivanli-cn/dockrev` | 自升级目标镜像仓库 |
 | `DOCKREV_SUPERVISOR_TARGET_CONTAINER_ID` | 空 | 覆盖自动匹配容器 |

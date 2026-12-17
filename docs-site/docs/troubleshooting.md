@@ -11,7 +11,7 @@ description: Dockrev 常见问题的定位路径与修复建议。
 
 - 认证方案是否与意图一致（`DOCKREV_AUTH_MODE`）
 - `forward`：是否注入了 `DOCKREV_AUTH_FORWARD_HEADER_NAME` 指定的用户头，启用组鉴权时是否同时注入了 `DOCKREV_AUTH_GROUP_HEADER_NAME` 指定的组头
-- `oidc`：登录会话是否仍然有效，supervisor 是否与 API 共用同一个 `DOCKREV_DB_PATH`
+- `oidc`：登录会话是否仍然有效，supervisor 是否与 API 共用同一个 `DOCKREV_DB_PATH` 与相同的 `DOCKREV_AUTH_OIDC_ISSUER`
 - `DOCKREV_AUTH_ALLOWED_USER` / `DOCKREV_AUTH_ALLOWED_GROUP` 是否与当前身份匹配
 
 立即处理：
@@ -75,13 +75,13 @@ description: Dockrev 常见问题的定位路径与修复建议。
 排查项：
 
 - `/supervisor/self-upgrade` 是否可达
-- `forward` 下 Forward Auth 是否同时传到 supervisor 路径；`oidc` 下 supervisor 的 `DOCKREV_DB_PATH` 是否指向与 API 相同的数据库
+- `forward` 下 Forward Auth 是否同时传到 supervisor 路径；`oidc` 下 supervisor 的 `DOCKREV_DB_PATH` 与 `DOCKREV_AUTH_OIDC_ISSUER` 是否与 API 一致
 - `DOCKREV_SUPERVISOR_TARGET_IMAGE_REPO` 是否配置正确
 
 立即处理：
 
 1. 直接请求 `/supervisor/self-upgrade`，确认返回非 401。
-2. 若 401，`forward` 下修复 supervisor 路径的 Forward Auth 透传，`oidc` 下核对 supervisor 与 API 是否共用同一份 `DOCKREV_DB_PATH`。
+2. 若 401，`forward` 下修复 supervisor 路径的 Forward Auth 透传，`oidc` 下核对 supervisor 与 API 是否共用同一份 `DOCKREV_DB_PATH` 与相同的 `DOCKREV_AUTH_OIDC_ISSUER`。
 3. 校验 `DOCKREV_IMAGE_REPO` 与 `DOCKREV_SUPERVISOR_TARGET_IMAGE_REPO` 是否一致。
 
 ## 6) Job 卡住 running

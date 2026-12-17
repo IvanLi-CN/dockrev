@@ -13,9 +13,10 @@ This page documents every HTTP route exposed in:
 ## Authentication model
 
 - **Public**: no auth header required.
-- **Protected**: the identity source follows `DOCKREV_AUTH_MODE` — `forward` reads the trusted headers the ingress forwards, `oidc` reads the Dockrev login session, and `public` produces no identity at all. The allowlist decision is the same in all three, and the refusal is always `401 auth_required` or `403 forbidden`.
+- **Protected**: the identity source follows `DOCKREV_AUTH_MODE` — `forward` reads the trusted headers the ingress forwards, `oidc` reads the Dockrev login session, and `public` produces no identity and applies no allowlist; `forward` and `oidc` decide identically, and the refusal is `401 auth_required` or `403 forbidden`.
 - **Forward Auth (`DOCKREV_AUTH_MODE=forward`)**: the ingress may forward trusted identity headers from the upstream auth system, but Dockrev still decides whether a protected route returns data or `401 auth_required`.
 - **Dockrev authorization**: Dockrev reads `DOCKREV_AUTH_ALLOWED_USER` and `DOCKREV_AUTH_ALLOWED_GROUP`; each accepts a single value, and matching either one is enough when both are set. Requests without an acceptable identity return `401 auth_required`, while a confirmed identity that is not an administrator returns `403 forbidden`; under `DOCKREV_AUTH_MODE=oidc` the same boundary is decided from the Dockrev login session instead of headers.
+- **Refusals**: the status columns of the protected tables list the common outcomes; `403 forbidden` blocks every feature exactly like `401 auth_required`.
 - **Webhook Secret**: requires `X-Dockrev-Webhook-Secret` matching server config.
 - **GitHub Signature**: requires `X-Hub-Signature-256`, `X-GitHub-Event`, and `X-GitHub-Delivery`.
 
@@ -125,7 +126,18 @@ None of the three routes checks an identity: login must stay reachable anonymous
 | POST | `/api/github-packages/targets/add` | Protected | Add target input (repo/owner) | `200` `400` `401` |
 | POST | `/api/github-packages/targets/remove` | Protected | Remove target input | `200` `400` `401` |
 | POST | `/api/github-packages/resolve` | Protected | Resolve input to repo candidates | `200` `400` `401` `422` |
+| GET | `/api/github-packages/webhook/overview` | Protected | Aggregated GHCR webhook state (repos + jobs) | `200` `401` |
+| GET | `/api/github-packages/webhook/deliveries/events` | Protected | GHCR webhook delivery inbox as an event stream (SSE) | `200` `401` |
+| POST | `/api/github-packages/webhook/sync-all` | Protected | Refresh every tracked repo's webhook state (reuses an unfinished job) | `200` `400` `401` |
+| POST | `/api/github-packages/webhook/sync-repo` | Protected | Refresh one repo's webhook state (reuses an unfinished job for that repo) | `200` `400` `401` `404` `409` |
 | POST | `/api/github-packages/sync` | Protected | Sync webhook state with GitHub | `200` `400` `401` |
+
+#### GHCR webhook deliveries SSE
+
+- `GET /api/github-packages/webhook/deliveries/events` answers `text/event-stream` with the fixed event names `github_packages_delivery_event` and `github_packages_delivery_events_error`.
+- Resume with the `afterId` query or `Last-Event-ID`; the server uses the larger of the two as its cursor.
+- Without a cursor it tail-follows: it starts at the newest delivery event id and streams only events that arrive afterwards.
+- After a delivery or error event, re-request the inbox list so paging, filters, and the summary stay consistent.
 
 ### 8) Web Push / Webhooks / Deploy checks
 

@@ -33,6 +33,12 @@ Entry points:
 - API health: `http://127.0.0.1:50883/api/health`
 - Supervisor: `http://127.0.0.1:50883/supervisor/`
 
+## If startup fails
+
+- Compose container failed: `docker compose logs --tail=200`
+- API unreachable: check that `50883` is free (`lsof -iTCP:50883 -sTCP:LISTEN -n -P`)
+- Page returns 401: check `DOCKREV_AUTH_MODE` — under `forward` the gateway must inject `X-Forwarded-User` (and a group header such as `Remote-Groups`), under `oidc` the login session and the allowlist must match, and under `public` an authentication refusal should not appear at all.
+
 ## Installed app icon updates
 
 Dockrev keeps the Web App Manifest `id`, `scope`, and `start_url` stable for an installation. Manifest regular/maskable icons and browser favicons are published at content-hashed URLs, while the HTML, manifest, and service worker are revalidated. The product page uses the Manifest as its only install-icon metadata source: it neither declares an `apple-touch-icon` link nor publishes a root `apple-touch-icon*.png` fallback. A new build can therefore deliver new icon bytes without changing the installed app identity or relying on a reinstall as the normal update path.

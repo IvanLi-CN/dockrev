@@ -135,7 +135,7 @@ Environment variables (API):
 - `DOCKREV_AUTH_MODE` (required) the single identity source a deployment accepts: `forward`, `oidc`, or `public`; unset or invalid values fail startup
 - `DOCKREV_AUTH_FORWARD_HEADER_NAME` (default `X-Forwarded-User`) trusted Forward Auth user header (`forward` only)
 - `DOCKREV_AUTH_GROUP_HEADER_NAME` (default `Remote-Groups`) trusted Forward Auth group header (`forward` only)
-- `DOCKREV_AUTH_ALLOWED_USER` / `DOCKREV_AUTH_ALLOWED_GROUP` (optional) single-value allowlist shared by `forward` and `oidc`; multiple administrators come from a group
+- `DOCKREV_AUTH_ALLOWED_USER` / `DOCKREV_AUTH_ALLOWED_GROUP` (optional for `forward`; at least one is required for `oidc`) single-value allowlist shared by both; multiple administrators come from a group
 - `DOCKREV_AUTH_OIDC_ISSUER` / `_CLIENT_ID` / `_CLIENT_SECRET` / `_REDIRECT_URL` (required for `oidc`) discovery issuer, client credentials, and the exact `/api/auth/callback` URL registered at the identity provider
 - `DOCKREV_AUTH_OIDC_USER_CLAIM` / `_GROUPS_CLAIM` (default `preferred_username` / `groups`) OIDC claims read as the username and groups
 - `DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV` (default `false`) development escape hatch for `forward` deployments without an allowlist; ignored in `oidc` and `public` mode
@@ -164,6 +164,7 @@ Environment variables (Supervisor):
 - `DOCKREV_SUPERVISOR_BASE_PATH` (default `/supervisor`)
 - `DOCKREV_AUTH_MODE` (required) the same single scheme as the API; unset or invalid values fail startup
 - `DOCKREV_DB_PATH` (default `./data/dockrev.sqlite3`) the API database the console validates login sessions against
+- `DOCKREV_AUTH_OIDC_ISSUER` (required for `oidc`) must equal the API's issuer; a session minted by any other issuer is refused
 - `DOCKREV_SUPERVISOR_TARGET_IMAGE_REPO` (default `ghcr.io/ivanli-cn/dockrev`)
 - `DOCKREV_SUPERVISOR_TARGET_CONTAINER_ID` (optional) override auto-match
 - `DOCKREV_SUPERVISOR_TARGET_COMPOSE_PROJECT` / `DOCKREV_SUPERVISOR_TARGET_COMPOSE_SERVICE` / `DOCKREV_SUPERVISOR_TARGET_COMPOSE_FILES` (optional overrides)

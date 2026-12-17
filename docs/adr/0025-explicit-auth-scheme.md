@@ -35,31 +35,31 @@ ADR 0023 已经固定了产品语义：鉴权只有"已授权"与"未授权"两�
 
 ### OIDC
 
-10. 配置面为 `DOCKREV_AUTH_OIDC_ISSUER`（走 discovery）、`_CLIENT_ID`、`_CLIENT_SECRET`、`_REDIRECT_URL`（必填）。scope 为 `openid profile email`，配置了允许组时再加 `groups`。
-11. 回调地址不从实例公开地址推导：公开地址存在数据库设置里，首次启动为空，推导失败的表现是身份提供方侧 `redirect_uri` 不匹配。
+11. 配置面为 `DOCKREV_AUTH_OIDC_ISSUER`（走 discovery）、`_CLIENT_ID`、`_CLIENT_SECRET`、`_REDIRECT_URL`（必填）。scope 为 `openid profile email`，配置了允许组时再加 `groups`。
+12. 回调地址不从实例公开地址推导：公开地址存在数据库设置里，首次启动为空，推导失败的表现是身份提供方侧 `redirect_uri` 不匹配。
 
 ### 登录会话
 
-12. 会话由 Dockrev 自身持有，存于主 SQLite 的 `auth_sessions` 表；令牌只存 SHA-256 摘要，明文仅出现在 Cookie 中。
-13. Cookie 为 `HttpOnly; Secure; SameSite=Lax`；绝对有效期 7 天，空闲 12 小时失效，滑动续期；登出删除记录并清除 Cookie。
-14. 服务重启不使会话失效。自升级期间 Dockrev 正在重启，清空会话会让 supervisor 控制台在最需要它的窗口里拒人。
+13. 会话由 Dockrev 自身持有，存于主 SQLite 的 `auth_sessions` 表；令牌只存 SHA-256 摘要，明文仅出现在 Cookie 中。登录流程另带一个浏览器限定的 `dockrev_login_state` Cookie（`Path=/api/auth`，10 分钟有效）：回调必须带回相同取值，否则返回 `400 oidc_login_state_mismatch`——被抓取的 `(code, state)` 不能用来在别人的浏览器里安装攻击者的身份。
+14. Cookie 为 `HttpOnly; Secure; SameSite=Lax`；绝对有效期 7 天，空闲 12 小时失效，滑动续期；登出删除记录并清除 Cookie。
+15. 服务重启不使会话失效。自升级期间 Dockrev 正在重启，清空会话会让 supervisor 控制台在最需要它的窗口里拒人。
 
 ### 结论与阻断
 
-15. "已认证但不是管理员"是独立结论：`403`，`code` 为 `forbidden`，`reason` 为 `authz_not_administrator`。它与 `401 auth_required` 严格区分，但共用同一套全局阻断链路。
-16. 前端只阻断 `401 auth_required` 与 `403 forbidden` 两种结论；其余错误仍是页面级错误。
+16. "已认证但不是管理员"是独立结论：`403`，`code` 为 `forbidden`，`reason` 为 `authz_not_administrator`。它与 `401 auth_required` 严格区分，但共用同一套全局阻断链路。
+17. 前端只阻断 `401 auth_required` 与 `403 forbidden` 两种结论；其余错误仍是页面级错误。
 
 ### Supervisor
 
-17. `MODE=oidc` 下 supervisor 只读打开同一个 SQLite 验证会话；`MODE=forward` 下行为不变，仍只读请求头。supervisor 不回调 API 验证：自升级时 API 正在重启。
+18. `MODE=oidc` 下 supervisor 只读打开同一个 SQLite 验证会话；`MODE=forward` 下行为不变，仍只读请求头。会话记录里的 issuer 必须与 `DOCKREV_AUTH_OIDC_ISSUER` 一致，所以该变量在 supervisor 同样必填；supervisor 不回调 API 验证：自升级时 API 正在重启。
 
 ### 自检
 
-18. 两项鉴权检查改为方案无关的 id（`core.auth_authorization_config`、`core.auth_request_authorization`），行为不变，仍 `required: false`，不会把实例判成核心故障。不为"代理头被无条件信任"新增状态或开关：声明 `forward` 本身就是信任声明。
+19. 两项鉴权检查改为方案无关的 id（`core.auth_authorization_config`、`core.auth_request_authorization`），行为不变，仍 `required: false`，不会把实例判成核心故障。不为"代理头被无条件信任"新增状态或开关：声明 `forward` 本身就是信任声明。
 
 ### 契约变更定级
 
-19. `version-impact-record` 新增 `runtime-config` 契约类目；本次变更在该类目下记为 `major`，因为 `DOCKREV_AUTH_MODE` 必填使所有已部署实例升级后不改配置就无法启动。实际版本号仍由 release `target` 决定。
+20. `version-impact-record` 新增 `runtime-config` 契约类目；本次变更在该类目下记为 `major`，因为 `DOCKREV_AUTH_MODE` 必填使所有已部署实例升级后不改配置就无法启动。实际版本号仍由 release `target` 决定。
 
 ## Considered Options
 
@@ -84,12 +84,13 @@ ADR 0023 已经固定了产品语义：鉴权只有"已授权"与"未授权"两�
 ## Verification
 
 - 未设置 `DOCKREV_AUTH_MODE` 时进程启动失败，报错包含变量名与三个合法取值。
-- `MODE=forward`：命中允许用户或组的请求返回 200；其余 `401 auth_required`。
+- `MODE=forward`：命中允许用户或组的请求返回 200；没有身份时 `401 auth_required`，身份已确认但不在名单内时 `403 forbidden`。
 - `MODE=oidc`：未带会话的请求 `401`；完成一次登录后同一浏览器可用；认证成功但不在名单内的身份 `403 forbidden`；登出后立即 `401`。
 - `MODE=public`：任意请求可用，`/api/settings` 的 `authorizationMode` 为 `public_mode`，顶栏显示来源为公开模式。
 - `MODE=oidc` 下重启 Dockrev 后既有会话仍有效；自升级期间 supervisor 页面可达且鉴权结论与 API 一致。
-- `MODE=oidc` 未配置允许名单时进程启动失败，报错指出缺少的变量。
+- `MODE=oidc` 未配置允许名单或 `DOCKREV_AUTH_OIDC_ISSUER` 时启动失败，报错指出缺少的变量；API 与 supervisor 都如此。
 - 一次登录换取会话的 token 请求用标准 Base64 携带客户端凭据；严格实现的 token 端点可以接受。
+- 没有 `dockrev_login_state` Cookie、或它与回调 `state` 不一致的请求返回 `400`，且不消耗授权码。
 - 前端对 `401 auth_required` 与 `403 forbidden` 都渲染阻断页，且文案随方案变化。
 
 ## References

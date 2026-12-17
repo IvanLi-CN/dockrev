@@ -99,7 +99,7 @@ Under `oidc`, the callback URL registered at the provider is exactly `<public or
 
 ### Route boundary
 
-- **Anonymous public API**: `GET /api/health`, `GET /api/version`, `/api/webhooks/*`
+- **Anonymous public API**: `GET /api/health`, `GET /api/version`, `/api/webhooks/*`; under `DOCKREV_AUTH_MODE=oidc` add `GET /api/auth/login`, `GET /api/auth/callback`, and `POST /api/auth/logout`
 - **Protected API**: every other `/api/**`, including `GET /api/deploy-check/report`
 - **Protected UI / Supervisor**: all business SPA routes and `/supervisor/*`
 - **Webhook validation**: still handled inside Dockrev

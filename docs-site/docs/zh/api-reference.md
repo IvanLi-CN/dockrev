@@ -13,9 +13,10 @@ description: Dockrev API 与 Supervisor API 的全量接口清单。
 ## 鉴权模型
 
 - **公开接口**：无需认证头。
-- **受保护接口**：身份来源由 `DOCKREV_AUTH_MODE` 决定——`forward` 读入口代理透传的可信头，`oidc` 读 Dockrev 登录会话，`public` 不产生身份；三者的 allowlist 判定相同，拒绝结论统一为 `401 auth_required` 或 `403 forbidden`。
+- **受保护接口**：身份来源由 `DOCKREV_AUTH_MODE` 决定——`forward` 读入口代理透传的可信头，`oidc` 读 Dockrev 登录会话，`public` 不产生身份也不做 allowlist 判定。`forward` 与 `oidc` 的 allowlist 判定相同，拒绝结论为 `401 auth_required` 或 `403 forbidden`。
 - **Forward Auth（`DOCKREV_AUTH_MODE=forward`）**：入口代理可透传来自身份提供方的可信用户/组头；Dockrev 仍自行决定受保护接口是返回数据还是 `401 auth_required`。
 - **Dockrev 鉴权**：Dockrev 读取 `DOCKREV_AUTH_ALLOWED_USER` 与 `DOCKREV_AUTH_ALLOWED_GROUP`；两者各只接受一个值，同时配置时命中任意一个即可通过。没有可接受身份的请求返回 `401 auth_required`，身份已确认但不是管理员的请求返回 `403 forbidden`；`DOCKREV_AUTH_MODE=oidc` 下同一道边界由 Dockrev 的登录会话决定，而不是请求头。
+- **拒绝结论**：本页受保护接口表的状态码列按常见情形列出；`403 forbidden` 与 `401 auth_required` 一样会阻断全部功能。
 - **Webhook Secret**：`X-Dockrev-Webhook-Secret` 必须与服务端配置一致。
 - **GitHub Signature**：`X-Hub-Signature-256` + `X-GitHub-Event` + `X-GitHub-Delivery`。
 
@@ -130,7 +131,18 @@ description: Dockrev API 与 Supervisor API 的全量接口清单。
 | POST | `/api/github-packages/targets/add` | 受保护 | 添加 target（repo/owner 输入） | `200` `400` `401` |
 | POST | `/api/github-packages/targets/remove` | 受保护 | 删除 target | `200` `400` `401` |
 | POST | `/api/github-packages/resolve` | 受保护 | 解析 repo/owner 输入并返回仓库候选 | `200` `400` `401` `422` |
+| GET | `/api/github-packages/webhook/overview` | 受保护 | GHCR webhook 状态聚合（repo + job） | `200` `401` |
+| GET | `/api/github-packages/webhook/deliveries/events` | 受保护 | GHCR webhook 收件箱事件流（SSE） | `200` `401` |
+| POST | `/api/github-packages/webhook/sync-all` | 受保护 | 触发全量 webhook 状态同步（复用未完成任务） | `200` `400` `401` |
+| POST | `/api/github-packages/webhook/sync-repo` | 受保护 | 触发单仓库 webhook 状态同步（同仓库未完成任务复用） | `200` `400` `401` `404` `409` |
 | POST | `/api/github-packages/sync` | 受保护 | 与 GitHub webhook 状态同步 | `200` `400` `401` |
+
+#### GHCR webhook deliveries SSE
+
+- `GET /api/github-packages/webhook/deliveries/events` 返回 `text/event-stream`，事件名固定为 `github_packages_delivery_event` 与 `github_packages_delivery_events_error`。
+- 支持 query `afterId` 与 `Last-Event-ID` 续传；服务端取两者最大值作为 cursor。
+- 未提供 cursor 时，默认 tail-follow：从当前最新 delivery event id 开始，仅追随后续新事件。
+- 建议前端在收到 delivery 事件或 error 事件后重新请求当前收件箱列表，以保持分页、筛选和 summary 一致。
 
 ### 8) Web Push / Webhooks / Deploy checks
 
