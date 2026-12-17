@@ -471,26 +471,13 @@ export default function App() {
 
   if (authFailure) {
     return (
-      <DeployCheckProvider report={deployCheckReport}>
-        <NotificationProvider>
-          <AppShell
-            route={route}
-            title={resolvedHead.title}
-            pageSubtitle={resolvedHead.pageSubtitle}
-            topActions={null}
-            authIdentity={authIdentity}
-          >
-            {/* An unauthorized session has no console, so console-level stream
-                health is noise here; the authorization reason is the only fact
-                that matters. */}
-            <UnauthorizedPage
-              status={authFailure.status}
-              code={authFailure.code}
-              details={authFailure.details}
-            />
-          </AppShell>
-        </NotificationProvider>
-      </DeployCheckProvider>
+      // A blocked visitor has no console: the shell would render navigation to pages this
+      // visitor cannot open, so the authorization conclusion stands alone.
+      <UnauthorizedPage
+        status={authFailure.status}
+        code={authFailure.code}
+        details={authFailure.details}
+      />
     );
   }
 

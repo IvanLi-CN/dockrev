@@ -12,10 +12,12 @@ export type DemoSceneId =
 
 /**
  * Dockrev has a single authorization outcome: the current identity either
- * matches the allowlist or gets `401 auth_required`. There are no role tiers, so
- * the demo exposes exactly these two states.
+ * matches the allowlist or is refused. A refusal has two causes worth reviewing:
+ * no identity at all (`401 auth_required`) and a confirmed identity outside the
+ * allowlist (`403 forbidden`). There are no role tiers, so the demo offers
+ * exactly these three states.
  */
-export type DemoPersonaId = 'allowed' | 'blocked'
+export type DemoPersonaId = 'allowed' | 'anonymous' | 'blocked'
 
 /** The authentication scheme a deployment declares through DOCKREV_AUTH_MODE. */
 export type DemoAuthScheme = 'forward' | 'oidc' | 'public'

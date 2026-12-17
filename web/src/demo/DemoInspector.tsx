@@ -72,7 +72,15 @@ const THEME_OPTIONS: ReadonlyArray<{ value: ThemePreference; label: string; Icon
 
 const PERSONA_ICONS: Record<DemoPersonaId, typeof UserRound> = {
   allowed: UserRound,
+  anonymous: UserRound,
   blocked: ShieldCheck,
+}
+
+function personaNote(scheme: DemoAuthScheme, persona: DemoPersonaId): string {
+  if (scheme === 'public') return '公开模式：模拟鉴权不生效，所有 API 可用。'
+  if (persona === 'anonymous') return '没有登录会话：所有 API 返回 401 auth_required，未授权页提供登录入口。'
+  if (persona === 'blocked') return '未命中 allowlist：所有 API 返回 403 forbidden，控制台不可用。'
+  return '命中 allowlist：可使用全部功能。'
 }
 
 function readMobile(): boolean {
@@ -226,11 +234,7 @@ function EnvironmentControls(props: {
           })}
         </ToggleGroup>
         <small className="demoInspectorSettingNote">
-          {shareState.scheme === 'public'
-            ? '公开模式：模拟鉴权不生效，所有 API 可用。'
-            : shareState.persona === 'blocked'
-              ? '未命中 allowlist：所有 API 返回 403 forbidden，控制台不可用。'
-              : '命中 allowlist：可使用全部功能。'}
+          {personaNote(shareState.scheme, shareState.persona)}
         </small>
       </div>
 

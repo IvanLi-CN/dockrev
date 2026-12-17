@@ -118,7 +118,10 @@ function installEnvironmentPolicy() {
 
     // Authorization outranks connectivity: a blocked visitor must see the real
     // 401 gate, never a simulated network failure or a half-rendered console.
-    const blocked = environment?.persona === 'blocked' && environment.scheme !== 'public'
+    const blocked =
+      environment != null &&
+      environment.persona !== 'allowed' &&
+      environment.scheme !== 'public'
     if (environment && !blocked && isProductRequest(urlPath)) {
       if (environment.connection === 'offline') {
         throw new TypeError('Failed to fetch')
@@ -170,9 +173,12 @@ export async function installDemoRuntime(
   installDockrevMockApi(demoScene(shareState.sceneId).fixtureScenario, {
     // A blocked visitor must hit the product's real rejection path, not a passed route.
     authz:
-      shareState.persona === 'blocked'
-        ? { state: 'blocked', reason: 'authz_not_administrator' }
-        : { state: 'allowed' },
+      shareState.persona === 'allowed'
+        ? { state: 'allowed' }
+        : {
+            state: 'blocked',
+            reason: shareState.persona === 'anonymous' ? 'identity_missing' : 'authz_not_administrator',
+          },
     cleanupScenario: shareState.cleanup,
     githubReleasesByServiceId: DEMO_GITHUB_RELEASES_BY_SERVICE_ID,
     initialFixture,
