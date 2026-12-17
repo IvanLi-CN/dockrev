@@ -171,7 +171,7 @@ export async function installDemoRuntime(
     // A blocked visitor must hit the product's real rejection path, not a passed route.
     authz:
       shareState.persona === 'blocked'
-        ? { state: 'blocked', reason: 'identity_missing' }
+        ? { state: 'blocked', reason: 'authz_not_administrator' }
         : { state: 'allowed' },
     cleanupScenario: shareState.cleanup,
     githubReleasesByServiceId: DEMO_GITHUB_RELEASES_BY_SERVICE_ID,

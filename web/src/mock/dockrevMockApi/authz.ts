@@ -47,6 +47,7 @@ export function mockAuthzRejection(
           reason: authz.reason,
           message: REASON_MESSAGE[authz.reason],
           loginUrl: auth?.loginUrl ?? null,
+          logoutUrl: auth?.logoutUrl ?? null,
           forwardHeaderName: auth?.forwardHeaderName ?? 'X-Forwarded-User',
           groupHeaderName: auth?.groupHeaderName ?? 'Remote-Groups',
           allowedUserMasked: auth?.allowedUserMasked ?? null,

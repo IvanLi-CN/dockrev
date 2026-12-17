@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { apiFetch, type SettingsResponse } from '../src/api'
 import {
   AUTH_REQUIRED_EVENT,
+  authNavigationUrl,
   isAnonymousPublicApiRequest,
   isAuthBlockConclusion,
   type AuthFailure,
@@ -127,6 +128,7 @@ describe('global auth block transport', () => {
           scheme: 'oidc',
           reason: 'authz_not_administrator',
           loginUrl: '/api/auth/login',
+          logoutUrl: '/api/auth/logout',
           currentUser: 'bob',
           currentGroups: ['ops'],
           allowedGroupMasked: 'dockrev-admins',
@@ -202,9 +204,10 @@ describe('unauthorized page follows the declared scheme', () => {
         details={{
           scheme: 'oidc',
           reason: 'authz_not_administrator',
-          // The server sends the login URL with both conclusions; only a missing identity may
-          // offer the action, so a 403 must render without it.
+          // The server sends both paths with both conclusions; a confirmed non-administrator can
+          // only start over by ending the session, never by signing in again.
           loginUrl: '/api/auth/login',
+          logoutUrl: '/api/auth/logout',
           currentUser: 'bob',
           currentGroups: ['ops'],
           allowedGroupMasked: 'dockrev-admins',
@@ -218,8 +221,19 @@ describe('unauthorized page follows the declared scheme', () => {
     expect(html).toContain('https://idp.example.com/realms/dockrev')
     expect(html).toContain('bob')
     expect(html).toContain('重新加载')
+    // Ending the session is the only way out of a confirmed non-administrator block.
+    expect(html).toContain('登出并更换账号')
     expect(html).not.toContain('用户头')
     expect(html).not.toContain('使用身份提供方登录')
+  })
+
+  test('authNavigationUrl keeps navigation on this origin', () => {
+    expect(authNavigationUrl('/api/auth/login')).toBe('/api/auth/login')
+    // The URL parser folds a backslash into a slash and drops control characters, so a leading
+    // single slash is not by itself a same-origin destination.
+    expect(authNavigationUrl('/\\evil.test')).toBeNull()
+    expect(authNavigationUrl('/\t/evil.test')).toBeNull()
+    expect(authNavigationUrl('//evil.test')).toBeNull()
   })
 
   test('authz_config_missing names the missing allowlist under every scheme', () => {

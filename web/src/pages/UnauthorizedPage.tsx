@@ -1,4 +1,4 @@
-import { authNavigationUrl, type AuthRequiredDetails } from '../authBoundary'
+import { authNavigationUrl, signOutAndReload, type AuthRequiredDetails } from '../authBoundary'
 import type { AuthScheme } from '../api/types'
 import { authSchemeLabel, normalizeAuthScheme } from '../authScheme'
 import { Button } from '../ui'
@@ -56,6 +56,9 @@ export function UnauthorizedPage(props: {
   // the server sends the login URL with both conclusions, so only the missing-identity case offers
   // the action.
   const loginTarget = props.status === 403 ? null : authNavigationUrl(auth?.loginUrl)
+  // A confirmed identity that is not an administrator cannot be fixed by signing in again with
+  // the same account, so the only way out is ending the session and starting over.
+  const logoutTarget = props.status === 403 ? (auth?.logoutUrl ?? null) : null
 
   return (
     <div className="deployWelcomeRoot">
@@ -121,6 +124,11 @@ export function UnauthorizedPage(props: {
             {loginTarget ? (
               <Button variant="primary" onClick={() => window.location.assign(loginTarget)}>
                 使用身份提供方登录
+              </Button>
+            ) : null}
+            {logoutTarget ? (
+              <Button variant="primary" onClick={() => void signOutAndReload(logoutTarget)}>
+                登出并更换账号
               </Button>
             ) : null}
             <Button variant="ghost" onClick={() => window.location.reload()}>

@@ -12,6 +12,7 @@ export type AuthRequiredDetails = {
   message?: string
   scheme?: AuthScheme
   loginUrl?: string | null
+  logoutUrl?: string | null
   identityProviderIssuer?: string | null
   forwardHeaderName?: string
   groupHeaderName?: string
@@ -43,11 +44,26 @@ export function isAuthBlockConclusion(status?: number | null, code?: string | nu
   return (status === 401 && code === 'auth_required') || (status === 403 && code === 'forbidden')
 }
 
+/** Only plain path characters: no backslash, tab, newline, or `//` authority form. */
+const SAME_ORIGIN_PATH = /^\/[\w\-./~]*$/
+
+/**
+ * A server-declared same-origin path, or null. A leading `/` alone is not enough: the URL parser
+ * folds `\\` into `/` and drops tabs and newlines, so `/\evil.test` or `/\t/evil.test` would
+ * otherwise leave the origin.
+ */
+function sameOriginPath(path: string | null | undefined): string | null {
+  const trimmed = (path ?? '').trim()
+  if (!trimmed.startsWith('//') && SAME_ORIGIN_PATH.test(trimmed)) return trimmed
+  return null
+}
+
 /** Absolute browser destination for a server-declared auth path. */
 export function authNavigationUrl(path: string | null | undefined): string | null {
   const trimmed = (path ?? '').trim()
   if (!trimmed) return null
-  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return `${API_BASE}${trimmed}`
+  const relative = sameOriginPath(trimmed)
+  if (relative) return `${API_BASE}${relative}`
   if (/^https?:\/\//i.test(trimmed)) return trimmed
   return null
 }
@@ -85,6 +101,7 @@ function asAuthRequiredDetails(details: unknown): AuthRequiredDetails | null {
     message: typeof details.message === 'string' ? details.message : undefined,
     scheme: normalizeDetailsScheme(details.scheme),
     loginUrl: nullableString(details.loginUrl),
+    logoutUrl: nullableString(details.logoutUrl),
     identityProviderIssuer: nullableString(details.identityProviderIssuer),
     forwardHeaderName: typeof details.forwardHeaderName === 'string' ? details.forwardHeaderName : undefined,
     groupHeaderName: typeof details.groupHeaderName === 'string' ? details.groupHeaderName : undefined,
@@ -141,8 +158,8 @@ export function dispatchAuthRecovered() {
  * when the deployment exposes no logout path at all.
  */
 async function postAuthLogout(logoutUrl: string | null | undefined): Promise<boolean> {
-  const target = (logoutUrl ?? '').trim()
-  if (!target.startsWith('/') || target.startsWith('//')) return false
+  const target = sameOriginPath(logoutUrl)
+  if (!target) return false
   await fetch(`${API_BASE}${target}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

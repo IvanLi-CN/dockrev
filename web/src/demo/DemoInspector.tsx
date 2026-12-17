@@ -228,7 +228,7 @@ function EnvironmentControls(props: {
           {shareState.scheme === 'public'
             ? '公开模式：模拟鉴权不生效，所有 API 可用。'
             : shareState.persona === 'blocked'
-              ? '未命中 allowlist：所有 API 返回 401，控制台不可用。'
+              ? '未命中 allowlist：所有 API 返回 403 forbidden，控制台不可用。'
               : '命中 allowlist：可使用全部功能。'}
         </small>
       </div>
