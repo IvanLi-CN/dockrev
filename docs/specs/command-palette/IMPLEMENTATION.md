@@ -10,6 +10,7 @@
 - `commandPalette/catalogCommands.tsx` 负责按需拉取目录（`getHomepageNav`，60 秒缓存，面板打开时才请求）并绑定真实动作。
 - `commandPalette/baseCommands.tsx` 提供外壳命令：五个主导航、八个设置分区、队列工具入口、主题三态与 PWA 控制、按当前路由派生的上下文跳转。
 - `commandPalette/CommandPalette.tsx` 实现两级列表、面包屑返回、禁用原因、异步执行状态与错误页脚；顶层 `Dialog` 仅在打开时挂载对话框，状态随关闭重置。根层级经 `buildGroups` 按分组顺序分块，二级层级直接渲染文件夹返回的数组，不再分组，因此行序由目录决定。
+- 行尾 `CommandItem.hint` 只放标题没说的信息（站点 URL、Stack 名、镜像引用、成员数量、「跳转并确认」）。目标路由原本占着行尾：`at()` 与 `atCurrent()` 的同址判定需要 `href`，与是否展示无关，去掉后服务分区的行尾就是两段 ULID 的路由。行尾两个分支都改成 `min-w-0` 加宽上限（提示 50%、原因 55%）并自行 `truncate`，否则 `shrink-0` 会把标题挤成零宽——长站点 URL 与长禁用原因同样会。
 - 键位落点由 `match.ts` 的 `nextRenderedIndex(items, order, from, delta)` 与 `edgeRenderedIndex(items, order, edge)` 算出，`order` 是行在列表里的渲染顺序：根层级取自 `buildGroups` 的分组块，二级层级是自身顺序的恒等映射。按数组下标走会在分组边界跳到屏幕另一端，这是"按住方向键落在不连续位置"的直接原因。`moveBy` 用函数式 `setActiveIndex`，以本次提交前的光标为基准，按住键时两枚事件落在同一帧也不会丢一步。
 - 键盘滚动由 `useLayoutEffect` 驱动的 `scrollRowsIntoView` 完成：先对渲染顺序的第 3 行（或已到末尾时的第 2 行）调 `scrollIntoView({ block: 'nearest' })`，再对选中行调一次，后一次调用兜底，所以带宽超出视口时选中行仍可见。方向由渲染位置比较得出，不能用条目下标：分组会把"下一项"排到屏幕上方。列表带 `scroll-padding-block: 8px` 作为贴边留白。
 - 跟随只由键盘移动触发：`moveBy` 与 `Home`/`End` 置 `keyboardMoveRef`，effect 读取后立即清位；鼠标点选不滚动列表，否则会把行从指针下拽走。`push`/`pop` 同时把 `scrollTop` 与 `cursorRef` 归零，新层级的列表从头显示。

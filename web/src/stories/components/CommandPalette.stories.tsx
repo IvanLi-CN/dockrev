@@ -56,7 +56,6 @@ const storyCommands = (log: string[]): CommandItem[] => [
         id: 'story-postgres-open',
         title: '打开服务详情',
         group: 'page',
-        hint: '/services/web/postgres',
         run: () => {
           log.push('open-detail')
         },
@@ -110,6 +109,18 @@ const storyCommands = (log: string[]): CommandItem[] => [
     hint: '确认更新',
     run: () => {
       log.push('update-all')
+    },
+  },
+  {
+    // A real site URL runs past the row: the tail has to cut itself instead of
+    // squeezing the title to zero width, which is what the route paths did.
+    id: 'story-long-hint',
+    title: '打开长链接',
+    group: 'operations',
+    keywords: ['long', 'site'],
+    hint: `https://acme-${'x'.repeat(90)}.example.test/healthz?probe=1`,
+    run: () => {
+      log.push('long-hint')
     },
   },
 ]
@@ -280,6 +291,15 @@ export const Interaction: Story = {
     expectStory(
       entry.getAttribute('aria-disabled') === null,
       'expected a folder to be chooseable even when its actions include disabled ones',
+    )
+
+    const longRow = optionsIn(doc).find((option) => option.textContent?.includes('打开长链接'))
+    expectStory(longRow, 'expected the long-hint row at the root')
+    const longTitle = longRow.querySelector<HTMLElement>('.flex-1')
+    expectStory(longTitle, 'expected the long-hint row to render a title')
+    expectStory(
+      longTitle.getBoundingClientRect().width > 80,
+      'expected a long row hint to leave the title its width',
     )
 
     setInputValue(input, 'zzzz')

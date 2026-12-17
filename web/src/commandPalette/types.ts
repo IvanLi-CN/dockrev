@@ -34,7 +34,10 @@ type CommandBase = {
   group: CommandGroupId
   /** Extra search terms: route names, stack names, English aliases. */
   keywords?: string[]
-  /** Right-aligned affordance, usually the target route. */
+  /**
+   * Right-aligned short affordance: a site URL, a stack name, a count. Never a
+   * route path -- a service route is two ULIDs long and squeezes the title out.
+   */
   hint?: string
   icon?: LucideIcon
   disabled?: boolean

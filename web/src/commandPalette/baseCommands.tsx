@@ -68,7 +68,6 @@ export function useBaseCommands(route: Route): CommandItem[] {
       const path = href(target)
       const current = path === href(route)
       return {
-        hint: path,
         disabled: current,
         disabledReason: current ? '当前所在页面' : undefined,
         run: () => navigate(target),
@@ -246,7 +245,6 @@ export function useBaseCommands(route: Route): CommandItem[] {
         title: '打开所属 Stack 详情',
         group: 'page',
         keywords: ['stack', 'stack-details', '所属'],
-        hint: href({ name: 'stack', stackId }),
         run: () => navigate({ name: 'stack', stackId }),
       })
     }
@@ -257,7 +255,6 @@ export function useBaseCommands(route: Route): CommandItem[] {
         title: '返回服务列表',
         group: 'page',
         keywords: ['services', '返回'],
-        hint: href({ name: 'services' }),
         run: () => navigate({ name: 'services' }),
       })
     }
@@ -268,7 +265,6 @@ export function useBaseCommands(route: Route): CommandItem[] {
         title: '返回任务队列',
         group: 'page',
         keywords: ['queue', '返回'],
-        hint: href({ name: 'queue' }),
         run: () => navigate({ name: 'queue' }),
       })
     }
@@ -279,7 +275,6 @@ export function useBaseCommands(route: Route): CommandItem[] {
         title: '返回系统设置',
         group: 'page',
         keywords: ['settings', '返回'],
-        hint: href({ name: 'settings' }),
         run: () => navigate({ name: 'settings' }),
       })
     }
