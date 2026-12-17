@@ -34,10 +34,10 @@ pub(super) async fn get_public_navigation(
 
     let mut rows_by_stack = BTreeMap::new();
     for row in rows {
-        if !row
+        if row
             .homepage
             .as_ref()
-            .is_some_and(|homepage| homepage.public == Some(true))
+            .is_none_or(|homepage| homepage.public != Some(true))
         {
             continue;
         }
