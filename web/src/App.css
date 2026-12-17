@@ -102,6 +102,98 @@
   outline-offset: 2px;
 }
 
+.commandPaletteTrigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 11px;
+  border: 1px solid color-mix(in srgb, var(--borderColor) 82%, transparent);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--panel2) 90%, transparent);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.commandPaletteTrigger:hover {
+  border-color: color-mix(in srgb, var(--color-primary) 46%, var(--borderColor) 54%);
+  background: color-mix(in srgb, var(--color-primary) 10%, var(--panel2) 90%);
+  color: var(--text);
+}
+
+.commandPaletteTriggerTopbar {
+  display: none;
+}
+
+@media (min-width: 961px) {
+  .commandPaletteTriggerTopbar {
+    display: inline-flex;
+  }
+}
+
+.commandPaletteTrigger:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-primary) 70%, transparent);
+  outline-offset: 2px;
+}
+
+.commandPaletteTrigger[data-compact='true'] {
+  width: 34px;
+  justify-content: center;
+  padding: 0;
+}
+
+.commandPaletteTrigger svg {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+}
+
+.commandPaletteTrigger kbd {
+  margin-left: 2px;
+  padding-left: 8px;
+  border-left: 1px solid color-mix(in srgb, var(--borderColor) 68%, transparent);
+  color: var(--muted2);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+/* The palette seats the side panel beside the list on wide viewports. Below the
+   shell's mobile breakpoint the panel covers the list instead: a 38rem dialog
+   split 19rem + list leaves a few characters per row. Geometry lives here rather
+   than in utilities so one breakpoint decides both, and unlayered rules win over
+   the dialog's width utility. */
+.commandPalette[data-command-panel='open'] {
+  width: min(96vw, 54rem);
+  max-width: 54rem;
+  padding-right: 19rem;
+}
+
+.commandPalettePanel {
+  width: 19rem;
+}
+
+@media (max-width: 960px) {
+  .commandPalette[data-command-panel='open'] {
+    width: min(94vw, 38rem);
+    max-width: 38rem;
+    padding-right: 0;
+  }
+
+  .commandPalettePanel {
+    inset: 0;
+    width: auto;
+    border-left: 0;
+  }
+}
+
 .notificationBellBadge {
   position: absolute;
   top: -5px;
@@ -14180,10 +14272,6 @@ html[data-theme="light"] .btnPrimary {
     border-bottom: 0;
   }
 
-  .mobileMenuEmbeddedContent .homepageOverviewSearchForm {
-    order: -1;
-  }
-
   .mobileMenuEmbeddedContent .homepageSystemMetrics {
     order: 1;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -14205,40 +14293,6 @@ html[data-theme="light"] .btnPrimary {
 
   .mobileMenuDrawer:has(.homepageDrawerBottomSummary) .mobileDrawerFooter {
     margin-bottom: 150px;
-  }
-
-  .mobileMenuEmbeddedContent:has(.homepageDrawerNavControls) {
-    order: 1;
-    margin: 0 0 8px;
-    border-top: 1px solid var(--borderColor);
-    border-bottom: 1px solid var(--borderColor);
-    padding: 12px 0;
-  }
-
-  .mobileMenuDrawer:has(.homepageDrawerNavControls) .mobileNav {
-    order: 2;
-  }
-
-  .mobileMenuDrawer:has(.homepageDrawerNavControls) .mobileDrawerFooter {
-    order: 3;
-  }
-
-  .homepageDrawerNavControls {
-    display: contents;
-  }
-
-  .homepageDrawerSearchSlot {
-    display: grid;
-    grid-template-columns: 1fr;
-  }
-
-  .homepageDrawerSearchSlot .homepageOverviewSearchForm {
-    min-width: 0;
-  }
-
-  .homepageDrawerSearchSlot .homepageOverviewSearchShell {
-    min-height: 30px;
-    height: 34px;
   }
 
   .homepageDrawerBottomSummary {
@@ -14393,13 +14447,13 @@ html[data-theme="light"] .btnPrimary {
 
   .mobileDrawerFooterControls {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 38px 38px;
+    grid-template-columns: minmax(0, 1fr) 38px 34px 38px;
     align-items: center;
     gap: 8px;
   }
 
   .mobileDrawerFooterControls[data-has-pwa-install="false"] {
-    grid-template-columns: minmax(0, 1fr) 38px;
+    grid-template-columns: minmax(0, 1fr) 34px 38px;
   }
 
   .mobileDrawerFooter .topbarUserSlotSidebar {
@@ -16129,104 +16183,6 @@ html[data-theme="light"] .btnPrimary {
   line-height: 1.2;
 }
 
-.homepageOverviewSearchForm {
-  min-width: 0;
-}
-
-.homepageOverviewSearchShell {
-  display: flex;
-  align-items: stretch;
-  width: 100%;
-  min-width: 0;
-  height: 36px;
-  border: 1px solid oklch(0.74 0.034 252 / 0.42);
-  border-radius: 6px;
-  background: oklch(0.31 0.034 254 / 0.78);
-  overflow: hidden;
-}
-
-.homepageOverviewSearchShell:hover {
-  border-color: oklch(0.76 0.052 245 / 0.5);
-}
-
-.homepageOverviewSearchShell:focus-within {
-  border-color: oklch(0.79 0.074 235 / 0.66);
-  box-shadow: 0 0 0 3px oklch(0.67 0.116 235 / 0.18);
-}
-
-.homepageOverviewSearchInput {
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 34px;
-  border: none;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  padding: 0 14px;
-  color: var(--text);
-}
-
-.homepageOverviewSearchInput:hover,
-.homepageOverviewSearchInput:focus,
-.homepageOverviewSearchInput:focus-visible {
-  border: none;
-  box-shadow: none;
-}
-
-.homepageOverviewSearchInput::placeholder {
-  color: oklch(0.78 0.026 250 / 0.72);
-}
-
-.homepageHeaderSearch {
-  position: relative;
-  min-width: 0;
-}
-
-.homepageHeaderSearchDesktop {
-  min-width: 0;
-}
-
-.homepageHeaderSearchToggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  padding: 0;
-  border: 1px solid var(--borderColor);
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--dockrev-surface) 88%, var(--panel2) 12%);
-  color: var(--text);
-  cursor: pointer;
-}
-
-.homepageHeaderSearchToggle > svg {
-  width: 16px;
-  height: 16px;
-}
-
-.homepageHeaderSearchToggle:hover,
-.homepageHeaderSearchToggle:focus-visible {
-  border-color: color-mix(in srgb, var(--color-primary) 60%, var(--borderColor));
-  outline: none;
-}
-
-.homepageHeaderSearchPopover {
-  position: absolute;
-  top: calc(100% + 12px);
-  right: 0;
-  z-index: 24;
-  width: min(360px, calc(100vw - 28px));
-  border: 1px solid color-mix(in srgb, var(--borderColor) 72%, transparent);
-  border-radius: 12px;
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--panel2) 92%, var(--color-primary) 5%),
-    color-mix(in srgb, var(--panel2) 86%, #020916 14%)
-  );
-  box-shadow: 0 18px 48px rgba(1, 8, 20, 0.42);
-  padding: 8px;
-}
 
 .homepageClock {
   display: inline-grid;
@@ -16966,24 +16922,11 @@ html[data-theme="light"] .homepageHeaderContent {
   --homepage-text-dim: oklch(0.36 0.032 252 / 0.96);
 }
 
-html[data-theme="light"] .homepageOverviewSearchShell {
-  background: oklch(0.98 0.01 252 / 0.98);
-}
-
 html[data-theme="light"] .homepageDashboardGroupHeader span {
   border-color: oklch(0.52 0.052 248 / 0.28);
   background: oklch(0.88 0.026 252 / 0.94);
   color: oklch(0.3 0.056 248);
   box-shadow: inset 0 1px 0 oklch(0.98 0.006 252 / 0.72);
-}
-
-html[data-theme="light"] .homepageHeaderSearchPopover {
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--panel2) 94%, var(--color-primary) 3%),
-    color-mix(in srgb, var(--panel2) 90%, #e9f3ff 10%)
-  );
-  box-shadow: 0 18px 42px oklch(0.42 0.05 252 / 0.18);
 }
 
 @media (max-width: 1500px) {
@@ -17276,10 +17219,6 @@ html[data-theme="light"] .homepageHeaderSearchPopover {
 @media (max-width: 720px) {
   .homepageTopStrip {
     padding-bottom: 18px;
-  }
-
-  .homepageOverviewSearchForm {
-    order: -1;
   }
 
   .homepageSystemMetrics {

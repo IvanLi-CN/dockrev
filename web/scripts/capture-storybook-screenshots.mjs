@@ -873,8 +873,8 @@ async function main() {
         await page
           .locator('.homepageHeaderContent[data-layout="compact"]')
           .waitFor({ timeout: STORY_TIMEOUT_MS })
-        await page.getByRole('button', { name: '打开服务搜索' }).click()
-        await page.getByRole('searchbox', { name: '搜索服务入口' }).waitFor({
+        await page.locator('[data-command-palette-trigger]').first().click()
+        await page.locator('#command-palette-input').waitFor({
           state: 'visible',
           timeout: STORY_TIMEOUT_MS,
         })
@@ -902,7 +902,7 @@ async function main() {
       setup: async (page) => {
         await page.getByRole('button', { name: '打开页面内导航' }).click()
         await page
-          .locator('#mobileDockrevMenu .mobileMenuEmbeddedContent .homepageDrawerSearchSlot')
+          .locator('#mobileDockrevMenu .mobileDrawerFooter [data-command-palette-trigger]')
           .waitFor({ state: 'visible', timeout: STORY_TIMEOUT_MS })
         await page
           .locator('#mobileDockrevMenu .mobileMenuEmbeddedContent .homepageDrawerBottomSummary')
@@ -1157,6 +1157,18 @@ async function main() {
       },
       screenshot: async (page, filePath) => {
         await page.locator('.readonlySnapshotNotice-warn').screenshot({ path: filePath })
+      },
+    },
+    {
+      id: 'components-commandpalette--open',
+      file: 'command-palette.png',
+      viewport: { width: 1280, height: 720 },
+      setup: async (page) => {
+        await page.locator('#command-palette-input').waitFor({ state: 'visible', timeout: STORY_TIMEOUT_MS })
+        await page.mouse.move(0, 0)
+      },
+      screenshot: async (page, filePath) => {
+        await page.locator('[data-command-palette]').screenshot({ path: filePath })
       },
     },
     {

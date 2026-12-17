@@ -21,6 +21,7 @@
 | brand-media-variants | active | 持续演进；当前覆盖见下方记录。 | `brand-media-variants/SPEC.md` | - | - |
 | ci-duration-optimization | active | 持续演进；当前覆盖见下方记录。 | `ci-duration-optimization/SPEC.md` | - | - |
 | cleanup-snapshot-first-interaction | active | 持续演进；当前覆盖见下方记录。 | `cleanup-snapshot-first-interaction/SPEC.md` | - | - |
+| command-palette | active | 持续演进；当前覆盖见下方记录。 | `command-palette/SPEC.md` | - | - |
 | edgeone-origin-timeout-hardening | active | 实现进行中；未完成里程碑见下方记录。 | `edgeone-origin-timeout-hardening/SPEC.md` | - | - |
 | ghcr-webhook-package-routing | active | 持续演进；当前覆盖见下方记录。 | `ghcr-webhook-package-routing/SPEC.md` | - | - |
 | ghcr-webhook-registry-maintenance | active | 持续演进；当前覆盖见下方记录。 | `ghcr-webhook-registry-maintenance/SPEC.md` | - | - |

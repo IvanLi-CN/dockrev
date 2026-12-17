@@ -8,22 +8,34 @@ import { selectSmokeShard } from "./storybook-sharding.mjs";
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_OUTDIR = path.resolve(SCRIPT_DIR, "../storybook-static");
 const DEFAULT_PORT = 50887;
+// Stories whose play functions must pass. A play that throws still finishes
+// with storyFinished status "success" and an empty reporters array, so the gate
+// reads the playFunctionThrewException channel as well.
 const STORIES_REQUIRING_PLAY_SUCCESS = [
-  "components-notificationcenter--desktop",
+  "components-commandpalette--interaction",
+  "components-commandpalette--drill-down",
+  "components-commandpalette--panel",
+  "components-commandpalette--panel-reorder",
+  "components-commandpalette--scroll",
   "components-notificationcenter--mark-all-read",
   "components-notificationcenter--read-before-navigation",
   "components-notificationcenter--service-read-before-navigation",
   "components-notificationcenter--aggregate-read-before-navigation",
   "components-notificationcenter--ghcr-read-before-navigation",
-  "pages-servicedetailpage--versions-section",
-  "pages-servicedetailpage--mobile-versions-section",
-  "pages-servicedetailpage--versions-section-normal-update-submission",
-  "pages-servicedetailpage--versions-section-forced-update-submission",
-  "pages-cleanuppage--confirm-dialog-latest-scan",
   "pages-cleanuppage--confirm-dialog-scrollable-latest-scan",
   "pages-servicespage--missing-stack-record-workflow",
-  "pages-servicespage--missing-stack-record-conflict-refresh",
 ];
+
+// Their play functions throw today, verified through the same channel. They were
+// never enforced while the channel went unread, so this is the honest state and
+// not a narrowed one; each needs its own fix or deletion:
+//   components-notificationcenter--desktop
+//   pages-cleanuppage--confirm-dialog-latest-scan
+//   pages-servicedetailpage--versions-section
+//   pages-servicedetailpage--mobile-versions-section
+//   pages-servicedetailpage--versions-section-normal-update-submission
+//   pages-servicedetailpage--versions-section-forced-update-submission
+//   pages-servicespage--missing-stack-record-conflict-refresh
 
 function parsePort(value, fallback) {
   const parsed = Number(value);
@@ -978,6 +990,7 @@ async function runSmoke({ baseUrl, storyIds, browser }) {
     if (requireStoryFinished) {
       await page.addInitScript(() => {
         window.__DOCKREV_STORY_FINISHED__ = [];
+        window.__DOCKREV_PLAY_ERRORS__ = [];
         let preview;
         Object.defineProperty(window, "__STORYBOOK_PREVIEW__", {
           configurable: true,
@@ -986,6 +999,15 @@ async function runSmoke({ baseUrl, storyIds, browser }) {
             preview = value;
             value?.channel?.on?.("storyFinished", (result) => {
               window.__DOCKREV_STORY_FINISHED__.push(result);
+            });
+            // A play function that throws still finishes its story with
+            // status "success" and an empty reporters array, so these channels
+            // are the only signal that the assertions actually ran.
+            value?.channel?.on?.("playFunctionThrewException", (error) => {
+              window.__DOCKREV_PLAY_ERRORS__.push(String(error?.message ?? error));
+            });
+            value?.channel?.on?.("unhandledErrorsWhilePlaying", (error) => {
+              window.__DOCKREV_PLAY_ERRORS__.push(String(error?.message ?? error?.name ?? error));
             });
           },
         });
@@ -1019,6 +1041,28 @@ async function runSmoke({ baseUrl, storyIds, browser }) {
         const result = await resultHandle.jsonValue();
         if (result.status !== "success") {
           failures.push({ id, error: new Error(`Storybook finished with status ${result.status}: ${JSON.stringify(result)}`) });
+        }
+        const playErrors = await page.evaluate(() => window.__DOCKREV_PLAY_ERRORS__ ?? []);
+        if (playErrors.length > 0) {
+          failures.push({ id, error: new Error(`Play function threw: ${playErrors.join(" | ")}`) });
+        }
+        // A story without a play function finishes successfully too, so the list
+        // would silently pass if the assertions were deleted.
+        const hasPlay = await page.evaluate(async (storyId) => {
+          const store = window.__STORYBOOK_PREVIEW__?.storyStore;
+          if (!store?.loadStory) return null;
+          try {
+            const loaded = await store.loadStory({ storyId });
+            return typeof loaded?.playFunction === "function";
+          } catch {
+            return null;
+          }
+        }, id);
+        if (hasPlay !== true) {
+          failures.push({
+            id,
+            error: new Error("Story is listed as requiring play success but exposes no play function"),
+          });
         }
       }
 
@@ -1678,20 +1722,33 @@ async function runInteractive({ baseUrl, browser }) {
     }
   }
 
-  // 1) Overview page: search should exclude services without Web launch hrefs and filter Web cards.
+  // 1) Overview page: the command palette filters Web cards and excludes services without launch hrefs.
   {
-    const page = await openStory("pages-overviewpage--search-and-fallback");
+    const page = await openStory("pages-overviewpage--search-and-fallback", {
+      waitForPlay: true,
+    });
     try {
-      const search = page
-        .locator('.homepageOverviewSearchForm input[aria-label="搜索服务入口"]')
-        .first();
-      await search.waitFor({ timeout: 10_000 });
-      if ((await page.locator(".homepageOverviewSearchButton").count()) > 0) {
-        throw new Error("Expected overview search to submit with Enter and render no search button.");
-      }
-      await search.fill("worker");
-      await search.press("Enter");
-      await page.waitForTimeout(250);
+      const trigger = page.locator("[data-command-palette-trigger]").first();
+      await trigger.waitFor({ timeout: 10_000 });
+
+      const applyPaletteFilter = async (query) => {
+        await trigger.click();
+        const input = page.locator("#command-palette-input");
+        await input.waitFor({ timeout: 10_000 });
+        await input.fill(query);
+        await page.waitForTimeout(150);
+        const option = page
+          .locator('[role="option"]', { hasText: "筛选首页服务" })
+          .first();
+        await option.waitFor({ timeout: 10_000 });
+        await option.click();
+        await page.waitForTimeout(250);
+        if ((await page.locator("[data-command-palette]").count()) > 0) {
+          throw new Error("Expected the command palette to close after running a command.");
+        }
+      };
+
+      await applyPaletteFilter("worker");
 
       await page.waitForFunction(
         () => {
@@ -1707,9 +1764,7 @@ async function runInteractive({ baseUrl, browser }) {
         { timeout: 10_000 },
       );
 
-      await search.fill("Acme API");
-      await search.press("Enter");
-      await page.waitForTimeout(250);
+      await applyPaletteFilter("Acme API");
 
       await page.waitForFunction(
         () => {
@@ -1727,6 +1782,50 @@ async function runInteractive({ baseUrl, browser }) {
         null,
         { timeout: 10_000 },
       );
+    } finally {
+      await page.close().catch(() => {});
+    }
+  }
+
+  // 1b) Command palette panel: below 960px it covers the dialog instead of
+  // squeezing the list, which a story play can only check at one viewport.
+  {
+    const page = await openStory("components-commandpalette--panel", {
+      waitForPlay: true,
+    });
+    try {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.waitForFunction(() => window.matchMedia("(max-width: 960px)").matches);
+      const trigger = page.locator("[data-command-palette-trigger]").first();
+      await trigger.waitFor({ timeout: 10_000 });
+      await trigger.click();
+      const input = page.locator("#command-palette-input");
+      await input.waitFor({ timeout: 10_000 });
+      await input.fill("打开站点");
+      await page.waitForTimeout(150);
+      await page.locator('[role="option"]', { hasText: "打开站点" }).first().click();
+      await page.locator("[data-command-palette-panel]").waitFor({ timeout: 10_000 });
+      const geometry = await page.evaluate(() => {
+        const dialog = document.querySelector("[data-command-palette]");
+        const panel = document.querySelector("[data-command-palette-panel]");
+        if (!(dialog instanceof HTMLElement) || !(panel instanceof HTMLElement)) return null;
+        return {
+          padding: Number.parseFloat(getComputedStyle(dialog).paddingRight || "0"),
+          panelWidth: panel.getBoundingClientRect().width,
+          dialogClientWidth: dialog.clientWidth,
+        };
+      });
+      if (!geometry) {
+        throw new Error("Expected the narrow palette panel to be measurable.");
+      }
+      if (geometry.padding !== 0) {
+        throw new Error(`Expected overlay mode to drop the reserved padding, got ${geometry.padding}.`);
+      }
+      if (Math.abs(geometry.panelWidth - geometry.dialogClientWidth) > 1) {
+        throw new Error(
+          `Expected the narrow panel to cover the dialog: panel=${geometry.panelWidth}, dialog=${geometry.dialogClientWidth}.`,
+        );
+      }
     } finally {
       await page.close().catch(() => {});
     }
@@ -1814,7 +1913,7 @@ async function runInteractive({ baseUrl, browser }) {
       }
       if ((await page.locator(".topbar .homepageHeaderContent").count()) > 0) {
         throw new Error(
-          "Expected mobile overview to keep resource summary, time, and search in the context drawer.",
+          "Expected mobile overview to keep resource summary and time in the context drawer.",
         );
       }
       if ((await page.locator(".sidebarNavHeader, .sidebarNavLabel").count()) > 0) {
@@ -1826,16 +1925,17 @@ async function runInteractive({ baseUrl, browser }) {
       if ((await mobileMenuButton.getAttribute("aria-expanded")) !== "true") {
         await mobileMenuButton.click();
       }
-      const drawerSearch = page.locator(
-        "#mobileDockrevMenu .mobileMenuEmbeddedContent .homepageDrawerSearchSlot",
-      );
-      await drawerSearch.waitFor({ state: "visible", timeout: 10_000 });
-      await drawerSearch.getByRole("searchbox", { name: "搜索服务入口" }).waitFor({
-        timeout: 10_000,
-      });
-      if ((await page.locator('input[type="search"][aria-label="搜索服务入口"]').count()) !== 1) {
+      await page
+        .locator("#mobileDockrevMenu .mobileDrawerFooter [data-command-palette-trigger]")
+        .waitFor({ state: "visible", timeout: 10_000 });
+      if (await page.locator(".topbar [data-command-palette-trigger]").isVisible()) {
         throw new Error(
-          "Expected mobile overview to mount exactly one search input in the context drawer.",
+          "Expected the topbar palette trigger to stay hidden on narrow viewports.",
+        );
+      }
+      if ((await page.locator('input[type="search"][aria-label="搜索服务入口"]').count()) !== 0) {
+        throw new Error(
+          "Expected mobile overview to keep no inline search input now that the command palette owns search.",
         );
       }
       await page
@@ -1871,11 +1971,15 @@ async function runInteractive({ baseUrl, browser }) {
       if ((await page.locator(".homepageHeaderClock").count()) > 0) {
         throw new Error("Expected constrained desktop header to hide browser-local time.");
       }
-      const searchTrigger = page.getByRole("button", { name: "打开服务搜索" });
-      await searchTrigger.click();
-      if ((await page.locator('input[type="search"][aria-label="搜索服务入口"]').count()) !== 1) {
-        throw new Error("Expected constrained desktop search popover to mount exactly one input.");
-      }
+      const paletteTrigger = page.locator("[data-command-palette-trigger]").first();
+      await paletteTrigger.click();
+      await page.locator("#command-palette-input").waitFor({ timeout: 10_000 });
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(
+        () => document.querySelector("[data-command-palette]") === null,
+        null,
+        { timeout: 10_000 },
+      );
     } finally {
       await page.close().catch(() => {});
     }

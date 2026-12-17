@@ -5,6 +5,7 @@ import type {
   ServiceDigestTagsScanSummary,
   ServiceRollbackTargetResponse,
 } from '../api'
+import { blockedReasonFor } from '../updateStatus'
 
 export function conflictingJobId(error: ApiError): string | null {
   const details = error.details
@@ -203,6 +204,33 @@ export function rollbackVersionLabel(displayTag: string | null | undefined, dige
 }
 
 export const ROLLBACK_TARGET_REFRESH_HINT = '回滚信息刷新中…'
+
+/**
+ * Why a service cannot take an update right now, or undefined when it can. The
+ * page rows and any request from outside the page (the command palette) ask the
+ * same function, so both surfaces refuse for the same reasons.
+ */
+export function serviceCandidateBlockedReason(svc: Service | null): string | undefined {
+  if (!svc) return '服务信息加载中'
+  if (svc.ignore?.matched) return svc.ignore.reason ?? '被阻止'
+  if (serviceRowStatus(svc) === 'blocked') return blockedReasonFor(svc) ?? '被阻止'
+  if (!svc.candidate) return '无候选版本'
+  if (svc.candidate.archMatch === 'mismatch') return '架构不匹配（仅提示，不允许更新）'
+  return undefined
+}
+
+/** Why a running operation blocks update, rollback or lifecycle, if any. */
+export function serviceOperationBusyReason(
+  owner: ServiceOperationOwner | null,
+  action: string | null | undefined,
+): string | undefined {
+  if (owner === 'update') return '服务正在更新，完成后才能启动、停止或重启。'
+  if (owner === 'rollback') return '服务正在回滚，完成后才能启动、停止或重启。'
+  if (owner === 'lifecycle') {
+    return `服务正在${action === 'start' ? '启动' : action === 'stop' ? '停止' : '重启'}，完成后才能更新或回滚。`
+  }
+  return undefined
+}
 
 export function normalizeMaybeDigest(value: string | null | undefined): string | null {
   return normalizeDigest(value)?.toLowerCase() ?? null

@@ -21,6 +21,7 @@ import type { Route } from './routes'
 import { currentHref, navigate } from './routes'
 import { TopbarUserIdentity } from './components/TopbarUserIdentity'
 import { PwaInstallControl } from './components/PwaInstallControl'
+import { CommandPaletteHost, CommandPaletteTrigger } from './commandPalette'
 import { ThemePreferenceControl } from './components/ThemePreferenceControl'
 import { SidebarAppMeta } from './components/SidebarAppMeta'
 import type { TopbarAuthIdentity } from './topbarAuthIdentity'
@@ -335,6 +336,7 @@ export function AppShell(props: {
                 <div className="topbarGlobalContent">{props.topbarContent}</div>
               ) : null}
               <div className="topbarRight">
+                <CommandPaletteTrigger className="commandPaletteTriggerTopbar" />
                 {mobileMenuMediaMatches && active === "settings" ? (
                   <ThemePreferenceControl variant="icon" />
                 ) : null}
@@ -392,6 +394,7 @@ export function AppShell(props: {
               >
                 <TopbarUserIdentity authIdentity={props.authIdentity} placement="sidebar" />
                 <PwaInstallControl placement="mobile" />
+                <CommandPaletteTrigger compact />
                 <ThemePreferenceControl variant="icon" />
               </div>
               <div className="mobileDrawerFooterDivider" aria-hidden="true" />
@@ -506,6 +509,7 @@ export function AppShell(props: {
             })}
           </nav>
           <PwaUpdateBubble />
+          <CommandPaletteHost route={props.route} />
         </div>
       </ConfirmProvider>
     </UpdateActionTrackerProvider>
