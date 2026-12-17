@@ -82,7 +82,7 @@
         "DOCKREV_AUTH_ALLOWED_USER and DOCKREV_AUTH_ALLOWED_GROUP keep their names and single-value semantics for forward and OIDC.",
         "DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV now defaults to false and only takes effect under forward.",
         "DOCKREV_AUTH_OIDC_ISSUER, _CLIENT_ID, _CLIENT_SECRET, and _REDIRECT_URL are required under MODE=oidc; _USER_CLAIM and _GROUPS_CLAIM default to preferred_username and groups.",
-        "The supervisor reads DOCKREV_AUTH_MODE, DOCKREV_DB_PATH, and DOCKREV_AUTH_OIDC_ISSUER to validate sessions; under MODE=oidc all three are required, because a stored session is only accepted from the configured issuer. deploy/docker-compose.yml passes all three."
+        "The supervisor reads DOCKREV_AUTH_MODE, DOCKREV_DB_PATH, and DOCKREV_AUTH_OIDC_ISSUER to validate sessions. Under MODE=oidc all three must be set explicitly and startup fails without them: the default database path inside the supervisor container is not the file the API writes, and a stored session is only accepted from the configured issuer. deploy/docker-compose.yml passes all three."
       ]
     }
   },

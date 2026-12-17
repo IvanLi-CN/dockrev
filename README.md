@@ -165,6 +165,8 @@ Environment variables (Supervisor):
 - `DOCKREV_AUTH_MODE` (required) the same single scheme as the API; unset or invalid values fail startup
 - `DOCKREV_DB_PATH` (default `./data/dockrev.sqlite3`) the API database the console validates login sessions against
 - `DOCKREV_AUTH_OIDC_ISSUER` (required for `oidc`) must equal the API's issuer; a session minted by any other issuer is refused
+- `DOCKREV_AUTH_ALLOWED_USER` / `DOCKREV_AUTH_ALLOWED_GROUP` (at least one is required for `oidc`) the same single-value allowlist as the API; a validated session whose claims match neither is refused
+- `DOCKREV_AUTH_FORWARD_HEADER_NAME` / `DOCKREV_AUTH_GROUP_HEADER_NAME` (default `X-Forwarded-User` / `Remote-Groups`; `forward` only) must match the API's headers
 - `DOCKREV_SUPERVISOR_TARGET_IMAGE_REPO` (default `ghcr.io/ivanli-cn/dockrev`)
 - `DOCKREV_SUPERVISOR_TARGET_CONTAINER_ID` (optional) override auto-match
 - `DOCKREV_SUPERVISOR_TARGET_COMPOSE_PROJECT` / `DOCKREV_SUPERVISOR_TARGET_COMPOSE_SERVICE` / `DOCKREV_SUPERVISOR_TARGET_COMPOSE_FILES` (optional overrides)

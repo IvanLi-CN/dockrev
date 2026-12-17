@@ -20,7 +20,7 @@ Recovery:
 1. Confirm `DOCKREV_AUTH_MODE` matches the scheme you intend to run (`forward`, `oidc`, or `public`).
 2. Confirm at least one of `DOCKREV_AUTH_ALLOWED_USER` / `DOCKREV_AUTH_ALLOWED_GROUP` is set (`forward` and `oidc`) and matches the current identity.
 3. `401 auth_required` means the request carried no usable identity: under `forward` make the gateway inject the configured user header (default `X-Forwarded-User`) and, when group authorization is on, the group header (default `Remote-Groups`); under `oidc` check the login session and sign in again.
-4. `403 forbidden` means the identity arrived but is not on the allowlist: reconcile the allowlist value, and under `oidc` confirm the provider publishes the group claim named by `DOCKREV_AUTH_OIDC_GROUPS_CLAIM`.
+4. `403 forbidden` means the identity arrived but is not on the allowlist: reconcile the allowlist value, and under `oidc` confirm the provider publishes the claim named by `DOCKREV_AUTH_OIDC_USER_CLAIM` or `DOCKREV_AUTH_OIDC_GROUPS_CLAIM`, whichever your allowlist uses. The session stores the claims captured at login, so that browser must sign in again after the allowlist or group changes.
 5. If it still fails after a reload, read the gateway and Dockrev logs for the forwarded headers or the login session.
 
 ## 2) Compose projects are not discovered
@@ -65,6 +65,7 @@ Check:
 
 - `/supervisor/self-upgrade` reachability
 - Under `forward`: the Forward Auth headers also reach the supervisor routes; under `oidc`: the supervisor shares `DOCKREV_DB_PATH` and the same `DOCKREV_AUTH_OIDC_ISSUER` with the API
+- A confirmed identity outside the supervisor allowlist answers `403 forbidden`, which also disables the button; reconcile `DOCKREV_AUTH_ALLOWED_USER` / `DOCKREV_AUTH_ALLOWED_GROUP`
 - Correct target image repo configuration
 
 ## 6) Job appears stuck in running state

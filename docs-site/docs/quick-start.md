@@ -87,4 +87,4 @@ bun run dev
 
 - 容器启动失败：`docker compose logs --tail=200`
 - API 不通：确认 `50883` 未被占用（`lsof -iTCP:50883 -sTCP:LISTEN -n -P`）
-- 页面 401：按 `DOCKREV_AUTH_MODE` 排查——`forward` 检查入口代理是否注入了 `X-Forwarded-User`（以及组头，如 `Remote-Groups`），`oidc` 检查登录会话与 allowlist，`public` 下不应出现认证拒绝
+- 页面 401 / 403：按 `DOCKREV_AUTH_MODE` 排查——`forward` 检查入口代理是否注入了 `X-Forwarded-User`（以及组头，如 `Remote-Groups`），并确认 `DOCKREV_AUTH_ALLOWED_USER` / `DOCKREV_AUTH_ALLOWED_GROUP` 与当前身份匹配；`oidc` 检查登录会话与 allowlist；`public` 下不应出现认证拒绝

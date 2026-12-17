@@ -22,7 +22,7 @@ description: Dockrev 生产部署与透明 Forward Auth 接入说明。
 
 ## 生产必备项
 
-- 显式声明认证方案：`DOCKREV_AUTH_MODE=forward`（或 `oidc`、`public`）
+- 显式声明认证方案：`DOCKREV_AUTH_MODE=forward`（或 `oidc`）；`public` 不产生身份也不做 allowlist 判定，只有另一层负责准入时才可选用
 - 仅 `forward`：由入口注入 `DOCKREV_AUTH_FORWARD_HEADER_NAME`，如使用组鉴权再注入 `DOCKREV_AUTH_GROUP_HEADER_NAME`
 - `forward` 与 `oidc` 至少配置一个 `DOCKREV_AUTH_ALLOWED_USER` 或 `DOCKREV_AUTH_ALLOWED_GROUP`；`public` 不需要
 - 持久化 DB（`DOCKREV_DB_PATH`）与 supervisor state
@@ -100,6 +100,8 @@ DOCKREV_AUTH_ALLOWED_GROUP=ops
 `oidc` 方案下，在身份提供方注册的回调地址固定为 `<公开地址>/api/auth/callback`，不由实例公开地址推导；登录会话存在 Dockrev 主 SQLite 中，服务重启后仍然有效；登出即删除该会话。
 
 ### 路由边界
+
+以下边界适用于 `forward` 与 `oidc`；`public` 下没有受保护路由，全部 API/UI/`/supervisor/*` 对任何访问者开放。
 
 - **公共匿名 API**：`GET /api/health`、`GET /api/version`、`/api/webhooks/*`；`DOCKREV_AUTH_MODE=oidc` 下另有 `GET /api/auth/login`、`GET /api/auth/callback`、`POST /api/auth/logout`
 - **受保护 API**：除上述外的全部 `/api/**`，包括 `GET /api/deploy-check/report`

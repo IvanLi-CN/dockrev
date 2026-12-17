@@ -22,7 +22,7 @@ description: Production deployment guide for Dockrev with transparent Forward Au
 
 ## Production essentials
 
-- Declare the auth scheme: `DOCKREV_AUTH_MODE=forward` (or `oidc`, `public`)
+- Declare the auth scheme: `DOCKREV_AUTH_MODE=forward` (or `oidc`); `public` applies no identity and no allowlist, so pick it only when another layer enforces access
 - Forward only: inject `DOCKREV_AUTH_FORWARD_HEADER_NAME` and, if used, `DOCKREV_AUTH_GROUP_HEADER_NAME`
 - Set at least one of `DOCKREV_AUTH_ALLOWED_USER` or `DOCKREV_AUTH_ALLOWED_GROUP` for `forward` and `oidc`; not needed for `public`
 - Persist DB (`DOCKREV_DB_PATH`) and supervisor state

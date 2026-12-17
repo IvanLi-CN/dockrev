@@ -6,7 +6,8 @@
     "release_unit_description": "<release unit description>",
     "affected_contracts": [
       "public-api",
-      "persistent-state"
+      "persistent-state",
+      "runtime-config"
     ]
   },
   "classification": {

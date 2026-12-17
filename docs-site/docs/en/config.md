@@ -31,10 +31,10 @@ description: Runtime configuration reference for Dockrev API and Supervisor.
 | `DOCKREV_AUTH_ALLOWED_USER` | empty | Single allowed Dockrev username (shared by `forward` and `oidc`) |
 | `DOCKREV_AUTH_ALLOWED_GROUP` | empty | Single allowed Dockrev group (shared by `forward` and `oidc`) |
 | `DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV` | `false` | Dev escape hatch for forward only; ignored in oidc and public mode |
-| `DOCKREV_AUTH_OIDC_ISSUER` | required (`oidc`) | Identity provider issuer, discovered via `<issuer>/.well-known/openid-configuration` |
+| `DOCKREV_AUTH_OIDC_ISSUER` | required (`oidc`) | Identity provider issuer; must be `https://` (`http://` only for loopback hosts), discovered via `<issuer>/.well-known/openid-configuration` |
 | `DOCKREV_AUTH_OIDC_CLIENT_ID` | required (`oidc`) | OIDC client ID |
 | `DOCKREV_AUTH_OIDC_CLIENT_SECRET` | required (`oidc`) | OIDC client secret |
-| `DOCKREV_AUTH_OIDC_REDIRECT_URL` | required (`oidc`) | Callback URL registered at the provider, exactly `<public origin>/api/auth/callback`; never derived from the instance public base URL |
+| `DOCKREV_AUTH_OIDC_REDIRECT_URL` | required (`oidc`) | Callback URL registered at the provider, exactly `<public origin>/api/auth/callback`; must be `https://` (`http://` only for loopback hosts), never derived from the instance public base URL |
 | `DOCKREV_AUTH_OIDC_USER_CLAIM` | `preferred_username` | Username claim name |
 | `DOCKREV_AUTH_OIDC_GROUPS_CLAIM` | `groups` | Groups claim name |
 | `DOCKREV_SELF_UPGRADE_URL` | `/supervisor/` | Self-upgrade UI URL |
@@ -51,7 +51,7 @@ Notes:
 - `DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV` defaults to `false` and only affects `forward`; it is a dev escape hatch, not a deployable auth path, and is ignored in `oidc` and `public` mode.
 - `DOCKREV_AUTH_ALLOWED_USER` and `DOCKREV_AUTH_ALLOWED_GROUP` are single-value allowlists shared by `forward` and `oidc`; Dockrev accepts either match when both are configured, so multiple administrators require a group.
 - `401 auth_required` means no acceptable identity (`identity_missing` / `authz_config_missing`); `403 forbidden` means the identity is confirmed but is not an administrator (`authz_not_administrator`). Both make every feature unavailable.
-- The anonymous public surface is intentionally fixed to `GET /api/health`, `GET /api/version`, and `/api/webhooks/*`. Every other API/UI/supervisor route is still authorized inside Dockrev.
+- The anonymous public surface is `GET /api/health`, `GET /api/version`, and `/api/webhooks/*`, plus `GET /api/auth/login`, `GET /api/auth/callback`, and `POST /api/auth/logout` under `DOCKREV_AUTH_MODE=oidc`. Every other API/UI/supervisor route is still authorized inside Dockrev.
 - A wrong `DOCKREV_IMAGE_REPO` breaks Dockrev self-upgrade detection in the UI.
 - If you want discovery to classify the self-upgrade override as Dockrev-generated, `dockrev-api` and `dockrev-supervisor` must share the same absolute `DOCKREV_SUPERVISOR_STATE_PATH`, and that directory must be mounted into the Dockrev container at the same absolute path.
 - This supervisor state contract is separate from update provenance. Updates use the durable managed override directory; old deleted `/tmp/dockrev-override-*.yml` files remain actionable discovery warnings.
@@ -81,7 +81,7 @@ When a runtime digest is already known, Docker Hub manifest checks use `HEAD` fi
 | `DOCKREV_SUPERVISOR_HTTP_ADDR` | `0.0.0.0:50884` | Supervisor bind address |
 | `DOCKREV_SUPERVISOR_BASE_PATH` | `/supervisor` | Mounted base path |
 | `DOCKREV_AUTH_MODE` | required | Auth scheme; must match the API |
-| `DOCKREV_DB_PATH` | `./data/dockrev.sqlite3` | Shared SQLite database; under `oidc` the supervisor validates login sessions read-only |
+| `DOCKREV_DB_PATH` | `./data/dockrev.sqlite3` (required under `oidc`) | Shared SQLite database; under `oidc` the supervisor validates login sessions read-only and refuses to start without it |
 | `DOCKREV_AUTH_OIDC_ISSUER` | required for `oidc` | must equal the API's issuer; a session recorded under any other issuer is refused |
 | `DOCKREV_AUTH_FORWARD_HEADER_NAME` | `X-Forwarded-User` | Supervisor Forward Auth user header name |
 | `DOCKREV_AUTH_GROUP_HEADER_NAME` | `Remote-Groups` | Supervisor Forward Auth group header name |

@@ -37,7 +37,7 @@ Entry points:
 
 - Compose container failed: `docker compose logs --tail=200`
 - API unreachable: check that `50883` is free (`lsof -iTCP:50883 -sTCP:LISTEN -n -P`)
-- Page returns 401: check `DOCKREV_AUTH_MODE` — under `forward` the gateway must inject `X-Forwarded-User` (and a group header such as `Remote-Groups`), under `oidc` the login session and the allowlist must match, and under `public` an authentication refusal should not appear at all.
+- Page returns 401 or 403: check `DOCKREV_AUTH_MODE` - under `forward` the gateway must inject `X-Forwarded-User` (and a group header such as `Remote-Groups`) and the allowlist must match the current identity; under `oidc` check the login session and the allowlist; under `public` an authentication refusal should not appear at all.
 
 ## Installed app icon updates
 

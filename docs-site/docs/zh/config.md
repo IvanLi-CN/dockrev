@@ -15,7 +15,7 @@ description: Dockrev API 与 Supervisor 运行参数说明。
 6. `DOCKREV_SUPERVISOR_STATE_PATH`（指向持久卷）
 7. `DOCKREV_IMAGE_REPO`（与你实际部署的 Dockrev 镜像仓库一致）
 
-；supervisor 还需要 `DOCKREV_DB_PATH` 指向同一份数据库，以及取值相同的 `DOCKREV_AUTH_OIDC_ISSUER`。
+`DOCKREV_AUTH_MODE=oidc` 还需要 `DOCKREV_AUTH_OIDC_ISSUER`、`DOCKREV_AUTH_OIDC_CLIENT_ID`、`DOCKREV_AUTH_OIDC_CLIENT_SECRET` 与 `DOCKREV_AUTH_OIDC_REDIRECT_URL`；supervisor 还需要指向同一份数据库的 `DOCKREV_DB_PATH`，以及取值相同的 `DOCKREV_AUTH_OIDC_ISSUER`。
 
 ## API 核心配置（`dockrev-api`）
 
@@ -31,10 +31,10 @@ description: Dockrev API 与 Supervisor 运行参数说明。
 | `DOCKREV_AUTH_ALLOWED_USER` | 空 | Dockrev 允许的单个用户名（`forward` 与 `oidc` 共用） |
 | `DOCKREV_AUTH_ALLOWED_GROUP` | 空 | Dockrev 允许的单个组名（`forward` 与 `oidc` 共用） |
 | `DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV` | `false` | 仅 `forward` 生效的开发期逃生口；`oidc` 与 `public` 模式下忽略 |
-| `DOCKREV_AUTH_OIDC_ISSUER` | 必填（`oidc`） | 身份提供方 issuer；经 `<issuer>/.well-known/openid-configuration` 发现 |
+| `DOCKREV_AUTH_OIDC_ISSUER` | 必填（`oidc`） | 身份提供方 issuer，必须为 `https://`（仅 loopback 允许 `http://`）；经 `<issuer>/.well-known/openid-configuration` 发现 |
 | `DOCKREV_AUTH_OIDC_CLIENT_ID` | 必填（`oidc`） | OIDC 客户端 ID |
 | `DOCKREV_AUTH_OIDC_CLIENT_SECRET` | 必填（`oidc`） | OIDC 客户端密钥 |
-| `DOCKREV_AUTH_OIDC_REDIRECT_URL` | 必填（`oidc`） | 在身份提供方注册的回调地址，固定为 `<公开地址>/api/auth/callback`，不从实例公开地址推导 |
+| `DOCKREV_AUTH_OIDC_REDIRECT_URL` | 必填（`oidc`） | 在身份提供方注册的回调地址，固定为 `<公开地址>/api/auth/callback`，必须为 `https://`（仅 loopback 允许 `http://`），不从实例公开地址推导 |
 | `DOCKREV_AUTH_OIDC_USER_CLAIM` | `preferred_username` | 用户名 claim 名 |
 | `DOCKREV_AUTH_OIDC_GROUPS_CLAIM` | `groups` | 组 claim 名 |
 | `DOCKREV_SELF_UPGRADE_URL` | `/supervisor/` | UI 中“升级 Dockrev”跳转地址 |
@@ -51,7 +51,7 @@ description: Dockrev API 与 Supervisor 运行参数说明。
 - `DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV` 默认 `false`，且只在 `DOCKREV_AUTH_MODE=forward` 下生效；它是开发期逃生口，不是可部署的鉴权路径，`oidc` 与 `public` 模式下被忽略。
 - `DOCKREV_AUTH_ALLOWED_USER` 与 `DOCKREV_AUTH_ALLOWED_GROUP` 各只接受一个值，由 `forward` 与 `oidc` 共用；两者同时配置时，Dockrev 采用“用户或组命中其一即可通过”，需要多名管理员时只能依赖组。
 - `401 auth_required` 表示没有可用身份（`identity_missing` / `authz_config_missing`）；`403 forbidden` 表示身份已确认但不是管理员（`authz_not_administrator`）；两者都会让全部功能不可用。
-- 生产匿名公共面固定为 `GET /api/health`、`GET /api/version`、`/api/webhooks/*`；其余 API/UI/`/supervisor/*` 即使走透明透传，也仍由 Dockrev 自己鉴权。
+- 匿名公共面为 `GET /api/health`、`GET /api/version`、`/api/webhooks/*`，以及 `DOCKREV_AUTH_MODE=oidc` 下的 `GET /api/auth/login`、`GET /api/auth/callback`、`POST /api/auth/logout`；其余 API/UI/`/supervisor/*` 仍由 Dockrev 自己鉴权。
 - `DOCKREV_IMAGE_REPO` 配错会导致“升级 Dockrev”入口识别异常。
 - 若启用 self-upgrade discovery 回退，`dockrev-api` 与 `dockrev-supervisor` 必须共享同一个绝对 `DOCKREV_SUPERVISOR_STATE_PATH`，并把对应目录以相同绝对路径挂载进 `dockrev` 容器。
 - Supervisor state 挂载契约与更新 provenance 是两类问题：更新使用持久化受管 override，历史删除的 `/tmp/dockrev-override-*.yml` 会保留为可操作告警，不能靠重扫隐藏。
@@ -84,7 +84,7 @@ description: Dockrev API 与 Supervisor 运行参数说明。
 | `DOCKREV_SUPERVISOR_HTTP_ADDR` | `0.0.0.0:50884` | Supervisor API 地址 |
 | `DOCKREV_SUPERVISOR_BASE_PATH` | `/supervisor` | 挂载路径 |
 | `DOCKREV_AUTH_MODE` | 必填 | 认证方案，必须与 API 一致 |
-| `DOCKREV_DB_PATH` | `./data/dockrev.sqlite3` | 指向 API 共用的同一份 SQLite；`oidc` 下只读校验登录会话 |
+| `DOCKREV_DB_PATH` | `./data/dockrev.sqlite3`（`oidc` 必填） | 指向 API 共用的同一份 SQLite；`oidc` 下只读校验登录会话，缺该变量直接启动失败 |
 | `DOCKREV_AUTH_OIDC_ISSUER` | 必填（`oidc`） | 必须与 API 的取值一致；会话记录的 issuer 不一致时 supervisor 一律拒绝该会话 |
 | `DOCKREV_AUTH_FORWARD_HEADER_NAME` | `X-Forwarded-User` | Supervisor 读取的 Forward Auth 用户头名 |
 | `DOCKREV_AUTH_GROUP_HEADER_NAME` | `Remote-Groups` | Supervisor 读取的 Forward Auth 组头名 |

@@ -40,7 +40,7 @@ ADR 0023 已经固定了产品语义：鉴权只有"已授权"与"未授权"两�
 
 ### 登录会话
 
-13. 会话由 Dockrev 自身持有，存于主 SQLite 的 `auth_sessions` 表；令牌只存 SHA-256 摘要，明文仅出现在 Cookie 中。登录流程另带一个浏览器限定的 `dockrev_login_state` Cookie（`Path=/api/auth`，10 分钟有效）：回调必须带回相同取值，否则返回 `400 oidc_login_state_mismatch`——被抓取的 `(code, state)` 不能用来在别人的浏览器里安装攻击者的身份。
+13. 会话由 Dockrev 自身持有，存于主 SQLite 的 `auth_sessions` 表；令牌只存 SHA-256 摘要，明文仅出现在 Cookie 中。登录流程另带一个浏览器限定的 `dockrev_login_state` Cookie（`Path=/api/auth`，10 分钟有效）：回调必须带回相同取值，否则返回 `400 oidc_login_state_mismatch`——被抓取的 `(code, state)` 不能用来在别人的浏览器里安装攻击者的身份。登录入口接受 `?switch=1`，此时授权请求追加 `prompt=login` 与 `max_age=0`：登出只结束 Dockrev 自己的会话，换账号必须由身份提供方重新确认，否则同一主体会被静默签回。
 14. Cookie 为 `HttpOnly; Secure; SameSite=Lax`；绝对有效期 7 天，空闲 12 小时失效，滑动续期；登出删除记录并清除 Cookie。
 15. 服务重启不使会话失效。自升级期间 Dockrev 正在重启，清空会话会让 supervisor 控制台在最需要它的窗口里拒人。
 
@@ -51,7 +51,7 @@ ADR 0023 已经固定了产品语义：鉴权只有"已授权"与"未授权"两�
 
 ### Supervisor
 
-18. `MODE=oidc` 下 supervisor 只读打开同一个 SQLite 验证会话；`MODE=forward` 下行为不变，仍只读请求头。会话记录里的 issuer 必须与 `DOCKREV_AUTH_OIDC_ISSUER` 一致，所以该变量在 supervisor 同样必填；supervisor 不回调 API 验证：自升级时 API 正在重启。
+18. `MODE=oidc` 下 supervisor 只读打开同一个 SQLite 验证会话；`MODE=forward` 下行为不变，仍只读请求头。会话记录里的 issuer 必须与 `DOCKREV_AUTH_OIDC_ISSUER` 一致，所以该变量在 supervisor 同样必填；`DOCKREV_DB_PATH` 也必须显式给出，容器内的默认路径不是 API 写入的那份文件。缺任一项都启动失败，而不是起来之后对所有会话报错。supervisor 不回调 API 验证：自升级时 API 正在重启。
 
 ### 自检
 
@@ -88,9 +88,10 @@ ADR 0023 已经固定了产品语义：鉴权只有"已授权"与"未授权"两�
 - `MODE=oidc`：未带会话的请求 `401`；完成一次登录后同一浏览器可用；认证成功但不在名单内的身份 `403 forbidden`；登出后立即 `401`。
 - `MODE=public`：任意请求可用，`/api/settings` 的 `authorizationMode` 为 `public_mode`，顶栏显示来源为公开模式。
 - `MODE=oidc` 下重启 Dockrev 后既有会话仍有效；自升级期间 supervisor 页面可达且鉴权结论与 API 一致。
-- `MODE=oidc` 未配置允许名单或 `DOCKREV_AUTH_OIDC_ISSUER` 时启动失败，报错指出缺少的变量；API 与 supervisor 都如此。
+- `MODE=oidc` 未配置允许名单或 `DOCKREV_AUTH_OIDC_ISSUER` 时启动失败，报错指出缺少的变量；API 与 supervisor 都如此，supervisor 还要求显式的 `DOCKREV_DB_PATH`。
 - 一次登录换取会话的 token 请求用标准 Base64 携带客户端凭据；严格实现的 token 端点可以接受。
 - 没有 `dockrev_login_state` Cookie、或它与回调 `state` 不一致的请求返回 `400`，且不消耗授权码。
+- `403` 阻断页的「登出并更换账号」先调用登出，再以 `?switch=1` 重新登录；授权请求带上 `prompt=login` 与 `max_age=0`。
 - 前端对 `401 auth_required` 与 `403 forbidden` 都渲染阻断页，且文案随方案变化。
 
 ## References
