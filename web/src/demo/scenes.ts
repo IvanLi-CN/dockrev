@@ -20,7 +20,7 @@ export type DemoScene = {
   id: DemoSceneId
   label: string
   note: string
-  /** App route this scene opens. Empty string is the overview root. */
+  /** App route this scene opens. Empty string is the public navigation page. */
   path: string
   fixtureScenario: Exclude<DockrevApiScenario, 'error'>
   defaults: Pick<DemoShareState, 'asyncCase' | 'events' | 'cleanup'>
@@ -155,10 +155,19 @@ const DEFAULT_SCENE_DEFAULTS: DemoScene['defaults'] = {
 
 export const DEMO_SCENES: readonly DemoScene[] = [
   {
+    id: 'public-navigation',
+    label: 'Public navigation',
+    note: '公开导航与匿名访问',
+    path: '',
+    fixtureScenario: 'settings-configured',
+    defaults: { ...DEFAULT_SCENE_DEFAULTS },
+    entryPersona: 'blocked',
+  },
+  {
     id: 'overview',
     label: 'Overview',
     note: '导航概览与资源摘要',
-    path: '',
+    path: '/overview',
     fixtureScenario: 'settings-configured',
     defaults: { ...DEFAULT_SCENE_DEFAULTS },
     entryPersona: 'allowed',

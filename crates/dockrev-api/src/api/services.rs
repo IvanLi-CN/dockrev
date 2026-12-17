@@ -1050,7 +1050,7 @@ pub(super) async fn get_homepage_nav(
     }))
 }
 
-fn normalize_homepage_href(value: &str) -> Option<String> {
+pub(super) fn normalize_homepage_href(value: &str) -> Option<String> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
         return None;

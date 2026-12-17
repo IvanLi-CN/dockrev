@@ -31,7 +31,7 @@
 | l2nm4-release-failure-telegram-alerts | active | 持续演进；当前覆盖见下方记录。 | `l2nm4-release-failure-telegram-alerts/SPEC.md` | - | - |
 | notification-inbox-pwa-badge | active | 持续演进；当前覆盖见下方记录。 | `notification-inbox-pwa-badge/SPEC.md` | - | - |
 | overview-homepage-nav | active | 持续演进；当前覆盖见下方记录。 | `overview-homepage-nav/SPEC.md` | - | - |
-| public-navigation-page | active | 未实现；需求合同已冻结（公开导航页、`/overview` 迁移、Compose 标签显式公开）。 | `public-navigation-page/SPEC.md` | - | - |
+| public-navigation-page | active | 已实现；公开导航页、`/overview` 迁移、Compose 标签显式公开与匿名读取边界已落地，验证见 `IMPLEMENTATION.md`。 | `public-navigation-page/SPEC.md` | - | - |
 | release-channel-promotion | active | 持续演进；当前覆盖见下方记录。 | `release-channel-promotion/SPEC.md` | - | - |
 | selected-version-service-updates | active | 持续演进；当前覆盖见下方记录。 | `selected-version-service-updates/SPEC.md` | - | - |
 | server-module-decomposition-testbox-gate | active | 持续演进；当前覆盖见下方记录。 | `server-module-decomposition-testbox-gate/SPEC.md` | - | - |

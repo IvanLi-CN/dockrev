@@ -12,12 +12,13 @@ use tokio_rusqlite::Connection;
 use crate::{
     api::types::{
         ArchMatch, BackupTargetOverrides, Candidate, ComposeRef, IgnoreMatch, JobCompactListItem,
-        JobProgress, JobResultReason, ResourceMonitorSettings, Service, ServiceSettings,
-        VersionInferenceState,
+        JobProgress, JobResultReason, ResourceMonitorSettings, Service, ServiceHomepage,
+        ServiceSettings, VersionInferenceState,
     },
     db::{
         HomepageNavServiceRow, ImageDigestTagsSnapshotRow, JobListFilters, NewVersionDiscoveryRow,
-        NotificationTargetKey, StableCandidateDisplayTagsByNotificationTarget,
+        NotificationTargetKey, PublicNavigationServiceRow,
+        StableCandidateDisplayTagsByNotificationTarget,
     },
 };
 
@@ -82,6 +83,42 @@ ORDER BY st.name ASC, sv.name ASC
 "#,
             )?;
             let rows = stmt.query_map([], homepage_nav_service_from_row)?;
+            Ok::<_, anyhow::Error>(rows.collect::<Result<Vec<_>, _>>()?)
+        })
+        .await
+    }
+
+    pub async fn list_public_navigation_services(
+        &self,
+    ) -> anyhow::Result<Vec<PublicNavigationServiceRow>> {
+        self.call(|conn| {
+            let mut stmt = conn.prepare(
+                r#"
+SELECT st.id, sv.name, sv.homepage_json
+FROM services sv
+JOIN stacks st ON st.id = sv.stack_id
+WHERE st.archived = 0 AND sv.archived = 0
+ORDER BY st.name ASC, sv.name ASC
+"#,
+            )?;
+            let rows = stmt.query_map([], |row| {
+                let homepage_json: Option<String> = row.get(2)?;
+                let homepage = homepage_json
+                    .map(|value| serde_json::from_str::<ServiceHomepage>(&value))
+                    .transpose()
+                    .map_err(|error| {
+                        rusqlite::Error::FromSqlConversionFailure(
+                            0,
+                            rusqlite::types::Type::Text,
+                            Box::new(error),
+                        )
+                    })?;
+                Ok(PublicNavigationServiceRow {
+                    stack_id: row.get(0)?,
+                    service_name: row.get(1)?,
+                    homepage,
+                })
+            })?;
             Ok::<_, anyhow::Error>(rows.collect::<Result<Vec<_>, _>>()?)
         })
         .await

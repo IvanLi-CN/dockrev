@@ -4,7 +4,7 @@
 
 ## Lifecycle / Compatibility
 
-- 2026-12-17：新增本主题，生命周期为 `active`，尚未实现。
+- 2026-12-17：新增本主题，生命周期为 `active`；同日完成本地实现与验证，尚未部署到生产实例。
 - 现行兼容事实：`/` 原为认证后的 Overview 控制台；本主题将其规范地址迁至 `/overview`，`/` 改为所有访问者可见的公开导航页。
 
 ## Replacements / Background

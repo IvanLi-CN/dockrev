@@ -116,7 +116,7 @@ export function SupervisorMisroutePage(props: { basePath: string; pathname: stri
           常见相关配置：<Mono>DOCKREV_SELF_UPGRADE_URL</Mono>（Dockrev 主服务/前端使用）与 <Mono>DOCKREV_SUPERVISOR_BASE_PATH</Mono>（supervisor 使用）。
         </div>
         <div className="muted" style={{ marginTop: 10 }}>
-          <a href={href({ name: 'overview' })}>返回 Dockrev 主站</a>
+          Dockrev 主站：<a href={href({ name: 'overview' })}>/overview</a>
         </div>
       </div>
     </div>

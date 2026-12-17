@@ -3,6 +3,7 @@ import { stripAppBase, withAppBase } from './appBase'
 import { isSafeDynamicSegment } from './routeContract'
 
 export type Route =
+  | { name: 'public-navigation' }
   | { name: 'overview' }
   | { name: 'queue' }
   | { name: 'job'; jobId: string }
@@ -69,7 +70,8 @@ export function parseRoute(pathname: string): Route {
   } catch {
     return { name: 'not-found', pathname }
   }
-  if (parts.length === 0) return { name: 'overview' }
+  if (parts.length === 0) return { name: 'public-navigation' }
+  if (parts.length === 1 && parts[0] === 'overview') return { name: 'overview' }
   if (parts.length === 1 && parts[0] === 'queue') return { name: 'queue' }
   if (parts.length === 2 && parts[0] === 'queue' && parts[1] === 'version-inference') {
     return { name: 'version-inference' }
@@ -112,8 +114,10 @@ export function parseRoute(pathname: string): Route {
 export function href(route: Route): string {
   const routePath = (() => {
     switch (route.name) {
-      case 'overview':
+      case 'public-navigation':
         return '/'
+      case 'overview':
+        return '/overview'
       case 'queue':
         return '/queue'
       case 'job':

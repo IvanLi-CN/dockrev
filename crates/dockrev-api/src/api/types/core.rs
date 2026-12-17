@@ -145,6 +145,8 @@ pub struct ServiceHomepage {
     pub href: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public: Option<bool>,
 }
 
 impl ServiceHomepage {
@@ -154,6 +156,7 @@ impl ServiceHomepage {
             && self.icon.is_none()
             && self.href.is_none()
             && self.description.is_none()
+            && self.public.is_none()
     }
 }
 

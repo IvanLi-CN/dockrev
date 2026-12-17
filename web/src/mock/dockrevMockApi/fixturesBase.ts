@@ -78,6 +78,7 @@ export function buildDashboardDemo(): Fixture {
       icon: 'si-github',
       href: 'https://api.example.com',
       description: 'Primary API gateway',
+      public: true,
     },
     settings: { autoRollback: true, backupTargets: { bindPaths: { '/var/lib/api/data': 'inherit' }, volumeNames: {} }, repoUrl: null },
   } satisfies StackDetail['services'][number]
@@ -95,6 +96,7 @@ export function buildDashboardDemo(): Fixture {
       icon: 'mdi-monitor-dashboard',
       href: 'https://web.example.com',
       description: 'User-facing dashboard',
+      public: true,
     },
     settings: { autoRollback: true, backupTargets: { bindPaths: { '/var/lib/web/uploads': 'force' }, volumeNames: { 'web-data': 'inherit' } }, repoUrl: null },
   } satisfies StackDetail['services'][number]
@@ -129,6 +131,7 @@ export function buildDashboardDemo(): Fixture {
       icon: 'mdi-file-document-multiple-outline',
       href: 'https://logs.example.com',
       description: 'Centralized logs',
+      public: true,
     },
     settings: { autoRollback: true, backupTargets: { bindPaths: {}, volumeNames: {} }, repoUrl: 'https://github.com/grafana/loki' },
   } satisfies StackDetail['services'][number]

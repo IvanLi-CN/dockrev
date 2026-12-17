@@ -5,6 +5,7 @@ const dynamicSegment = new RegExp(`^(?:${DYNAMIC_SEGMENT_PATTERN})$`)
 
 export const STATIC_PAGE_PATHS = [
   '/',
+  '/overview',
   '/queue',
   '/queue/version-inference',
   '/queue/ghcr-webhooks',

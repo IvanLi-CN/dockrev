@@ -152,7 +152,31 @@
 
 ## Visual Evidence
 
-- None
+- source_type: ui_demo
+  target_program: mock-only
+  capture_scope: page
+  requested_viewport: 1440x900
+  viewport_strategy: devtools-emulate
+  margin_policy: trim_only
+  evidence_surface: page
+  sensitive_exclusion: N/A (mock-only data)
+  submission_gate: approved
+  evidence_note: 公开导航页在桌面视口下沿用首页分类卡片网格展示图标、名称、描述与简化状态，不出现资源指标、更新或控制台操作。
+  image:
+  ![Public navigation desktop](./assets/public-navigation-1440.png)
+
+- source_type: ui_demo
+  target_program: mock-only
+  capture_scope: page
+  requested_viewport: 393x852
+  viewport_strategy: devtools-emulate
+  margin_policy: trim_only
+  evidence_surface: page
+  sensitive_exclusion: N/A (mock-only data)
+  submission_gate: approved
+  evidence_note: 公开导航页在移动视口保持单列服务卡片，并保留顶部搜索入口、主题切换与账号区。
+  image:
+  ![Public navigation mobile](./assets/public-navigation-393.png)
 
 ## References
 

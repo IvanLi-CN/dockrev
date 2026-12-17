@@ -49,8 +49,9 @@ description: Dockrev API 与 Supervisor 运行参数说明。
 
 - `DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV` 默认 `false`，且只在 `DOCKREV_AUTH_MODE=forward` 下生效；它是开发期逃生口，不是可部署的鉴权路径，`oidc` 与 `public` 模式下被忽略。
 - `DOCKREV_AUTH_ALLOWED_USER` 与 `DOCKREV_AUTH_ALLOWED_GROUP` 各只接受一个值，由 `forward` 与 `oidc` 共用；两者同时配置时，Dockrev 采用“用户或组命中其一即可通过”，需要多名管理员时只能依赖组。
-- `401 auth_required` 表示没有可用身份（`identity_missing` / `authz_config_missing`）；`403 forbidden` 表示身份已确认但不是管理员（`authz_not_administrator`）；两者都会让全部功能不可用。
-- 匿名公共面为 `GET /api/health`、`GET /api/version`、`/api/webhooks/*`，以及 `DOCKREV_AUTH_MODE=oidc` 下的 `GET /api/auth/login`、`GET /api/auth/callback`、`POST /api/auth/logout`；其余 API/UI/`/supervisor/*` 仍由 Dockrev 自己鉴权。
+- `401 auth_required` 表示没有可用身份（`identity_missing` / `authz_config_missing`）；`403 forbidden` 表示身份已确认但不是管理员（`authz_not_administrator`）；两者都会让全部管理功能不可用，但公开导航页 `/` 仍可读取。
+- 匿名公共面为 `GET /api/health`、`GET /api/version`、`GET /api/public/navigation`、`GET /api/homepage-icons/*`、公开导航页 `/`、`/api/webhooks/*`，以及 `DOCKREV_AUTH_MODE=oidc` 下的 `GET /api/auth/login`、`GET /api/auth/callback`、`POST /api/auth/logout`；`/overview`、其余控制台路由与 `/supervisor/*` 仍由 Dockrev 自己鉴权。
+- 公开导航页按服务显式发布：Compose 服务标签 `homepage.public=true` 且配置有效 `homepage.href` 才会出现在 `/`；缺省不公开。
 - `DOCKREV_IMAGE_REPO` 配错会导致“升级 Dockrev”入口识别异常。
 - 若启用 self-upgrade discovery 回退，`dockrev-api` 与 `dockrev-supervisor` 必须共享同一个绝对 `DOCKREV_SUPERVISOR_STATE_PATH`，并把对应目录以相同绝对路径挂载进 `dockrev` 容器。
 

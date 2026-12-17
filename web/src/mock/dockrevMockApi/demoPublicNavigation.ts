@@ -1,0 +1,28 @@
+import type { PublicNavigationEntry } from '../../api'
+
+export const DEMO_PUBLIC_NAVIGATION: Array<[category: string, entry: PublicNavigationEntry]> = [
+  ['AI', { name: 'Axiom Hub', description: 'LLM API gateway', href: 'https://ai.example.com', status: 'running' }],
+  ['AI', { name: 'Vector Studio', description: 'Embedding workspace', href: 'https://vectors.example.com', status: 'partial' }],
+  ['AI', { name: 'Agent Runner', description: 'Scheduled AI agents', href: 'https://agents.example.com', status: 'stopped' }],
+  ['Content', { name: 'Blog', description: 'Personal blog', href: 'https://blog.example.com', status: 'running' }],
+  ['Content', { name: 'Wiki', description: 'Team knowledge base', href: 'https://wiki.example.com', status: 'running' }],
+  ['Content', { name: 'Feed Reader', description: 'RSS subscriptions', href: 'https://reader.example.com', status: 'unknown' }],
+  ['Data', { name: 'OpenBao', description: 'Secrets management', href: 'https://secrets.example.com', status: 'running' }],
+  ['Data', { name: 'PostgreSQL', description: 'Primary relational database', href: 'https://db.example.com', status: 'running' }],
+  ['Data', { name: 'MinIO', description: 'S3-compatible object storage', href: 'https://objects.example.com', status: 'stopped' }],
+  ['Delivery', { name: 'Dockrev', description: 'Docker and Compose updates', href: 'https://dockrev.example.com', status: 'running' }],
+  ['Delivery', { name: 'Forgejo', description: 'Git hosting', href: 'https://git.example.com', status: 'running' }],
+  ['Delivery', { name: 'CI Runner', description: 'Build and deployment jobs', href: 'https://ci.example.com', status: 'partial' }],
+  ['Files', { name: 'File Browser', description: 'Browse shared files', href: 'https://files.example.com', status: 'running' }],
+  ['Files', { name: 'WebDAV', description: 'File synchronization', href: 'https://dav.example.com', status: 'running' }],
+  ['Files', { name: 'Archive Box', description: 'Long-term web archive', href: 'https://archive.example.com', status: 'unknown' }],
+  ['Identity', { name: 'Authelia', description: 'Single sign-on portal', href: 'https://sso.example.com', status: 'running' }],
+  ['Identity', { name: 'LLDAP', description: 'Lightweight directory', href: 'https://ldap.example.com', status: 'running' }],
+  ['Identity', { name: 'Vaultwarden', description: 'Password manager', href: 'https://vault.example.com', status: 'partial' }],
+  ['Media', { name: 'Jellyfin', description: 'Media streaming', href: 'https://media.example.com', status: 'running' }],
+  ['Media', { name: 'Immich', description: 'Photo library', href: 'https://photos.example.com', status: 'running' }],
+  ['Media', { name: 'Navidrome', description: 'Music streaming', href: 'https://music.example.com', status: 'stopped' }],
+  ['Observability', { name: 'Grafana', description: 'Dashboards and alerts', href: 'https://grafana.example.com', status: 'running' }],
+  ['Observability', { name: 'Loki', description: 'Centralized logs', href: 'https://logs.example.com', status: 'running' }],
+  ['Observability', { name: 'Uptime Kuma', description: 'Service availability', href: 'https://status.example.com', status: 'unknown' }],
+]

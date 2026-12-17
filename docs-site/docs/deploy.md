@@ -103,9 +103,10 @@ DOCKREV_AUTH_ALLOWED_GROUP=ops
 
 以下边界适用于 `forward` 与 `oidc`；`public` 下没有受保护路由，全部 API/UI/`/supervisor/*` 对任何访问者开放。
 
-- **公共匿名 API**：`GET /api/health`、`GET /api/version`、`/api/webhooks/*`；`DOCKREV_AUTH_MODE=oidc` 下另有 `GET /api/auth/login`、`GET /api/auth/callback`、`POST /api/auth/logout`
+- **公共匿名 API**：`GET /api/health`、`GET /api/version`、`GET /api/public/navigation`、`GET /api/homepage-icons/*`、`/api/webhooks/*`；`DOCKREV_AUTH_MODE=oidc` 下另有 `GET /api/auth/login`、`GET /api/auth/callback`、`POST /api/auth/logout`
 - **受保护 API**：除上述外的全部 `/api/**`，包括 `GET /api/deploy-check/report`
-- **受保护 UI / Supervisor**：全部 SPA 业务路由、`/supervisor/*`
+- **公开 UI**：公开导航页 `/`，不包含资源、更新或生命周期操作
+- **受保护 UI / Supervisor**：`/overview` 与其余控制台路由、`/supervisor/*`
 - **Webhook 校验**：仍由 Dockrev 自己处理，不依赖网关 ACL
 
 ## 使用已发布镜像
@@ -134,8 +135,9 @@ services:
 ## 验收检查
 
 - 匿名访问 `GET /api/health` 与 `GET /api/version` 返回 `200`
+- 匿名访问 `/` 与 `GET /api/public/navigation` 返回 `200`，且响应只含公开导航字段
 - 匿名访问 `GET /api/deploy-check/report`、`GET /supervisor/health`、`GET /supervisor/version` 返回 Dockrev 生成的 `401 auth_required`
-- 命中 allowlist 的透传身份可访问 deploy-check、业务 UI 与 `/supervisor/*`
+- 命中 allowlist 的透传身份可访问 deploy-check、`/overview` 与 `/supervisor/*`
 - 设置页中保存配置后，重新打开仍能看到 PAT/secret 掩码（说明已落库）
 
 ## 回滚建议

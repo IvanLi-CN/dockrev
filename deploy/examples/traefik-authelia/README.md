@@ -11,7 +11,11 @@ This example keeps Dockrev's local `deploy/docker-compose.yml` unchanged and pro
 - Anonymous public routes stay limited to:
   - `GET /api/health`
   - `GET /api/version`
+  - `GET /api/public/navigation`
+  - `GET /api/homepage-icons/*`
+  - the public navigation page at `/`
   - `/api/webhooks/*`
+- The management console is at `/overview`; `/` is the public navigation page and remains readable without a session.
 - Dockrev still validates webhook requests itself:
   - `/api/webhooks/trigger` via `DOCKREV_WEBHOOK_SECRET`
   - `/api/webhooks/github-packages` via GitHub signature

@@ -1,4 +1,5 @@
 export type DemoSceneId =
+  | 'public-navigation'
   | 'overview'
   | 'services'
   | 'service-actions'

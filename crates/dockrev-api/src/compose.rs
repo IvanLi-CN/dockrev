@@ -277,6 +277,7 @@ fn merge_homepage(
                 icon: incoming.icon.or(base.icon),
                 href: incoming.href.or(base.href),
                 description: incoming.description.or(base.description),
+                public: incoming.public.or(base.public),
             };
             (!merged.is_empty()).then_some(merged)
         }
@@ -612,6 +613,9 @@ fn parse_homepage_labels(values: &BTreeMap<String, String>) -> Option<ServiceHom
         icon: normalize_homepage_value(values.get("homepage.icon")),
         href: normalize_homepage_value(values.get("homepage.href")),
         description: normalize_homepage_value(values.get("homepage.description")),
+        public: values
+            .get("homepage.public")
+            .map(|value| value.trim().eq_ignore_ascii_case("true")),
     };
 
     (!homepage.is_empty()).then_some(homepage)
@@ -752,6 +756,7 @@ services:
                 icon: Some("si-gitea".to_string()),
                 href: Some("https://git.example.com".to_string()),
                 description: Some("Git forge".to_string()),
+                public: None,
             })
         );
     }
@@ -779,7 +784,53 @@ services:
                 icon: Some("mdi-chart-timeline-variant".to_string()),
                 href: Some("https://grafana.example.com".to_string()),
                 description: Some("Dashboards".to_string()),
+                public: None,
             })
+        );
+    }
+
+    #[test]
+    fn parse_services_reads_homepage_public_and_merge_keeps_explicit_false() {
+        let base = parse_services(
+            r#"
+services:
+  gitea:
+    image: docker.gitea.com/gitea:1.23
+    labels:
+      homepage.href: https://git.example.com
+      homepage.public: "true"
+"#,
+        )
+        .unwrap();
+        assert_eq!(
+            base[0]
+                .homepage
+                .as_ref()
+                .and_then(|homepage| homepage.public),
+            Some(true)
+        );
+
+        let override_services = parse_services(
+            r#"
+services:
+  gitea:
+    labels:
+      homepage.public: "false"
+"#,
+        )
+        .unwrap();
+        let merged = merge_services(
+            base.into_iter()
+                .map(|svc| (svc.name.clone(), svc))
+                .collect::<BTreeMap<_, _>>(),
+            override_services,
+        );
+        assert_eq!(
+            merged["gitea"]
+                .homepage
+                .as_ref()
+                .and_then(|homepage| homepage.public),
+            Some(false)
         );
     }
 
@@ -838,6 +889,7 @@ services:
                 icon: Some("si-gitea".to_string()),
                 href: None,
                 description: None,
+                public: None,
             })
         );
     }
@@ -884,6 +936,7 @@ services:
                 icon: None,
                 href: Some("https://grafana.example.com".to_string()),
                 description: Some("Dashboards".to_string()),
+                public: None,
             })
         );
     }
@@ -927,6 +980,7 @@ services:
                 icon: None,
                 href: None,
                 description: None,
+                public: None,
             })
         );
     }

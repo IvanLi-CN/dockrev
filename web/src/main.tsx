@@ -6,6 +6,7 @@ import App from './App.tsx'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { PwaStatusProvider } from './pwaStatus'
 import { ManagementEventsProvider } from './managementEvents'
+import { useRoute } from './useRoute'
 import { isDemoBundle } from './buildInfo'
 import { startDemoRuntime, useDemoRuntime } from './demo/store'
 import { DemoInspector } from './demo/DemoInspector'
@@ -66,20 +67,28 @@ async function bootstrap() {
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <PwaStatusProvider>
-        <ManagementEventsProvider>
-          <TooltipProvider>
-            {isDemoBundle() ? (
-              <DemoRuntimeBoundary>
-                <App />
-              </DemoRuntimeBoundary>
-            ) : (
-              <App />
-            )}
-          </TooltipProvider>
-        </ManagementEventsProvider>
+        <AppProviders />
       </PwaStatusProvider>
     </StrictMode>,
   )
+}
+
+/** The public navigation page must not mount the authenticated management-event stream. */
+function AppProviders() {
+  const route = useRoute()
+  const app = (
+    <TooltipProvider>
+      {isDemoBundle() ? (
+        <DemoRuntimeBoundary>
+          <App />
+        </DemoRuntimeBoundary>
+      ) : (
+        <App />
+      )}
+    </TooltipProvider>
+  )
+  if (route.name === 'public-navigation') return app
+  return <ManagementEventsProvider>{app}</ManagementEventsProvider>
 }
 
 bootstrap().catch(renderDemoBootFailure)

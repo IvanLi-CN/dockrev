@@ -161,6 +161,7 @@ export type ServiceHomepage = {
   icon?: string | null
   href?: string | null
   description?: string | null
+  public?: boolean | null
 }
 
 export type ServiceImage = {
@@ -837,6 +838,39 @@ export type HomepageNavResponse = {
   lastCheckAt?: string | null
   resourceSummary: ServiceResourceOverviewResponse
   items: HomepageNavItem[]
+}
+
+export type PublicNavigationConclusion =
+  | 'unauthorized'
+  | 'forbidden'
+  | 'administrator'
+  | 'public_mode'
+
+export type PublicNavigationViewer = {
+  conclusion: PublicNavigationConclusion
+  displayName?: string | null
+  avatarUrl?: string | null
+  loginUrl?: string | null
+  logoutUrl?: string | null
+}
+
+export type PublicNavigationEntry = {
+  name: string
+  description: string
+  icon?: string | null
+  href: string
+  status: ServiceLifecycleState
+}
+
+export type PublicNavigationCategory = {
+  name: string
+  entries: PublicNavigationEntry[]
+}
+
+export type PublicNavigationResponse = {
+  generatedAt: string
+  viewer: PublicNavigationViewer
+  categories: PublicNavigationCategory[]
 }
 
 export type CleanupPreset = 'conservative' | 'balanced' | 'project_deep_clean' | 'aggressive'

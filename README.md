@@ -116,7 +116,8 @@ python3 .codex/skills/ui-ux-pro-max/scripts/search.py "dockrev docker compose da
 
 Open:
 
-- UI (embedded): `http://127.0.0.1:50883/`
+- Public navigation (embedded): `http://127.0.0.1:50883/`
+- Management console: `http://127.0.0.1:50883/overview`
 - Supervisor: `http://127.0.0.1:50884/`
 - API health: `http://127.0.0.1:50883/api/health`
 - API version: `http://127.0.0.1:50883/api/version`
@@ -139,8 +140,9 @@ Environment variables (API):
 - `DOCKREV_AUTH_OIDC_ISSUER` / `_CLIENT_ID` / `_CLIENT_SECRET` / `_REDIRECT_URL` (required for `oidc`) discovery issuer, client credentials, and the exact `/api/auth/callback` URL registered at the identity provider
 - `DOCKREV_AUTH_OIDC_USER_CLAIM` / `_GROUPS_CLAIM` (default `preferred_username` / `groups`) OIDC claims read as the username and groups
 - `DOCKREV_AUTH_ALLOW_ANONYMOUS_IN_DEV` (default `false`) development escape hatch for `forward` deployments without an allowlist; ignored in `oidc` and `public` mode
-- Requests with no acceptable identity return `401 auth_required`; a confirmed identity that is not an administrator returns `403 forbidden`. Both make every feature unavailable.
-- Anonymous public surface is intentionally limited to `GET /api/health`, `GET /api/version`, and `/api/webhooks/*`; all other API/UI/supervisor routes rely on Dockrev authorization even when the gateway transparently forwards anonymous requests.
+- Requests with no acceptable identity return `401 auth_required`; a confirmed identity that is not an administrator returns `403 forbidden`. Both make management features unavailable; the public navigation page remains readable.
+- Anonymous public surface is limited to `GET /api/health`, `GET /api/version`, `GET /api/public/navigation`, `GET /api/homepage-icons/*`, the public navigation page at `/`, and `/api/webhooks/*`; `/overview`, all other console routes and `/supervisor/*` rely on Dockrev authorization even when the gateway transparently forwards anonymous requests.
+- Public navigation visibility is configured per service with the Compose label `homepage.public=true`; services without it stay hidden, and only active services with a valid `homepage.href` can appear.
 - `DOCKREV_SELF_UPGRADE_URL` (default `/supervisor/`) UI jump target for “升级 Dockrev”
 - `DOCKREV_IMAGE_REPO` (default `ghcr.io/ivanli-cn/dockrev`) image repo used by the UI to detect which service is “Dockrev” for showing “升级 Dockrev” (example: set to `dockrev` for local images like `dockrev:local`)
 - `DOCKREV_SUPERVISOR_STATE_PATH` (optional for `dockrev-api`; set the same absolute path used by `dockrev-supervisor` so discovery can recognize the generated `self-upgrade.override.yml`)

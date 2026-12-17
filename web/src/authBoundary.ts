@@ -70,6 +70,12 @@ export function isAnonymousPublicApiRequest(path: string, method = 'GET'): boole
   if (upperMethod === 'GET' && (normalizedPath === '/api/health' || normalizedPath === '/api/version')) {
     return true
   }
+  if (upperMethod === 'GET' && normalizedPath === '/api/public/navigation') {
+    return true
+  }
+  if (upperMethod === 'GET' && normalizedPath.startsWith('/api/homepage-icons/')) {
+    return true
+  }
   return normalizedPath.startsWith('/api/webhooks/')
 }
 
