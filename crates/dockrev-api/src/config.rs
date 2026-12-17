@@ -114,13 +114,20 @@ impl Config {
 
         let auth_scheme = auth_scheme_from_env()?;
 
-        let auth_forward_header_name = std::env::var("DOCKREV_AUTH_FORWARD_HEADER_NAME")
-            .unwrap_or_else(|_| "X-Forwarded-User".to_string())
-            .parse::<HeaderName>()?;
-
-        let auth_group_header_name = std::env::var("DOCKREV_AUTH_GROUP_HEADER_NAME")
-            .unwrap_or_else(|_| "Remote-Groups".to_string())
-            .parse::<HeaderName>()?;
+        let auth_forward_header_name = header_name_from_value(
+            std::env::var("DOCKREV_AUTH_FORWARD_HEADER_NAME")
+                .ok()
+                .as_deref(),
+            "DOCKREV_AUTH_FORWARD_HEADER_NAME",
+            "X-Forwarded-User",
+        )?;
+        let auth_group_header_name = header_name_from_value(
+            std::env::var("DOCKREV_AUTH_GROUP_HEADER_NAME")
+                .ok()
+                .as_deref(),
+            "DOCKREV_AUTH_GROUP_HEADER_NAME",
+            "Remote-Groups",
+        )?;
 
         let auth_allowed_user = std::env::var("DOCKREV_AUTH_ALLOWED_USER")
             .ok()
@@ -532,6 +539,20 @@ fn auth_scheme_from_env() -> anyhow::Result<AuthScheme> {
     auth_scheme_from_value(raw.as_deref())
 }
 
+/// A header name follows the same rule as every other auth variable: an empty value is not a value.
+/// An env file that carries `VAR=` must fall back to the default instead of failing at startup.
+fn header_name_from_value(
+    raw: Option<&str>,
+    name: &str,
+    default: &str,
+) -> anyhow::Result<HeaderName> {
+    raw.map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(default)
+        .parse::<HeaderName>()
+        .map_err(|error| anyhow::anyhow!("{name} must be an HTTP header name: {error}"))
+}
+
 /// Reads the declared scheme out of its raw value.
 ///
 /// An absent variable and an invalid one are different mistakes: the first is what every older
@@ -678,6 +699,39 @@ fn parse_legacy_fixed_value(raw_value: &str) -> Result<usize, ()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_empty_header_name_falls_back_to_the_default() {
+        let default = super::header_name_from_value(
+            Some(""),
+            "DOCKREV_AUTH_FORWARD_HEADER_NAME",
+            "X-Forwarded-User",
+        )
+        .unwrap();
+        assert_eq!(default, "x-forwarded-user");
+        let blank = super::header_name_from_value(
+            Some("  "),
+            "DOCKREV_AUTH_GROUP_HEADER_NAME",
+            "Remote-Groups",
+        )
+        .unwrap();
+        assert_eq!(blank, "remote-groups");
+        let custom = super::header_name_from_value(
+            Some("Remote-User"),
+            "DOCKREV_AUTH_FORWARD_HEADER_NAME",
+            "X-Forwarded-User",
+        )
+        .unwrap();
+        assert_eq!(custom, "remote-user");
+        let invalid = super::header_name_from_value(
+            Some("bad header"),
+            "DOCKREV_AUTH_FORWARD_HEADER_NAME",
+            "X-Forwarded-User",
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(invalid.contains("DOCKREV_AUTH_FORWARD_HEADER_NAME"));
+    }
+
     #[test]
     fn a_missing_scheme_names_the_variable_and_the_accepted_values() {
         let err = super::auth_scheme_from_value(None).unwrap_err().to_string();

@@ -41,13 +41,20 @@ impl Config {
             .unwrap_or_else(|_| "/supervisor".to_string());
         let base_path = normalize_base_path(&base_path)?;
 
-        let auth_forward_header_name = std::env::var("DOCKREV_AUTH_FORWARD_HEADER_NAME")
-            .unwrap_or_else(|_| "X-Forwarded-User".to_string())
-            .parse::<HeaderName>()?;
-
-        let auth_group_header_name = std::env::var("DOCKREV_AUTH_GROUP_HEADER_NAME")
-            .unwrap_or_else(|_| "Remote-Groups".to_string())
-            .parse::<HeaderName>()?;
+        let auth_forward_header_name = header_name_from_value(
+            std::env::var("DOCKREV_AUTH_FORWARD_HEADER_NAME")
+                .ok()
+                .as_deref(),
+            "DOCKREV_AUTH_FORWARD_HEADER_NAME",
+            "X-Forwarded-User",
+        )?;
+        let auth_group_header_name = header_name_from_value(
+            std::env::var("DOCKREV_AUTH_GROUP_HEADER_NAME")
+                .ok()
+                .as_deref(),
+            "DOCKREV_AUTH_GROUP_HEADER_NAME",
+            "Remote-Groups",
+        )?;
 
         let auth_allowed_user = std::env::var("DOCKREV_AUTH_ALLOWED_USER")
             .ok()
@@ -213,6 +220,20 @@ fn normalize_base_path(input: &str) -> anyhow::Result<String> {
     Ok(out.to_string())
 }
 
+/// A header name follows the same rule as every other auth variable: an empty value is not a value.
+/// An env file that carries `VAR=` must fall back to the default instead of failing at startup.
+fn header_name_from_value(
+    raw: Option<&str>,
+    name: &str,
+    default: &str,
+) -> anyhow::Result<HeaderName> {
+    raw.map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(default)
+        .parse::<HeaderName>()
+        .map_err(|error| anyhow::anyhow!("{name} must be an HTTP header name: {error}"))
+}
+
 /// Refuses the shapes in which the console would start healthy and then refuse every validated
 /// session: no allowlist to decide against, no issuer to match the stored session against, and no
 /// database declared to read the sessions from.
@@ -252,6 +273,39 @@ mod tests {
     fn non_empty_trims_whitespace() {
         assert_eq!(non_empty("  alice  ".to_string()).as_deref(), Some("alice"));
         assert_eq!(non_empty("   ".to_string()), None);
+    }
+
+    #[test]
+    fn an_empty_header_name_falls_back_to_the_default() {
+        let empty = super::header_name_from_value(
+            Some(""),
+            "DOCKREV_AUTH_FORWARD_HEADER_NAME",
+            "X-Forwarded-User",
+        )
+        .unwrap();
+        assert_eq!(empty, "x-forwarded-user");
+        let blank = super::header_name_from_value(
+            Some("   "),
+            "DOCKREV_AUTH_FORWARD_HEADER_NAME",
+            "X-Forwarded-User",
+        )
+        .unwrap();
+        assert_eq!(blank, "x-forwarded-user");
+        let custom = super::header_name_from_value(
+            Some("Remote-User"),
+            "DOCKREV_AUTH_FORWARD_HEADER_NAME",
+            "X-Forwarded-User",
+        )
+        .unwrap();
+        assert_eq!(custom, "remote-user");
+        let invalid = super::header_name_from_value(
+            Some("bad header"),
+            "DOCKREV_AUTH_FORWARD_HEADER_NAME",
+            "X-Forwarded-User",
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(invalid.contains("DOCKREV_AUTH_FORWARD_HEADER_NAME"));
     }
 
     #[test]
