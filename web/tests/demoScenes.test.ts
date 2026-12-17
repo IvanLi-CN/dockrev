@@ -111,8 +111,8 @@ describe('demo scene registry', () => {
 })
 
 describe('demo identity follows the product authorization model', () => {
-  test('only the two real authorization outcomes are accepted', () => {
-    expect(DEMO_PERSONA_OPTIONS.map((option) => option.value)).toEqual(['allowed', 'blocked'])
+  test('only the real authorization outcomes are accepted', () => {
+    expect(DEMO_PERSONA_OPTIONS.map((option) => option.value)).toEqual(['allowed', 'anonymous', 'blocked'])
   })
 
   test('the declared scheme is part of the share contract', () => {
@@ -131,6 +131,7 @@ describe('demo identity follows the product authorization model', () => {
     expect(read('user')).toBe('allowed')
     expect(read('guest')).toBe('blocked')
     expect(read('allowed')).toBe('allowed')
+    expect(read('anonymous')).toBe('anonymous')
     expect(read('blocked')).toBe('blocked')
     expect(read('nonsense')).toBe(defaultShareState('services').persona)
   })

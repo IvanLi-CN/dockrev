@@ -131,15 +131,17 @@ export function applyDemoOverrides(fixture: Fixture, shareState: DemoShareState)
   seedVersionService(next)
 
   // Dockrev has one authorization outcome per identity. `allowed` describes an
-  // identity that matched the allowlist; `blocked` describes one that did not, and
-  // the mock API answers it with the product's own `401 auth_required` instead of
-  // this model. Public mode declares that no identity is checked at all.
+  // identity that matched the allowlist; `blocked` describes one that did not, which
+  // the product refuses with `403`; `anonymous` has no identity at all, so this
+  // model carries none and the mock API answers with `401 auth_required`. Public
+  // mode declares that no identity is checked at all.
   const scheme = shareState.scheme
   const allowed = scheme !== 'public' && shareState.persona === 'allowed'
+  const identified = scheme !== 'public' && shareState.persona !== 'anonymous'
   next.settings.auth = {
     ...next.settings.auth,
     ...demoSchemeFields(scheme),
-    currentUser: scheme === 'public' ? null : allowed ? 'demo-operator' : 'demo-visitor',
+    currentUser: allowed ? 'demo-operator' : identified ? 'demo-visitor' : null,
     currentGroups: scheme === 'public' ? [] : allowed ? ['dockrev-maintainers'] : [],
     matchedBy: scheme === 'public' ? 'public' : allowed ? 'group' : null,
     avatarUrl: null,

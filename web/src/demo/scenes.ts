@@ -37,6 +37,7 @@ export const DEMO_PERSONA_OPTIONS: ReadonlyArray<{
   note: string
 }> = [
   { value: 'allowed', label: '已授权', note: '命中 allowlist，可使用全部功能' },
+  { value: 'anonymous', label: '未登录', note: '401 auth_required，没有可用的登录会话' },
   { value: 'blocked', label: '未授权', note: '403 forbidden，全部功能不可用' },
 ]
 

@@ -76,10 +76,15 @@ test.describe('demo environment contract', () => {
   })
 
   test('an unauthorized visitor is blocked from every feature', async ({ page }) => {
-    // Dockrev has one authorization outcome: not on the allowlist means 401 and
-    // no console at all. This is the product's real gate, not a demo invention.
-    await page.goto('/?demo=overview&d_persona=blocked')
+    // No identity at all is the 401 conclusion: no console, and every protected read refused.
+    // This is the product's real gate, not a demo invention.
+    await page.goto('/?demo=overview&d_persona=anonymous')
     await expect(page.getByRole('heading', { name: '当前身份未获 Dockrev 授权' })).toBeVisible()
+
+    // The gate owns the viewport: without the shell there is no navigation to pages this
+    // visitor cannot open.
+    await expect(page.locator('.authGateCard')).toBeVisible()
+    await expect(page.locator('.appShell')).toHaveCount(0)
 
     const status = await page.evaluate(async () => {
       const stacks = await fetch('/api/stacks')
@@ -94,15 +99,31 @@ test.describe('demo environment contract', () => {
     expect(status.health).toBe(200)
     expect(status.code).toBe('auth_required')
 
-    // The product renders the unauthorized page inside its shell, but no
-    // business surface leaks through the gate and console-level stream health
-    // must not appear alongside an authorization failure.
+    // No business surface leaks through the gate, and console-level stream health must not
+    // appear alongside an authorization failure.
     await expect(page.locator('.homepageDashboardPage')).toHaveCount(0)
     await expect(page.getByText('管理事件流重连中')).toHaveCount(0)
   })
 
-  test('authorization can be restored from the inspector without a reload', async ({ page }) => {
+  test('a confirmed identity outside the allowlist is forbidden', async ({ page }) => {
+    // The same gate, a different conclusion: 403 means the provider vouched for this identity and
+    // the allowlist still refuses it, so signing in again with it cannot help.
     await page.goto('/?demo=overview&d_persona=blocked')
+    await expect(page.getByRole('heading', { name: '已认证，但不是 Dockrev 管理员' })).toBeVisible()
+    await expect(page.locator('.authGateCard')).toBeVisible()
+    await expect(page.locator('.appShell')).toHaveCount(0)
+
+    const status = await page.evaluate(async () => {
+      const stacks = await fetch('/api/stacks')
+      const body = await stacks.json()
+      return { stacks: stacks.status, code: body.error?.code }
+    })
+    expect(status.stacks).toBe(403)
+    expect(status.code).toBe('forbidden')
+  })
+
+  test('authorization can be restored from the inspector without a reload', async ({ page }) => {
+    await page.goto('/?demo=overview&d_persona=anonymous')
     await expect(page.getByRole('heading', { name: '当前身份未获 Dockrev 授权' })).toBeVisible()
 
     await page.getByRole('button', { name: '打开 Web Demo 调试控制面板' }).click()

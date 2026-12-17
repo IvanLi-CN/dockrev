@@ -227,6 +227,27 @@ describe('unauthorized page follows the declared scheme', () => {
     expect(html).not.toContain('使用身份提供方登录')
   })
 
+  test('the blocked screen stands alone and gives every action one size', () => {
+    const html = renderToStaticMarkup(
+      <UnauthorizedPage
+        status={401}
+        code="auth_required"
+        details={{ scheme: 'oidc', reason: 'identity_missing', loginUrl: '/api/auth/login' }}
+      />,
+    )
+
+    // The gate renders its own container instead of borrowing the welcome layout.
+    expect(html).toContain('authGateCard')
+    expect(html).not.toContain('deployWelcome')
+    // Whether the page sits outside the shell is decided in App.tsx and pinned by the demo e2e;
+    // asserting it here would only test the string, since this component never emitted the shell.
+
+    // Both actions render the same button component, so one CSS rule sizes them together.
+    const buttons = html.match(/<button[^>]*class="[^"]*"/g) ?? []
+    expect(buttons).toHaveLength(2)
+    for (const button of buttons) expect(button).toContain('btn')
+  })
+
   test('authNavigationUrl keeps navigation on this origin', () => {
     expect(authNavigationUrl('/api/auth/login')).toBe('/api/auth/login')
     // The URL parser folds a backslash into a slash and drops control characters, so a leading
