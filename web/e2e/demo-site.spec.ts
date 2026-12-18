@@ -136,7 +136,7 @@ test.describe('demo environment contract', () => {
   })
 
   test('demo deep links survive a direct visit', async ({ page }) => {
-    for (const route of ['/services', '/queue', '/cleanup', '/settings']) {
+    for (const route of ['/overview', '/services', '/queue', '/cleanup', '/settings']) {
       const response = await page.goto(`${route}?demo=overview&d_controls=hidden`)
       expect(response?.status()).toBe(200)
       await expect(page.locator('#root')).not.toBeEmpty()
@@ -276,6 +276,7 @@ test.describe('demo inspector layout', () => {
 test.describe('demo mock scope', () => {
   const routes = [
     '/',
+    '/overview',
     '/services',
     '/services/stack-prod/svc-prod-api',
     '/services/stack-prod/svc-prod-api/history',

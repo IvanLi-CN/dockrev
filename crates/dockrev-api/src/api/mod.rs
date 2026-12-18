@@ -57,7 +57,7 @@ mod ignore_rules;
 mod jobs;
 mod notifications;
 mod operations;
-mod public_navigation;
+pub(crate) mod public_navigation;
 pub(crate) mod services;
 mod stack_record_deletion;
 mod stacks;

@@ -366,6 +366,7 @@ export function installDockrevMockApi(
               conclusion: 'forbidden',
               displayName: auth.currentUser?.trim() || '已认证用户',
               avatarUrl: auth.avatarUrl ?? null,
+              loginUrl: auth.loginUrl ?? null,
               logoutUrl: auth.logoutUrl ?? null,
             }
           : { conclusion: 'unauthorized', loginUrl: auth.loginUrl ?? null }

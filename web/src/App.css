@@ -18505,4 +18505,9 @@ html[data-theme="light"] .homepageDashboardGroupHeader span {
     width: 36px;
     padding: 0;
   }
+
+  .publicNavLoginTrigger {
+    width: auto;
+    padding: 0 12px;
+  }
 }

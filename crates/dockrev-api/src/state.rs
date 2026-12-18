@@ -30,6 +30,7 @@ pub struct AppState {
     pub update_stop_hub: Arc<crate::update_stop::UpdateStopHub>,
     pub lifecycle_observer: Arc<OperationScopedLifecycleObserver>,
     pub lifecycle_snapshots: Arc<crate::api::LifecycleSnapshotCoordinator>,
+    pub public_navigation: Arc<crate::api::public_navigation::PublicNavigationCache>,
 }
 
 impl AppState {
@@ -73,6 +74,9 @@ impl AppState {
             update_stop_hub: Arc::new(crate::update_stop::UpdateStopHub::default()),
             lifecycle_observer,
             lifecycle_snapshots: Arc::new(crate::api::LifecycleSnapshotCoordinator::default()),
+            public_navigation: Arc::new(
+                crate::api::public_navigation::PublicNavigationCache::default(),
+            ),
         })
     }
 }

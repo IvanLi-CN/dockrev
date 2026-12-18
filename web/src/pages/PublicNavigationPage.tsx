@@ -15,17 +15,21 @@ import { useCatalogCommands } from '../commandPalette/catalogCommands'
 import {
   getPublicNavigation,
   type PublicNavigationCategory,
-  type PublicNavigationResponse,
   type PublicNavigationViewer,
   type ServiceLifecycleState,
 } from '../api'
-import { authNavigationUrl, signOutAndReload } from '../authBoundary'
+import { signOutAndReload } from '../authBoundary'
+import { createPublicNavigationRefresh } from './publicNavigationRefresh'
+import {
+  publicAccountView,
+  publicNavigationEmptyState,
+  settlePublicNavigation,
+  type PublicNavigationDataState,
+} from './publicNavigationState'
 import { href, navigate, type Route } from '../routes'
 import { useRoute } from '../useRoute'
 import { Popover, PopoverContent, PopoverTrigger } from '../ui'
 import { buildPublicCommands, canManage } from '../publicNavigationCommands'
-
-const PUBLIC_NAV_REFRESH_MS = 60_000
 
 const STATUS_META: Record<ServiceLifecycleState, { label: string; tone: string }> = {
   running: { label: '运行中', tone: 'running' },
@@ -56,23 +60,23 @@ function AdminPaletteCommands(props: { route: Route }) {
 }
 
 function PublicAccountArea(props: { viewer: PublicNavigationViewer }) {
-  const viewer = props.viewer
+  const view = publicAccountView(props.viewer)
   const [signingOut, setSigningOut] = useState(false)
 
-  if (viewer.conclusion === 'unauthorized') {
-    const target = authNavigationUrl(viewer.loginUrl)
-    if (!target) {
-      return (
-        <span className="publicNavAccountStatic" title="Forward Auth 由入口代理负责登录">
-          未登录
-        </span>
-      )
-    }
+  if (view.kind === 'static') {
+    return (
+      <span className="publicNavAccountStatic" title="Forward Auth 由入口代理负责登录">
+        未登录
+      </span>
+    )
+  }
+
+  if (view.kind === 'login') {
     return (
       <button
         type="button"
-        className="publicNavAccountTrigger"
-        onClick={() => window.location.assign(target)}
+        className="publicNavAccountTrigger publicNavLoginTrigger"
+        onClick={() => window.location.assign(view.loginTarget)}
       >
         <LogIn size={15} aria-hidden="true" />
         登录
@@ -80,17 +84,13 @@ function PublicAccountArea(props: { viewer: PublicNavigationViewer }) {
     )
   }
 
-  const label =
-    viewer.conclusion === 'public_mode'
-      ? '公开模式'
-      : viewer.displayName?.trim() || '已登录'
-  const canEnterConsole = canManage(viewer)
-  const canLogout = Boolean(viewer.logoutUrl)
+  const label = view.label
+  const canLogout = Boolean(view.logoutUrl)
 
   const signOut = async () => {
-    if (!viewer.logoutUrl || signingOut) return
+    if (!view.logoutUrl || signingOut) return
     setSigningOut(true)
-    await signOutAndReload(viewer.logoutUrl)
+    await signOutAndReload(view.logoutUrl, view.switchTarget)
   }
 
   return (
@@ -102,10 +102,10 @@ function PublicAccountArea(props: { viewer: PublicNavigationViewer }) {
           aria-label={`当前身份：${label}`}
           title={label}
         >
-          {viewer.avatarUrl ? (
+          {view.avatarUrl ? (
             <img
               className="publicNavAccountAvatar"
-              src={viewer.avatarUrl}
+              src={view.avatarUrl}
               alt=""
               loading="lazy"
               decoding="async"
@@ -119,9 +119,9 @@ function PublicAccountArea(props: { viewer: PublicNavigationViewer }) {
       <PopoverContent align="end" className="publicNavAccountPopover">
         <div className="publicNavAccountPopoverTitle">当前身份</div>
         <div className="publicNavAccountPopoverName">{label}</div>
-        {canEnterConsole || canLogout ? (
+        {view.canEnterConsole || canLogout ? (
           <div className="publicNavAccountPopoverActions">
-            {canEnterConsole ? (
+            {view.canEnterConsole ? (
               <button
                 type="button"
                 className="publicNavAccountAction"
@@ -150,10 +150,9 @@ function PublicAccountArea(props: { viewer: PublicNavigationViewer }) {
 
 export function PublicNavigationPage() {
   const route = useRoute()
-  const [data, setData] = useState<PublicNavigationResponse | null>(null)
+  const [state, setState] = useState<PublicNavigationDataState>({ data: null, error: null })
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const requestRef = useRef<Promise<void> | null>(null)
 
   const load = useCallback(async (initial: boolean) => {
@@ -163,10 +162,9 @@ export function PublicNavigationPage() {
     const request = (async () => {
       try {
         const next = await getPublicNavigation()
-        setData(next)
-        setError(null)
+        setState((previous) => settlePublicNavigation(previous, { ok: true, data: next }))
       } catch (value) {
-        setError(value instanceof Error ? value.message : '公开导航暂时不可用')
+        setState((previous) => settlePublicNavigation(previous, { ok: false, error: value }))
       } finally {
         setLoading(false)
         setRefreshing(false)
@@ -179,26 +177,17 @@ export function PublicNavigationPage() {
 
   useEffect(() => {
     void load(true)
-    const onFocus = () => {
-      if (document.visibilityState === 'visible') void load(false)
-    }
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') void load(false)
-    }
-    window.addEventListener('focus', onFocus)
-    document.addEventListener('visibilitychange', onVisibility)
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void load(false)
-    }, PUBLIC_NAV_REFRESH_MS)
+    const controller = createPublicNavigationRefresh({ refresh: () => load(false) })
+    controller.attach()
     return () => {
-      window.removeEventListener('focus', onFocus)
-      document.removeEventListener('visibilitychange', onVisibility)
-      window.clearInterval(timer)
+      controller.dispose()
     }
   }, [load])
 
   useCommandHotkey()
 
+  const { data, error } = state
+  const emptyState = publicNavigationEmptyState(data, error, loading)
   const categories = useMemo(() => data?.categories ?? [], [data?.categories])
   const selectCategory = useCallback((index: number) => {
     const section = document.querySelectorAll<HTMLElement>('.publicNavGrid .homepageDashboardGroup')[index]
@@ -246,14 +235,14 @@ export function PublicNavigationPage() {
           </div>
         ) : null}
 
-        {loading && !data ? (
+        {emptyState === 'loading' ? (
           <div className="homepageEmptyState">
             <Activity className="homepageEmptyIcon" aria-hidden="true" />
             <div>正在加载公开导航。</div>
           </div>
         ) : null}
 
-        {!loading && !data && error ? (
+        {emptyState === 'unavailable' ? (
           <div className="homepageEmptyState" role="alert">
             <Activity className="homepageEmptyIcon" aria-hidden="true" />
             <div>
@@ -266,7 +255,7 @@ export function PublicNavigationPage() {
           </div>
         ) : null}
 
-        {!loading && data && categories.length === 0 ? (
+        {emptyState === 'empty' ? (
           <div className="homepageEmptyState" role="status">
             <Activity className="homepageEmptyIcon" aria-hidden="true" />
             <div>暂无公开服务。</div>
@@ -282,13 +271,13 @@ export function PublicNavigationPage() {
                   <span>{category.entries.length}</span>
                 </div>
                 <div className="homepageDashboardStack">
-                  {category.entries.map((entry) => {
+                  {category.entries.map((entry, entryIndex) => {
                     const status = STATUS_META[entry.status]
                     return (
                       <a
                         className="homepageServiceCard publicNavServiceCard"
                         href={entry.href}
-                        key={`${entry.href}-${entry.name}`}
+                        key={`${category.name}-${entryIndex}`}
                         rel="noopener noreferrer"
                         target="_blank"
                       >

@@ -1,6 +1,15 @@
 import { describe, expect, test } from 'bun:test'
 
-import { buildPublicCommands } from '../src/publicNavigationCommands'
+import {
+  buildPublicCommands,
+  canManage,
+  publicAccountSwitchTarget,
+} from '../src/publicNavigationCommands'
+import {
+  publicAccountView,
+  publicNavigationEmptyState,
+  settlePublicNavigation,
+} from '../src/pages/publicNavigationState'
 import type { PublicNavigationCategory, PublicNavigationViewer } from '../src/api'
 
 const categories: PublicNavigationCategory[] = [
@@ -20,6 +29,12 @@ const categories: PublicNavigationCategory[] = [
 
 function commandIds(viewer: PublicNavigationViewer) {
   return buildPublicCommands(viewer, categories, () => {}).map((command) => command.id)
+}
+
+async function flushAsync() {
+  await Promise.resolve()
+  await Promise.resolve()
+  await Promise.resolve()
 }
 
 describe('public navigation command scope', () => {
@@ -61,5 +76,113 @@ describe('public navigation command scope', () => {
     ])
     expect(commands.map((command) => command.id)).not.toContain('navigate-overview')
     expect(commands.map((command) => command.id)).toContain('public-logout')
+  })
+
+  test('canManage allows only administrator and public mode viewers', () => {
+    expect(canManage({ conclusion: 'administrator' })).toBe(true)
+    expect(canManage({ conclusion: 'public_mode' })).toBe(true)
+    expect(canManage({ conclusion: 'unauthorized' })).toBe(false)
+    expect(canManage({ conclusion: 'forbidden', displayName: 'bob' })).toBe(false)
+  })
+
+  test('forbidden logout switches account through the login route', async () => {
+    const originalFetch = globalThis.fetch
+    const originalWindow = (globalThis as { window?: unknown }).window
+    const fetched: string[] = []
+    const assigned: string[] = []
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      fetched.push(String(input))
+      return new Response(null, { status: 204 })
+    }) as typeof fetch
+    ;(globalThis as { window?: unknown }).window = {
+      location: { assign: (target: string) => assigned.push(target) },
+    }
+
+    try {
+      const viewer: PublicNavigationViewer = {
+        conclusion: 'forbidden',
+        displayName: 'bob',
+        loginUrl: '/api/auth/login',
+        logoutUrl: '/api/auth/logout',
+      }
+      expect(publicAccountSwitchTarget(viewer)).toBe('/api/auth/login?switch=1')
+      const logout = buildPublicCommands(viewer, categories, () => {}).find(
+        (command) => command.id === 'public-logout',
+      )
+      expect(logout).toBeDefined()
+      logout?.run()
+      await flushAsync()
+      expect(fetched).toEqual(['/api/auth/logout'])
+      expect(assigned).toEqual(['/api/auth/login?switch=1'])
+    } finally {
+      globalThis.fetch = originalFetch
+      ;(globalThis as { window?: unknown }).window = originalWindow
+    }
+  })
+
+  test('public account presentation follows every viewer conclusion', () => {
+    expect(
+      publicAccountView({ conclusion: 'unauthorized', loginUrl: '/api/auth/login' }),
+    ).toEqual({ kind: 'login', loginTarget: '/api/auth/login' })
+    expect(publicAccountView({ conclusion: 'unauthorized' })).toEqual({ kind: 'static' })
+    expect(
+      publicAccountView({
+        conclusion: 'forbidden',
+        displayName: 'bob',
+        loginUrl: '/api/auth/login',
+        logoutUrl: '/api/auth/logout',
+      }),
+    ).toEqual({
+      kind: 'menu',
+      label: 'bob',
+      avatarUrl: null,
+      canEnterConsole: false,
+      logoutUrl: '/api/auth/logout',
+      switchTarget: '/api/auth/login?switch=1',
+    })
+    expect(
+      publicAccountView({ conclusion: 'administrator', displayName: 'alice', logoutUrl: '/api/auth/logout' }),
+    ).toMatchObject({ kind: 'menu', label: 'alice', canEnterConsole: true, switchTarget: null })
+    expect(publicAccountView({ conclusion: 'public_mode' })).toMatchObject({
+      kind: 'menu',
+      label: '公开模式',
+      canEnterConsole: true,
+      logoutUrl: null,
+      switchTarget: null,
+    })
+  })
+
+  test('refresh failure retains the previous data while success clears the error', () => {
+    const previousData = {
+      generatedAt: '2026-01-01T00:00:00Z',
+      viewer: { conclusion: 'unauthorized' as const },
+      categories,
+    }
+    const previous = { data: previousData, error: null }
+    expect(
+      settlePublicNavigation(previous, { ok: false, error: new Error('service down') }),
+    ).toEqual({ data: previousData, error: 'service down' })
+    expect(
+      settlePublicNavigation(previous, { ok: false, error: 'offline' }),
+    ).toEqual({ data: previousData, error: '公开导航暂时不可用' })
+
+    const nextData = { ...previousData, generatedAt: '2026-01-01T00:01:00Z' }
+    expect(settlePublicNavigation(previous, { ok: true, data: nextData })).toEqual({
+      data: nextData,
+      error: null,
+    })
+  })
+
+  test('empty state picks loading, unavailable and empty surfaces', () => {
+    expect(publicNavigationEmptyState(null, null, true)).toBe('loading')
+    expect(publicNavigationEmptyState(null, 'offline', false)).toBe('unavailable')
+    expect(
+      publicNavigationEmptyState(
+        { generatedAt: '2026-01-01T00:00:00Z', viewer: { conclusion: 'unauthorized' }, categories: [] },
+        null,
+        false,
+      ),
+    ).toBe('empty')
+    expect(publicNavigationEmptyState(null, 'offline', true)).toBe('loading')
   })
 })

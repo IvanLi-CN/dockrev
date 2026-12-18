@@ -182,7 +182,7 @@ Environment variables (Supervisor):
   - Demo (`https://dockrev-demo.ivanli.cc/`) is a separate site with real routes and seeded mock state.
   - Storybook (`/storybook/`) remains the QA/component/state gallery and is not the public product demo.
 
-- Navigation: Overview (`/`) is a Homepage-compatible service launcher with grouped cards, search, and live resource summaries.
+- Navigation: `/` is the public navigation page with grouped service cards, search, theme switch and simplified status; the management console Overview lives at `/overview` with live resource summaries and operations.
 - Operations: Services (`/services`) is the update and recovery dashboard.
 - Scan: Overview/Services “立即扫描”
 - Preview (dry-run): Service detail “预览更新”

@@ -56,8 +56,8 @@
 - Public status MUST be one of `running`, `stopped`, `partial` and `unknown`, mapped from the existing per-service runtime/lifecycle observation:
   - `running`: every observed replica is running.
   - `partial`: some, but not all, observed replicas are running.
-  - `stopped`: no observed replica is running, including a service with no created/running containers.
-  - `unknown`: runtime observation is unavailable, incomplete or not yet observed.
+  - `stopped`: observation succeeded and no observed replica is running, including a service with no created/running containers.
+  - `unknown`: runtime observation is unavailable, incomplete or failed; absence of observation MUST NOT be inferred as stopped or failed.
 - The public experience MUST NOT offer or infer `failed`. Update job failures, check failures, self-check findings, Docker healthcheck results and absent data MUST NOT be converted into a public status.
 - The public navigation page MUST load status on initial load, refresh on tab focus/visibility recovery, and refresh at most every 60 seconds while visible. When observation is unavailable, the page MUST show `unknown` rather than a guessed state.
 

@@ -1,7 +1,12 @@
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::BTreeMap,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use axum::{Json, extract::State, http::HeaderMap};
 use time::format_description::well_known::Rfc3339;
+use tokio::sync::Mutex;
 
 use crate::{
     authz::{self, AuthzConclusion, AuthzMatchKind},
@@ -18,6 +23,30 @@ use super::{
     },
 };
 
+const PUBLIC_NAVIGATION_CACHE_TTL: Duration = Duration::from_secs(15);
+
+#[derive(Default)]
+pub(crate) struct PublicNavigationCache {
+    state: Mutex<Option<(Instant, Vec<PublicNavigationCategory>)>>,
+}
+
+impl PublicNavigationCache {
+    pub(crate) async fn categories(
+        &self,
+        state: &Arc<AppState>,
+    ) -> Result<Vec<PublicNavigationCategory>, ApiError> {
+        let mut guard = self.state.lock().await;
+        if let Some((loaded_at, categories)) = guard.as_ref()
+            && loaded_at.elapsed() < PUBLIC_NAVIGATION_CACHE_TTL
+        {
+            return Ok(categories.clone());
+        }
+        let categories = load_public_navigation_categories(state).await?;
+        *guard = Some((Instant::now(), categories.clone()));
+        Ok(categories)
+    }
+}
+
 pub(super) async fn get_public_navigation(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -26,6 +55,18 @@ pub(super) async fn get_public_navigation(
         .format(&Rfc3339)
         .map_err(|error| map_internal(error.into()))?;
     let viewer = resolve_viewer(&state, &headers).await?;
+    let categories = state.public_navigation.categories(&state).await?;
+
+    Ok(Json(PublicNavigationResponse {
+        generated_at,
+        viewer,
+        categories,
+    }))
+}
+
+async fn load_public_navigation_categories(
+    state: &Arc<AppState>,
+) -> Result<Vec<PublicNavigationCategory>, ApiError> {
     let rows = state
         .operational_reads
         .list_public_navigation_services()
@@ -63,7 +104,7 @@ pub(super) async fn get_public_navigation(
         }
         let snapshot = state
             .lifecycle_snapshots
-            .read(&state, &stack, &stack.services)
+            .read(state, &stack, &stack.services)
             .await;
         for row in rows {
             let Some(homepage) = row.homepage.as_ref() else {
@@ -128,11 +169,7 @@ pub(super) async fn get_public_navigation(
         })
         .collect();
 
-    Ok(Json(PublicNavigationResponse {
-        generated_at,
-        viewer,
-        categories,
-    }))
+    Ok(categories)
 }
 
 async fn resolve_viewer(
@@ -173,7 +210,7 @@ async fn resolve_viewer(
                 conclusion: PublicNavigationConclusion::Forbidden,
                 display_name: failure.current_user,
                 avatar_url: failure.avatar_url,
-                login_url: None,
+                login_url: view.login_url,
                 logout_url: view.logout_url,
             }),
         },

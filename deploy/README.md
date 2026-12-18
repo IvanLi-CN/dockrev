@@ -26,7 +26,8 @@ DOCKREV_AUTH_MODE=public docker compose up --build
 
 Open:
 
-- UI (via gateway): `http://127.0.0.1:50883/`
+- Public navigation (via gateway): `http://127.0.0.1:50883/`
+- Management console Overview (via gateway): `http://127.0.0.1:50883/overview`
 - API health (via gateway): `http://127.0.0.1:50883/api/health`
 - Self-upgrade console (via gateway): `http://127.0.0.1:50883/supervisor/`
 

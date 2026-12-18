@@ -6,6 +6,12 @@ export function canManage(viewer: PublicNavigationViewer): boolean {
   return viewer.conclusion === 'administrator' || viewer.conclusion === 'public_mode'
 }
 
+export function publicAccountSwitchTarget(viewer: PublicNavigationViewer): string | null {
+  if (viewer.conclusion !== 'forbidden') return null
+  const target = authNavigationUrl(viewer.loginUrl)
+  return target ? `${target}?switch=1` : null
+}
+
 export function buildPublicCommands(
   viewer: PublicNavigationViewer | null,
   categories: readonly PublicNavigationCategory[],
@@ -56,7 +62,7 @@ export function buildPublicCommands(
       group: 'public',
       keywords: ['logout', '退出', '登出'],
       run: () => {
-        void signOutAndReload(viewer.logoutUrl)
+        void signOutAndReload(viewer.logoutUrl, publicAccountSwitchTarget(viewer))
       },
     })
   }

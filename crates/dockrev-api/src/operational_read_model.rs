@@ -108,7 +108,7 @@ ORDER BY st.name ASC, sv.name ASC
                     .transpose()
                     .map_err(|error| {
                         rusqlite::Error::FromSqlConversionFailure(
-                            0,
+                            2,
                             rusqlite::types::Type::Text,
                             Box::new(error),
                         )
