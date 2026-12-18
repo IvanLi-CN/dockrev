@@ -76,6 +76,7 @@ describe('public navigation refresh controller', () => {
       },
     })
     controller.attach()
+    expect(PUBLIC_NAV_REFRESH_MS).toBe(60_000)
     expect(scheduler.delay).toBe(PUBLIC_NAV_REFRESH_MS)
 
     scheduler.tick()

@@ -62,12 +62,16 @@ function stubJsonResponse(status: number, body: unknown) {
 }
 
 describe('auth boundary helpers', () => {
-  test('keeps only health/version/webhooks in the anonymous public set', () => {
+  test('keeps only health/version/public navigation/icon proxy/webhooks in the anonymous public set', () => {
     expect(isAnonymousPublicApiRequest('/api/health')).toBe(true)
     expect(isAnonymousPublicApiRequest('/api/version')).toBe(true)
+    expect(isAnonymousPublicApiRequest('/api/public/navigation')).toBe(true)
+    expect(isAnonymousPublicApiRequest('/api/homepage-icons/iconify/simple-icons/github.svg')).toBe(true)
     expect(isAnonymousPublicApiRequest('/api/webhooks/trigger', 'POST')).toBe(true)
     expect(isAnonymousPublicApiRequest('/api/webhooks/github-packages', 'POST')).toBe(true)
 
+    expect(isAnonymousPublicApiRequest('/api/public/navigation', 'POST')).toBe(false)
+    expect(isAnonymousPublicApiRequest('/api/homepage-icons/iconify/simple-icons/github.svg', 'POST')).toBe(false)
     expect(isAnonymousPublicApiRequest('/api/deploy-check/report')).toBe(false)
     expect(isAnonymousPublicApiRequest('/api/settings')).toBe(false)
     expect(isAnonymousPublicApiRequest('/supervisor/health')).toBe(false)

@@ -6,7 +6,7 @@ use std::{
 
 use axum::{Json, extract::State, http::HeaderMap};
 use time::format_description::well_known::Rfc3339;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, RwLock};
 
 use crate::{
     authz::{self, AuthzConclusion, AuthzMatchKind},
@@ -25,24 +25,69 @@ use super::{
 
 const PUBLIC_NAVIGATION_CACHE_TTL: Duration = Duration::from_secs(15);
 
-#[derive(Default)]
 pub(crate) struct PublicNavigationCache {
-    state: Mutex<Option<(Instant, Vec<PublicNavigationCategory>)>>,
+    ttl: Duration,
+    state: RwLock<Option<(Instant, Vec<PublicNavigationCategory>)>>,
+    refresh: Mutex<()>,
+}
+
+impl Default for PublicNavigationCache {
+    fn default() -> Self {
+        Self::with_ttl(PUBLIC_NAVIGATION_CACHE_TTL)
+    }
 }
 
 impl PublicNavigationCache {
+    pub(crate) fn with_ttl(ttl: Duration) -> Self {
+        Self {
+            ttl,
+            state: RwLock::new(None),
+            refresh: Mutex::new(()),
+        }
+    }
+
     pub(crate) async fn categories(
         &self,
         state: &Arc<AppState>,
     ) -> Result<Vec<PublicNavigationCategory>, ApiError> {
-        let mut guard = self.state.lock().await;
-        if let Some((loaded_at, categories)) = guard.as_ref()
-            && loaded_at.elapsed() < PUBLIC_NAVIGATION_CACHE_TTL
+        let cached = self.state.read().await.clone();
+        if let Some((loaded_at, categories)) = &cached
+            && loaded_at.elapsed() < self.ttl
+        {
+            return Ok(categories.clone());
+        }
+
+        let _refresh_guard = match self.refresh.try_lock() {
+            Ok(guard) => guard,
+            Err(_) => {
+                // A refresh is already in flight: serve the previous snapshot rather than
+                // queueing behind a full stack-by-stack lifecycle read.
+                if let Some((_, categories)) = cached {
+                    return Ok(categories);
+                }
+                let guard = self.refresh.lock().await;
+                let cached = self.state.read().await.clone();
+                if let Some((loaded_at, categories)) = &cached
+                    && loaded_at.elapsed() < self.ttl
+                {
+                    drop(guard);
+                    return Ok(categories.clone());
+                }
+                let categories = load_public_navigation_categories(state).await?;
+                *self.state.write().await = Some((Instant::now(), categories.clone()));
+                drop(guard);
+                return Ok(categories);
+            }
+        };
+
+        let cached = self.state.read().await.clone();
+        if let Some((loaded_at, categories)) = &cached
+            && loaded_at.elapsed() < self.ttl
         {
             return Ok(categories.clone());
         }
         let categories = load_public_navigation_categories(state).await?;
-        *guard = Some((Instant::now(), categories.clone()));
+        *self.state.write().await = Some((Instant::now(), categories.clone()));
         Ok(categories)
     }
 }

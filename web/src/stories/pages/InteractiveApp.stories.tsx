@@ -122,7 +122,7 @@ export const PublicNavigation: Story = {
     )
   },
   play: async ({ canvasElement }) => {
-    await waitForCondition(() => canvasElement.querySelector('.publicNavPage') !== null)
+    await waitForCondition(() => canvasElement.textContent?.includes('Acme API') ?? false)
     expectStory(canvasElement.textContent?.includes('Acme API') ?? false, 'public navigation must render public services')
     expectStory(canvasElement.textContent?.includes('Primary API gateway') ?? false, 'public navigation must keep its description')
   },

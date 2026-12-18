@@ -31,7 +31,7 @@ description: Dockrev API 与 Supervisor API 的全量接口清单。
 | GET | `/api/health` | 公开 | 健康探针 | `200` |
 | GET | `/api/version` | 公开 | 返回 APP 有效版本 | `200` |
 | GET | `/api/public/navigation` | 公开 | 公开导航页的只读数据：分类、服务入口、简化运行状态与账号区状态 | `200` |
-| GET | `/api/homepage-icons/{provider}/{path}` | 公开 | 白名单图标代理，供公开导航页与首页使用 | `200` `404` |
+| GET | `/api/homepage-icons/{provider}/{path}` | 公开 | 白名单图标代理，供公开导航页与首页使用 | `200` `400` `404` `500` `502` |
 | GET | `/api/homepage/nav` | 受保护 | 认证后控制台首页导航 read model | `200` `401` |
 
 ### 2) 认证（仅 `DOCKREV_AUTH_MODE=oidc` 下存在）

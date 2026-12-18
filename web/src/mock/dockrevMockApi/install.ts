@@ -359,7 +359,9 @@ export function installDockrevMockApi(
     const auth = f.settings.auth
     const authz = options.authz
     let viewer: PublicNavigationViewer
-    if (authz?.state === 'blocked') {
+    if (auth.scheme === 'public') {
+      viewer = { conclusion: 'public_mode' }
+    } else if (authz?.state === 'blocked') {
       viewer =
         authz.reason === 'authz_not_administrator'
           ? {
@@ -370,8 +372,6 @@ export function installDockrevMockApi(
               logoutUrl: auth.logoutUrl ?? null,
             }
           : { conclusion: 'unauthorized', loginUrl: auth.loginUrl ?? null }
-    } else if (auth.scheme === 'public') {
-      viewer = { conclusion: 'public_mode' }
     } else {
       viewer = {
         conclusion: 'administrator',
@@ -488,6 +488,19 @@ export function installDockrevMockApi(
     // The public read the demo itself needs, mirroring the backend's exemption.
     if (method === 'GET' && urlPath === '/api/health') {
       return json({ ok: true })
+    }
+    if (method === 'GET' && urlPath.startsWith('/api/homepage-icons/')) {
+      const [provider, ...path] = urlPath
+        .slice('/api/homepage-icons/'.length)
+        .split('/')
+        .filter(Boolean)
+      if (!provider || path.length === 0 || !['iconify', 'selfhst', 'dashboard'].includes(provider)) {
+        return new Response(null, { status: 404 })
+      }
+      return new Response(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="4" fill="#64748b"/></svg>',
+        { headers: { 'Content-Type': 'image/svg+xml' } },
+      )
     }
     if (scenario === 'error') {
       return json({ error: 'mock error' }, { status: 500 })
