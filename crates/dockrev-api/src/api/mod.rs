@@ -57,6 +57,7 @@ mod ignore_rules;
 mod jobs;
 mod notifications;
 mod operations;
+pub(crate) mod public_navigation;
 pub(crate) mod services;
 mod stack_record_deletion;
 mod stacks;
@@ -79,6 +80,7 @@ pub(crate) use operations::{
     recover_unapplied_update_stop_requests, run_update_job, summary_emits_new_version_notification,
     summary_matched_service_ids,
 };
+use public_navigation::*;
 use services::*;
 use stack_record_deletion::*;
 pub(crate) use stacks::needs_version_inference_for_tags;
@@ -207,6 +209,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/version", get(version))
         .route("/api/events", get(management_events))
         .route("/api/events/status", get(management_events_status))
+        .route("/api/public/navigation", get(get_public_navigation))
         .route(
             "/api/homepage-icons/{provider}/{*path}",
             get(proxy_homepage_icon),

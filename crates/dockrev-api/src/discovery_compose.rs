@@ -8,12 +8,13 @@ use crate::{
 
 pub(crate) const COMPOSE_CONFIG_UNRESOLVED: &str = "compose_config_unresolved";
 const MAX_EFFECTIVE_CONFIG_STDOUT_BYTES: usize = 4 * 1024 * 1024;
-const HOMEPAGE_LABEL_KEYS: [&str; 5] = [
+const HOMEPAGE_LABEL_KEYS: [&str; 6] = [
     "homepage.group",
     "homepage.name",
     "homepage.icon",
     "homepage.href",
     "homepage.description",
+    "homepage.public",
 ];
 
 pub(crate) enum PersistedComposeFilesState {
@@ -204,7 +205,7 @@ mod tests {
         let runner = FakeRunner {
             output: crate::runner::CommandOutput {
                 status: 0,
-                stdout: r#"{"services":{"xp-101":{"image":"ghcr.io/ivanli-cn/xp:v3.34.8","environment":{"SECRET":"must stay transient"},"labels":{"homepage.href":"https://example.com/xp"}}}}"#
+                stdout: r#"{"services":{"xp-101":{"image":"ghcr.io/ivanli-cn/xp:v3.34.8","environment":{"SECRET":"must stay transient"},"labels":{"homepage.href":"https://example.com/xp","homepage.public":"true"}}}}"#
                     .to_string(),
                 stderr: "should never be persisted".to_string(),
             },
@@ -223,6 +224,13 @@ mod tests {
                 .as_ref()
                 .and_then(|homepage| homepage.href.as_deref()),
             Some("https://example.com/xp")
+        );
+        assert_eq!(
+            service
+                .homepage
+                .as_ref()
+                .and_then(|homepage| homepage.public),
+            Some(true)
         );
     }
 

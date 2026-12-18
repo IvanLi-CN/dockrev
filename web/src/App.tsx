@@ -33,6 +33,7 @@ import { NotFoundView } from "./components/NotFoundView";
 import { BrandLogo } from "./BrandLogo";
 import { DeployWelcomePage } from "./pages/DeployWelcomePage";
 import { UnauthorizedPage } from "./pages/UnauthorizedPage";
+import { PublicNavigationPage } from "./pages/PublicNavigationPage";
 import { useRoute } from "./useRoute";
 import { usePwaStatus } from "./pwaStatus";
 import { useManagementEventBatch, useManagementEvents } from "./managementEvents";
@@ -73,6 +74,8 @@ import {
 
 function pageTitle(route: Route): { title: string; pageSubtitle?: string } {
   switch (route.name) {
+    case "public-navigation":
+      return { title: "" };
     case "overview":
       return {
         title: "",
@@ -196,7 +199,7 @@ function DeployCheckStatusBanner(props: {
   );
 }
 
-export default function App() {
+function ConsoleApp() {
   const route = useRoute();
   const { applyUpdateOnNavigation } = usePwaStatus();
   const [releaseDrawerState, setReleaseDrawerState] = useState(() =>
@@ -590,4 +593,10 @@ export default function App() {
       </NotificationProvider>
     </DeployCheckProvider>
   );
+}
+
+export default function App() {
+  const route = useRoute();
+  if (route.name === "public-navigation") return <PublicNavigationPage />;
+  return <ConsoleApp />;
 }

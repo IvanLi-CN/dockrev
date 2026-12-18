@@ -6,6 +6,7 @@ import { Fragment } from 'react'
 import { authNavigationUrl, signOutAndReload, type AuthRequiredDetails } from '../authBoundary'
 import type { AuthScheme } from '../api/types'
 import { authSchemeLabel, normalizeAuthScheme } from '../authScheme'
+import { navigate } from '../routes'
 import { Button } from '../ui'
 
 function headlineFor(status: number): string {
@@ -103,6 +104,9 @@ export function UnauthorizedPage(props: {
         </dl>
 
         <div className="authGateFooter">
+          <Button variant="ghost" onClick={() => navigate({ name: 'public-navigation' })}>
+            返回导航页
+          </Button>
           <Button variant="ghost" onClick={() => window.location.reload()}>
             重新加载
           </Button>

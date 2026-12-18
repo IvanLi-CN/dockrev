@@ -26,7 +26,8 @@ DOCKREV_AUTH_MODE=public docker compose up --build
 
 Open:
 
-- UI (via gateway): `http://127.0.0.1:50883/`
+- Public navigation (via gateway): `http://127.0.0.1:50883/`
+- Management console Overview (via gateway): `http://127.0.0.1:50883/overview`
 - API health (via gateway): `http://127.0.0.1:50883/api/health`
 - Self-upgrade console (via gateway): `http://127.0.0.1:50883/supervisor/`
 
@@ -67,9 +68,11 @@ This example keeps all Dockrev and Supervisor traffic on normal service/path rou
 
 `DOCKREV_AUTH_ALLOWED_USER` and `DOCKREV_AUTH_ALLOWED_GROUP` are shared by every scheme that has an identity. Each holds a single value; when both are set, Dockrev allows the request when either the user or the group matches. Multiple administrators are expressed by a group.
 
-A request with no acceptable identity gets `401 auth_required`; a confirmed identity that is not allowed gets `403 forbidden`. Both make every feature unavailable, and the web console blocks on both.
+A request with no acceptable identity gets `401 auth_required`; a confirmed identity that is not allowed gets `403 forbidden`. Both make management features unavailable, and the web console blocks on both; the public navigation page at `/` remains readable.
 
-Public anonymous surface is intentionally limited to `GET /api/health`, `GET /api/version`, and `/api/webhooks/*`. Other API/UI/supervisor routes rely on Dockrev authorization even when the gateway transparently forwards anonymous requests.
+The anonymous public surface is limited to `GET /api/health`, `GET /api/version`, `GET /api/public/navigation`, `GET /api/homepage-icons/*`, the public navigation page at `/`, and `/api/webhooks/*`. `/overview` and other console/supervisor routes rely on Dockrev authorization even when the gateway transparently forwards anonymous requests.
+
+Public navigation entries are opt-in: set the Compose service label `homepage.public=true` (with a valid `homepage.href`) to publish it. Services without the label remain hidden.
 
 ### `forward`
 

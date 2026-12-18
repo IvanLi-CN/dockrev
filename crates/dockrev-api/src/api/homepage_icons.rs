@@ -1,19 +1,17 @@
-use std::{sync::Arc, time::Duration};
+use std::time::Duration;
 
 use anyhow::Context as _;
 use axum::{
     body::Bytes,
-    extract::{Path, Query, State},
+    extract::{Path, Query},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
 use serde::Deserialize;
 use url::Url;
 
+use super::map_internal;
 use crate::error::ApiError;
-use crate::state::AppState;
-
-use super::{map_internal, require_user};
 
 const MAX_ICON_BYTES: usize = 512 * 1024;
 const ICON_TIMEOUT: Duration = Duration::from_secs(4);
@@ -31,12 +29,9 @@ struct UpstreamIcon {
 }
 
 pub(crate) async fn proxy_homepage_icon(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
     Path((provider, path)): Path<(String, String)>,
     Query(query): Query<HomepageIconQuery>,
 ) -> Result<Response, ApiError> {
-    let _user = require_user(&state, &headers).await?;
     let upstream = resolve_homepage_icon_upstream(&provider, &path, query.color.as_deref())?;
     let client = reqwest::Client::builder()
         .timeout(ICON_TIMEOUT)

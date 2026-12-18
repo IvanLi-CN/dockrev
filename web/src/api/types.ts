@@ -3,6 +3,7 @@ import type { VersionInferenceState } from './autoUpdateTypes'
 import type { CleanupResourceItem } from './cleanupTypes'
 export * from './deployCheckTypes'
 export * from './notificationTypes'
+export * from './publicNavigationTypes'
 export * from './versionUpdateTypes'
 export type { CleanupEstimateBasis, CleanupResourceItem } from './cleanupTypes'
 export type {
@@ -161,6 +162,7 @@ export type ServiceHomepage = {
   icon?: string | null
   href?: string | null
   description?: string | null
+  public?: boolean | null
 }
 
 export type ServiceImage = {

@@ -81,7 +81,11 @@ function errorMessage(value: unknown): string {
   return value instanceof Error ? value.message : String(value)
 }
 
-export function CommandPaletteTrigger(props: { compact?: boolean; className?: string }) {
+export function CommandPaletteTrigger(props: {
+  compact?: boolean
+  className?: string
+  label?: string
+}) {
   const label = readShortcutLabel()
   return (
     <button
@@ -101,7 +105,7 @@ export function CommandPaletteTrigger(props: { compact?: boolean; className?: st
       <Search aria-hidden="true" />
       {props.compact ? null : (
         <>
-          <span className="whitespace-nowrap">搜索或运行命令</span>
+          <span className="whitespace-nowrap">{props.label ?? '搜索或运行命令'}</span>
           <kbd>{label}</kbd>
         </>
       )}

@@ -663,6 +663,13 @@ pub struct HomepageNavServiceRow {
     pub service: Service,
 }
 
+#[derive(Clone, Debug)]
+pub struct PublicNavigationServiceRow {
+    pub stack_id: String,
+    pub service_name: String,
+    pub homepage: Option<ServiceHomepage>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ServiceTagSuggestion {
     pub tag: String,

@@ -26,6 +26,7 @@ type ResolvedBuildInfo = {
  * contract the app uses, so a new page cannot silently lose its deep link.
  */
 const DEMO_REWRITE_PATTERNS = [
+  '/overview',
   '/queue',
   '/queue/*',
   '/services',

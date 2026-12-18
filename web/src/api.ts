@@ -71,6 +71,7 @@ import type {
   RemoveGitHubPackagesTargetResponse,
   ServiceLifecycleState,
   ServiceLifecycleSnapshotResponse,
+  PublicNavigationResponse,
 } from './api/types'
 
 import { API_BASE, apiBaseUrl } from './apiBase'
@@ -536,6 +537,11 @@ export async function getServiceResourceUsageOverview(
 export async function getHomepageNav(): Promise<HomepageNavResponse> {
   const resp = await apiFetch('/api/homepage/nav')
   return (await resp.json()) as HomepageNavResponse
+}
+
+export async function getPublicNavigation(): Promise<PublicNavigationResponse> {
+  const resp = await apiFetch('/api/public/navigation')
+  return (await resp.json()) as PublicNavigationResponse
 }
 
 export function serviceResourceUsageEventsUrl(serviceId: string): string {

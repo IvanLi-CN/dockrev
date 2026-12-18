@@ -78,7 +78,7 @@ test.describe('demo environment contract', () => {
   test('an unauthorized visitor is blocked from every feature', async ({ page }) => {
     // No identity at all is the 401 conclusion: no console, and every protected read refused.
     // This is the product's real gate, not a demo invention.
-    await page.goto('/?demo=overview&d_persona=anonymous')
+    await page.goto('/overview?demo=overview&d_persona=anonymous')
     await expect(page.getByRole('heading', { name: '当前身份未获 Dockrev 授权' })).toBeVisible()
 
     // The gate owns the viewport: without the shell there is no navigation to pages this
@@ -108,7 +108,7 @@ test.describe('demo environment contract', () => {
   test('a confirmed identity outside the allowlist is forbidden', async ({ page }) => {
     // The same gate, a different conclusion: 403 means the provider vouched for this identity and
     // the allowlist still refuses it, so signing in again with it cannot help.
-    await page.goto('/?demo=overview&d_persona=blocked')
+    await page.goto('/overview?demo=overview&d_persona=blocked')
     await expect(page.getByRole('heading', { name: '已认证，但不是 Dockrev 管理员' })).toBeVisible()
     await expect(page.locator('.authGateCard')).toBeVisible()
     await expect(page.locator('.appShell')).toHaveCount(0)
@@ -123,7 +123,7 @@ test.describe('demo environment contract', () => {
   })
 
   test('authorization can be restored from the inspector without a reload', async ({ page }) => {
-    await page.goto('/?demo=overview&d_persona=anonymous')
+    await page.goto('/overview?demo=overview&d_persona=anonymous')
     await expect(page.getByRole('heading', { name: '当前身份未获 Dockrev 授权' })).toBeVisible()
 
     await page.getByRole('button', { name: '打开 Web Demo 调试控制面板' }).click()
@@ -136,7 +136,7 @@ test.describe('demo environment contract', () => {
   })
 
   test('demo deep links survive a direct visit', async ({ page }) => {
-    for (const route of ['/services', '/queue', '/cleanup', '/settings']) {
+    for (const route of ['/overview', '/services', '/queue', '/cleanup', '/settings']) {
       const response = await page.goto(`${route}?demo=overview&d_controls=hidden`)
       expect(response?.status()).toBe(200)
       await expect(page.locator('#root')).not.toBeEmpty()
@@ -216,7 +216,7 @@ test.describe('demo environment contract', () => {
 
   test('version comes from the build, never from a live backend', async ({ page }) => {
     const buildInfo = await page.request.get('/build-info.json').then((response) => response.json())
-    await page.goto('/')
+    await page.goto('/overview')
     await expect(page.locator('.sidebarAppMetaVersion').first()).not.toBeEmpty()
 
     const apiVersion = await page.evaluate(async () => (await (await fetch('/api/version')).json()).version)
@@ -276,6 +276,7 @@ test.describe('demo inspector layout', () => {
 test.describe('demo mock scope', () => {
   const routes = [
     '/',
+    '/overview',
     '/services',
     '/services/stack-prod/svc-prod-api',
     '/services/stack-prod/svc-prod-api/history',

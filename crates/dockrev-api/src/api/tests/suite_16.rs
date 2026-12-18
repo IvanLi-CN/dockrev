@@ -1249,6 +1249,7 @@ services:
         icon: Some("mdi-rocket-launch".to_string()),
         href: Some("https://worker.example.com".to_string()),
         description: Some("Updated homepage metadata".to_string()),
+        public: None,
     };
 
     state

@@ -36,6 +36,8 @@ export function SupervisorMisroutePage(props: { basePath: string; pathname: stri
   }, [check, onTopActions, state.status])
 
   const baseWithSlash = basePath.endsWith('/') ? basePath : `${basePath}/`
+  const publicNavigationHref = href({ name: 'public-navigation' })
+  const overviewHref = href({ name: 'overview' })
 
   return (
     <div className="page">
@@ -116,7 +118,8 @@ export function SupervisorMisroutePage(props: { basePath: string; pathname: stri
           常见相关配置：<Mono>DOCKREV_SELF_UPGRADE_URL</Mono>（Dockrev 主服务/前端使用）与 <Mono>DOCKREV_SUPERVISOR_BASE_PATH</Mono>（supervisor 使用）。
         </div>
         <div className="muted" style={{ marginTop: 10 }}>
-          <a href={href({ name: 'overview' })}>返回 Dockrev 主站</a>
+          公开导航页：<a href={publicNavigationHref}>{publicNavigationHref}</a> · 管理控制台：
+          <a href={overviewHref}>{overviewHref}</a>
         </div>
       </div>
     </div>

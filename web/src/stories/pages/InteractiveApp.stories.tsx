@@ -101,10 +101,30 @@ export const Dashboard: Story = {
   render: () => {
     return (
       <>
+        <LocationReset pathname="/overview" />
+        <App />
+      </>
+    )
+  },
+}
+
+export const PublicNavigation: Story = {
+  parameters: {
+    dockrevApiScenario: 'dashboard-demo',
+    dockrevAuthz: { state: 'blocked', reason: 'identity_missing' },
+  },
+  render: () => {
+    return (
+      <>
         <LocationReset pathname="/" />
         <App />
       </>
     )
+  },
+  play: async ({ canvasElement }) => {
+    await waitForCondition(() => canvasElement.textContent?.includes('Acme API') ?? false)
+    expectStory(canvasElement.textContent?.includes('Acme API') ?? false, 'public navigation must render public services')
+    expectStory(canvasElement.textContent?.includes('Primary API gateway') ?? false, 'public navigation must keep its description')
   },
 }
 
@@ -119,7 +139,7 @@ export const ManagementSseRecovery: Story = {
   render: () => {
     return (
       <>
-        <LocationReset pathname="/" />
+        <LocationReset pathname="/overview" />
         <App />
       </>
     )
@@ -138,7 +158,7 @@ export const ManagementSseForegroundResume: Story = {
   parameters: { dockrevApiScenario: 'dashboard-demo' },
   render: () => (
     <>
-      <LocationReset pathname="/" />
+      <LocationReset pathname="/overview" />
       <App />
     </>
   ),
@@ -150,7 +170,7 @@ export const DashboardSlowUpdate: Story = {
   render: () => {
     return (
       <>
-        <LocationReset pathname="/" />
+        <LocationReset pathname="/overview" />
         <App />
       </>
     )
@@ -273,7 +293,7 @@ export const DeployCheckGateBlocked: Story = {
   render: () => {
     return (
       <>
-        <LocationReset pathname="/" />
+        <LocationReset pathname="/overview" />
         <App />
       </>
     )
@@ -294,7 +314,7 @@ export const DeployCheckAutoOpenClaimRace: Story = {
   render: () => {
     return (
       <>
-        <LocationReset pathname="/" />
+        <LocationReset pathname="/overview" />
         <App />
       </>
     )
@@ -324,14 +344,14 @@ export const DeployCheckGateRefreshFailed: Story = {
   render: () => {
     return (
       <>
-        <LocationReset pathname="/" />
+        <LocationReset pathname="/overview" />
         <App />
       </>
     )
   },
   play: async ({ canvasElement }) => {
     await waitForCondition(() => Boolean(canvasElement.querySelector('.appShell')))
-    expectStory(window.location.pathname === '/', 'cached passing report must leave Dashboard accessible after refresh failure')
+    expectStory(window.location.pathname === '/overview', 'cached passing report must leave Dashboard accessible after refresh failure')
   },
 }
 
@@ -343,14 +363,14 @@ export const DeployCheckGatePassed: Story = {
   render: () => {
     return (
       <>
-        <LocationReset pathname="/" />
+        <LocationReset pathname="/overview" />
         <App />
       </>
     )
   },
   play: async ({ canvasElement }) => {
     await waitForCondition(() => Boolean(canvasElement.querySelector('.appShell')))
-    expectStory(window.location.pathname === '/', 'passing deploy-check must leave Dashboard accessible')
+    expectStory(window.location.pathname === '/overview', 'passing deploy-check must leave Dashboard accessible')
   },
 }
 
@@ -362,7 +382,7 @@ export const DeployCheckGateRefreshBlocked: Story = {
   render: () => {
     return (
       <>
-        <LocationReset pathname="/" />
+        <LocationReset pathname="/overview" />
         <App />
       </>
     )
@@ -370,7 +390,7 @@ export const DeployCheckGateRefreshBlocked: Story = {
   play: async ({ canvasElement }) => {
     await waitForCondition(() => Boolean(canvasElement.querySelector('.appShell')))
     await sleep(350)
-    expectStory(window.location.pathname === '/', 'background deploy-check failure must keep the current page')
+    expectStory(window.location.pathname === '/overview', 'background deploy-check failure must keep the current page')
     await waitForCondition(() => canvasElement.textContent?.includes('部署能力需要处理') ?? false)
   },
 }
@@ -457,7 +477,7 @@ export const DashboardReleaseDrawerHydrated: Story = {
     return (
       <>
         <LocationReset
-          pathname="/"
+          pathname="/overview"
           search="?releaseDrawer=github&releaseServiceId=svc-prod-api&releaseVersion=1.39.5"
         />
         <App />

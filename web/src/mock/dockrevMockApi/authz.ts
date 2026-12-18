@@ -8,6 +8,8 @@ import type { DockrevMockAuthz } from './shared'
  */
 function isPublicMockApiPath(urlPath: string, method: string): boolean {
   if (method === 'GET' && (urlPath === '/api/health' || urlPath === '/api/version')) return true
+  if (method === 'GET' && urlPath === '/api/public/navigation') return true
+  if (method === 'GET' && urlPath.startsWith('/api/homepage-icons/')) return true
   return urlPath.startsWith('/api/webhooks/')
 }
 

@@ -22,6 +22,8 @@ describe('demo scene registry', () => {
     const paths = DEMO_SCENES.map((scene) => scene.path)
     expect(new Set(paths).size).toBe(paths.length)
     expect(demoSceneForPath('/services')).toBe('services')
+    expect(demoSceneForPath('/')).toBe('public-navigation')
+    expect(demoSceneForPath('/overview')).toBe('overview')
     expect(demoSceneForPath('/queue')).toBe('queue')
     expect(demoSceneForPath('/queue/job-live-long')).toBe('queue-logs')
     expect(demoSceneForPath('/settings/ghcr-webhooks')).toBe('ghcr-registry')

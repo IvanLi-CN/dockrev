@@ -2,6 +2,9 @@ import type {
   HomepageNavResponse,
   JobDetail,
   JobListItem,
+  PublicNavigationEntry,
+  PublicNavigationResponse,
+  PublicNavigationViewer,
   ServiceGitHubRepoRef,
   ServiceRollbackTargetResponse,
   StackDetail,
@@ -14,6 +17,7 @@ import { mockAuthzRejection } from './authz'
 import { handleCleanupRoutes } from './handlers/cleanup'
 import type { MockRouteContext } from './context'
 import { mockVersionResponse } from '../../demo/versionEndpoints'
+import { DEMO_PUBLIC_NAVIGATION } from './demoPublicNavigation'
 import { buildMockDiscoveryTimeline as buildMockDiscoveryTimelineResponse } from './discoveryTimeline'
 import { buildFixture } from './fixturesMisc'
 import { RUNNING_JOB_ID } from './fixturesQueues'
@@ -350,6 +354,73 @@ export function installDockrevMockApi(
         ),
     }
   }
+
+  function buildPublicNavigationResponse(f: Fixture): PublicNavigationResponse {
+    const auth = f.settings.auth
+    const authz = options.authz
+    let viewer: PublicNavigationViewer
+    if (auth.scheme === 'public') {
+      viewer = { conclusion: 'public_mode' }
+    } else if (authz?.state === 'blocked') {
+      viewer =
+        authz.reason === 'authz_not_administrator'
+          ? {
+              conclusion: 'forbidden',
+              displayName: auth.currentUser?.trim() || '已认证用户',
+              avatarUrl: auth.avatarUrl ?? null,
+              loginUrl: auth.loginUrl ?? null,
+              logoutUrl: auth.logoutUrl ?? null,
+            }
+          : { conclusion: 'unauthorized', loginUrl: auth.loginUrl ?? null }
+    } else {
+      viewer = {
+        conclusion: 'administrator',
+        displayName: auth.currentUser?.trim() || 'demo-admin',
+        avatarUrl: auth.avatarUrl ?? null,
+        logoutUrl: auth.logoutUrl ?? null,
+      }
+    }
+
+    const grouped = new Map<string, PublicNavigationEntry[]>()
+    for (const stack of Object.values(f.stackById)) {
+      if (stack.archived || stack.missing) continue
+      for (const service of stack.services) {
+        if (service.archived) continue
+        const homepage = service.homepage
+        if (!homepage?.public) continue
+        const href = (homepage.href ?? '').trim()
+        const validHref =
+          (href.startsWith('/') && !href.startsWith('//')) || /^https?:\/\//i.test(href)
+        if (!href || !validHref) continue
+        const category = homepage.group?.trim() || '未分类'
+        const entries = grouped.get(category) ?? []
+        entries.push({
+          name: homepage.name?.trim() || service.name,
+          description: homepage.description?.trim() || '',
+          icon: homepage.icon?.trim() || null,
+          href,
+          status: service.lifecycleState ?? 'unknown',
+        })
+        grouped.set(category, entries)
+      }
+    }
+    if (Object.keys(f.stackById).length > 0) {
+      for (const [category, entry] of DEMO_PUBLIC_NAVIGATION) {
+        const entries = grouped.get(category) ?? []
+        entries.push(entry)
+        grouped.set(category, entries)
+      }
+    }
+    const categories = [...grouped.entries()]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([name, entries]) => ({
+        name,
+        entries: entries.sort(
+          (left, right) => left.name.localeCompare(right.name) || left.href.localeCompare(right.href),
+        ),
+      }))
+    return { generatedAt: new Date().toISOString(), viewer, categories }
+  }
   globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()
     const urlString = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
@@ -418,6 +489,19 @@ export function installDockrevMockApi(
     if (method === 'GET' && urlPath === '/api/health') {
       return json({ ok: true })
     }
+    if (method === 'GET' && urlPath.startsWith('/api/homepage-icons/')) {
+      const [provider, ...path] = urlPath
+        .slice('/api/homepage-icons/'.length)
+        .split('/')
+        .filter(Boolean)
+      if (!provider || path.length === 0 || !['iconify', 'selfhst', 'dashboard'].includes(provider)) {
+        return new Response(null, { status: 404 })
+      }
+      return new Response(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="4" fill="#64748b"/></svg>',
+        { headers: { 'Content-Type': 'image/svg+xml' } },
+      )
+    }
     if (scenario === 'error') {
       return json({ error: 'mock error' }, { status: 500 })
     }
@@ -441,6 +525,9 @@ export function installDockrevMockApi(
           )
         }
         return json(buildHomepageNavResponse(f))
+      }
+      if (method === 'GET' && urlPath === '/api/public/navigation') {
+        return json(buildPublicNavigationResponse(f))
       }
       const routeCtx: MockRouteContext = {
         scenario,

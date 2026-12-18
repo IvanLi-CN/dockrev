@@ -3,6 +3,7 @@ import type { LucideIcon } from 'lucide-react'
 export type CommandGroupId =
   | 'search'
   | 'catalog'
+  | 'public'
   | 'page'
   | 'operations'
   | 'navigate'
@@ -68,6 +69,7 @@ export type CommandQueryProvider = (query: string) => CommandItem[]
 export const COMMAND_GROUP_LABEL: Record<CommandGroupId, string> = {
   search: '筛选',
   catalog: '服务与堆栈',
+  public: '公开导航',
   page: '当前页面',
   operations: '运维操作',
   navigate: '导航',
@@ -78,6 +80,7 @@ export const COMMAND_GROUP_LABEL: Record<CommandGroupId, string> = {
 export const COMMAND_GROUP_ORDER: readonly CommandGroupId[] = [
   'search',
   'catalog',
+  'public',
   'page',
   'operations',
   'navigate',

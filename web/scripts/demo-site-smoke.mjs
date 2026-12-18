@@ -137,7 +137,8 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
 
 try {
   for (const scene of [
-    { pathname: '/', expectPath: '/', expectTitle: '导航概览' },
+    { pathname: '/', expectPath: '/', expectTitle: 'Acme API' },
+    { pathname: '/overview', expectPath: '/overview', expectTitle: '导航概览' },
     { pathname: '/services', expectPath: '/services' },
     { pathname: '/queue', expectPath: '/queue' },
     { pathname: '/settings', expectPath: '/settings' },

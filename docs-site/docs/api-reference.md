@@ -16,7 +16,7 @@ description: Dockrev API 与 Supervisor API 的全量接口清单。
 - **受保护接口**：身份来源由 `DOCKREV_AUTH_MODE` 决定——`forward` 读入口代理透传的可信头，`oidc` 读 Dockrev 登录会话，`public` 不产生身份也不做 allowlist 判定。`forward` 与 `oidc` 的 allowlist 判定相同，拒绝结论为 `401 auth_required` 或 `403 forbidden`。
 - **Forward Auth（`DOCKREV_AUTH_MODE=forward`）**：入口代理可透传来自身份提供方的可信用户/组头；Dockrev 仍自行决定受保护接口是返回数据、`401 auth_required` 还是 `403 forbidden`。
 - **Dockrev 鉴权**：Dockrev 读取 `DOCKREV_AUTH_ALLOWED_USER` 与 `DOCKREV_AUTH_ALLOWED_GROUP`；两者各只接受一个值，同时配置时命中任意一个即可通过。没有可接受身份的请求返回 `401 auth_required`，身份已确认但不是管理员的请求返回 `403 forbidden`；`DOCKREV_AUTH_MODE=oidc` 下同一道边界由 Dockrev 的登录会话决定，而不是请求头。
-- **拒绝结论**：本页受保护接口表的状态码列按常见情形列出；`403 forbidden` 与 `401 auth_required` 一样会阻断全部功能。
+- **拒绝结论**：本页受保护接口表的状态码列按常见情形列出；`403 forbidden` 与 `401 auth_required` 一样会阻断全部管理功能，但公开导航页 `/` 仍可读取。
 - **Webhook Secret**：`X-Dockrev-Webhook-Secret` 必须与服务端配置一致。
 - **GitHub Signature**：`X-Hub-Signature-256` + `X-GitHub-Event` + `X-GitHub-Delivery`。
 
@@ -30,6 +30,9 @@ description: Dockrev API 与 Supervisor API 的全量接口清单。
 | --- | --- | --- | --- | --- |
 | GET | `/api/health` | 公开 | 健康探针 | `200` |
 | GET | `/api/version` | 公开 | 返回 APP 有效版本 | `200` |
+| GET | `/api/public/navigation` | 公开 | 公开导航页的只读数据：分类、服务入口、简化运行状态与账号区状态 | `200` |
+| GET | `/api/homepage-icons/{provider}/{path}` | 公开 | 白名单图标代理，供公开导航页与首页使用 | `200` `400` `404` `500` `502` |
+| GET | `/api/homepage/nav` | 受保护 | 认证后控制台首页导航 read model | `200` `401` |
 
 ### 2) 认证（仅 `DOCKREV_AUTH_MODE=oidc` 下存在）
 
