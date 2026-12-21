@@ -51,6 +51,26 @@ _Avoid_: 永久删除缺失 Stack 记录、删除 Compose 文件
 **资源归属**：Dockrev 将 Docker 资源关联到 Stack 或 Service 的管理关系，用于清理结果分组和安全判断；它独立于 Stack 是否对用户可见以及容器当前是否运行。
 _Avoid_: 资源存在、运行状态、用户归档状态
 
+## Stack 详情页与资源占用
+
+**Stack 详情页（stack detail page）**：一个 **Stack** 的运维工作区，由**服务**、**监控**、**设置**三个分区组成，默认进入**服务**分区。
+_Avoid_: 堆栈详情页、Stack 主页
+
+**Stack 资源占用（stack resource usage）**：一个 **Stack** 内各未归档 **Service** 最新容器资源样本（多副本按 `containerCount` 合并）之和；没有样本的 Service 不计为 0，已归档 Service 不计入。
+_Avoid_: 主机资源占用、节点资源占用、Stack 容量
+
+**Stack 资源堆叠图（stack resource stacked chart）**：按指标拆分的堆叠面积图，每一层是一个 **Service**，各层之和表示该 **Stack** 在该指标上的**Stack 资源占用**。
+_Avoid_: 多指标混合图、总览饼图
+
+**双向资源指标（bidirectional resource metric）**：同一指标包含方向相反的两类数据：网络为 RX（下载，正向）与 TX（上传，负向）；磁盘 I/O 为 Read（正向）与 Write（负向）。它在**Stack 资源堆叠图**中共用一张带零轴与负半轴的图，正负两侧各自按 Service 堆叠。
+_Avoid_: 双线图、两张分开的方向图
+
+**候选更新版本（candidate update version）**：一个 **Service** 当前最新可更新候选所展示的版本：有解析版本时使用解析版本，否则使用候选 tag；它与已部署镜像版本是两个不同的展示值；同 tag 新 digest 更新时两者 tag 相同，仅 digest 不同。
+_Avoid_: 版本更新 tag、新版本标签、当前版本
+
+**归档 Service（archived service）**：用户主动隐藏的 Service。Dockrev 保留其管理记录与恢复入口；它不出现在 **Stack 详情页** 的**服务**分区中，也不计入**Stack 资源占用**。
+_Avoid_: 停止 Service、删除 Service
+
 ## Docker 资源清理
 
 **清理快照**：一次清理扫描得到的全部清理候选记录，包含扫描时间与估算口径；页面视图和清理操作都是同一份快照的投影。
