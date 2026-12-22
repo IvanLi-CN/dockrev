@@ -231,7 +231,7 @@ export function handleStackResourceRoutes(args: {
 
   const debug = globalThis.__DOCKREV_MOCK_DEBUG__
   if (debug) debug.stackResourceUsageHistoryCalls += 1
-  const windowRaw = url?.searchParams.get('window') ?? null
+  const windowRaw = url?.searchParams.get('window')?.trim() ?? null
   if (windowRaw != null && !['3m', '1h', '24h', '7d', '30d'].includes(windowRaw)) {
     return json(
       { error: { code: 'invalid_argument', message: 'window must be one of 3m/1h/24h/7d/30d' } },
@@ -239,7 +239,10 @@ export function handleStackResourceRoutes(args: {
     )
   }
   const parsedWindow = parseResourceWindow(windowRaw)
-  if (debug) debug.stackResourceUsageLastWindow = parsedWindow.window
+  if (debug) {
+    debug.stackResourceUsageWindowCalls[parsedWindow.window] =
+      (debug.stackResourceUsageWindowCalls[parsedWindow.window] ?? 0) + 1
+  }
   const generatedAt = nowIso()
   const staleAfterSeconds = Math.max(60, fixture.settings.resourceMonitor.sampleIntervalSeconds * 2)
   if (stack.missing) {

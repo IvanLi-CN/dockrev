@@ -408,7 +408,7 @@ export type MockDebug = {
   resourceUsageEventSourceCalls: number
   resourceUsageEventSourceCloseCalls: number
   stackResourceUsageHistoryCalls: number
-  stackResourceUsageLastWindow: string | null
+  stackResourceUsageWindowCalls: Record<string, number>
   stackResourceUsageEventSourceCalls: number
   stackResourceUsageEventSourceCloseCalls: number
   lifecycleSnapshotCalls: number
@@ -879,7 +879,7 @@ export function makeMockDebug(): MockDebug {
     resourceUsageEventSourceCalls: 0,
     resourceUsageEventSourceCloseCalls: 0,
     stackResourceUsageHistoryCalls: 0,
-    stackResourceUsageLastWindow: null,
+    stackResourceUsageWindowCalls: {},
     stackResourceUsageEventSourceCalls: 0,
     stackResourceUsageEventSourceCloseCalls: 0,
     lifecycleSnapshotCalls: 0,

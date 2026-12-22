@@ -614,7 +614,7 @@ async function assertStackDetailResponsiveStories({ baseUrl, browser }) {
   const base = normalizeBaseUrl(baseUrl);
   const cases = [
     { id: "pages-stackdetailpage--mobile-services-layout", viewport: { width: 393, height: 852 } },
-    { id: "pages-stackdetailpage--mobile-monitoring-layout", viewport: { width: 393, height: 852 } },
+    { id: "pages-stackdetailpage--mobile-monitoring-layout", viewport: { width: 393, height: 852 }, expectsChart: true },
     { id: "pages-stackdetailpage--mobile-navigation", viewport: { width: 393, height: 852 } },
     { id: "pages-stackdetailpage--narrow-services-layout", viewport: { width: 320, height: 852 } },
     { id: "pages-stackdetailpage--boundary-services-layout", viewport: { width: 960, height: 900 } },
@@ -675,6 +675,41 @@ async function assertStackDetailResponsiveStories({ baseUrl, browser }) {
       }
       if (pageErrors.length > 0) {
         throw new Error(String(pageErrors[0]));
+      }
+      const layout = await page.evaluate(() => {
+        const doc = document.documentElement;
+        const tabs = Array.from(document.querySelectorAll("[data-stack-detail-tab]"));
+        const firstTabTop = tabs[0]?.getBoundingClientRect().top ?? 0;
+        const tabsSingleLine = tabs.length > 0 && tabs.every((tab) =>
+          Math.abs(tab.getBoundingClientRect().top - firstTabTop) <= 1,
+        );
+        const svg = document.querySelector(".stackResourceChartSvg");
+        const wrap = document.querySelector(".stackResourceChart");
+        let chartFillsContainer = null;
+        if (svg instanceof SVGSVGElement && wrap instanceof HTMLElement) {
+          const svgRect = svg.getBoundingClientRect();
+          const wrapRect = wrap.getBoundingClientRect();
+          const viewBox = svg.viewBox.baseVal;
+          chartFillsContainer =
+            Math.abs(svgRect.width - wrapRect.width) <= 1 &&
+            Math.abs(viewBox.width - svgRect.width) <= 1 &&
+            Math.abs(viewBox.height - svgRect.height) <= 1;
+        }
+        return {
+          documentOverflow: doc.scrollWidth - doc.clientWidth,
+          tabsCount: tabs.length,
+          tabsSingleLine,
+          chartFillsContainer,
+        };
+      });
+      if (layout.documentOverflow > 1) {
+        throw new Error(`Stack detail introduced horizontal overflow: ${JSON.stringify(layout)}`);
+      }
+      if (!layout.tabsSingleLine) {
+        throw new Error(`Stack detail tabs wrapped onto multiple lines: ${JSON.stringify(layout)}`);
+      }
+      if (testCase.expectsChart && layout.chartFillsContainer !== true) {
+        throw new Error(`Stack detail chart does not fill its container: ${JSON.stringify(layout)}`);
       }
     } catch (error) {
       throw new Error(

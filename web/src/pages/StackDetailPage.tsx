@@ -121,6 +121,10 @@ export function StackDetailPage(props: {
 }) {
   const { stackId, onLastScanHint, onTopActions } = props
   const section = props.section ?? 'services'
+  const sectionRef = useRef<StackDetailSection>(section)
+  useEffect(() => {
+    sectionRef.current = section
+  }, [section])
   const { isOnline } = usePwaStatus()
   const deployCheckReport = useDeployCheckReport()
   const confirm = useConfirm()
@@ -661,7 +665,10 @@ export function StackDetailPage(props: {
           >
             <Tabs
               onValueChange={(value) => {
-                navigate({ name: 'stack', stackId, section: value as StackDetailSection })
+                const next = value as StackDetailSection
+                if (next === sectionRef.current) return
+                sectionRef.current = next
+                navigate({ name: 'stack', stackId, section: next })
               }}
               value={section}
             >

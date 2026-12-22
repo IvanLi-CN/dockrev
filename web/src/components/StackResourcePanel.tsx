@@ -206,7 +206,13 @@ export function StackResourcePanel(props: {
             ? `R ${formatRate(currentSample?.blockReadRateBps ?? null)} · W ${formatRate(currentSample?.blockWriteRateBps ?? null)}`
             : formatCount(currentSample?.pids ?? null)
 
-  const sampleUnit = effectiveReadonly ? '已缓存' : isAggregatedWindow ? '聚合桶' : '样本（含实时点）'
+  const sampleUnit = effectiveReadonly
+    ? '已缓存'
+    : isAggregatedWindow
+      ? '聚合桶'
+      : archived
+        ? '历史样本'
+        : '样本（含实时点）'
   const historyPhase: AsyncDataPhase =
     !isOnline && samples.length === 0 && !monitorDisabled
       ? 'offline'
@@ -234,7 +240,11 @@ export function StackResourcePanel(props: {
       key: 'cpu',
       label: 'CPU',
       value: formatPercent(summaryAggregate?.cpuPercent ?? null),
-      meta: stale ? '样本过期，暂不作为当前值' : `Stack 合计 · ${summary.dataServiceCount} 个服务有数据`,
+      meta: stale
+        ? '样本过期，暂不作为当前值'
+        : `Stack 合计 · ${summary.dataServiceCount} 个服务有数据${
+            summary.staleServiceCount > 0 ? ` · ${summary.staleServiceCount} 个服务样本过期` : ''
+          }`,
       primary: true,
     },
     {
@@ -243,9 +253,13 @@ export function StackResourcePanel(props: {
       value: formatMemorySummary(summaryAggregate),
       meta: stale
         ? '样本过期，暂不作为当前值'
-        : summary.noDataServiceCount > 0
-          ? `${summary.noDataServiceCount} 个服务无数据`
-          : '已用 / 限额',
+        : summary.noDataServiceCount > 0 && summary.staleServiceCount > 0
+          ? `${summary.noDataServiceCount} 个服务无数据 · ${summary.staleServiceCount} 个服务样本过期`
+          : summary.noDataServiceCount > 0
+            ? `${summary.noDataServiceCount} 个服务无数据`
+            : summary.staleServiceCount > 0
+              ? `${summary.staleServiceCount} 个服务样本过期`
+              : '已用 / 限额',
       primary: true,
     },
     {
@@ -312,16 +326,20 @@ export function StackResourcePanel(props: {
             <div className="svcResourceFact">最近更新 {formatSampleTime(latestSample)}</div>
             <div className="svcResourceFact">
               有数据 {summary.dataServiceCount} · 无数据 {summary.noDataServiceCount}
+              {summary.staleServiceCount > 0 ? ` · 过期 ${summary.staleServiceCount}` : ''}
             </div>
             {summary.stale ? <div className="svcResourceFact stackResourceStaleFact">样本过期</div> : null}
+            {!summary.stale && summary.staleServiceCount > 0 ? (
+              <div className="svcResourceFact stackResourceStaleFact">部分服务样本过期</div>
+            ) : null}
           </div>
         ) : null}
 
         {streamError && !monitorDisabled && !effectiveReadonly && !missing && !archived ? (
-          <div className="svcResourceSubtleAlert">实时状态：{streamError}</div>
+          <div className="svcResourceSubtleAlert" role="alert">实时状态：{streamError}</div>
         ) : null}
-        {summary.summaryError && !monitorDisabled && !effectiveReadonly && !missing && !archived ? (
-          <div className="svcResourceSubtleAlert">摘要状态：{summary.summaryError}</div>
+        {summary.summaryError && !monitorDisabled && !effectiveReadonly && !missing ? (
+          <div className="svcResourceSubtleAlert" role="alert">摘要状态：{summary.summaryError}</div>
         ) : null}
       </div>
 
@@ -445,6 +463,7 @@ export function StackResourcePanel(props: {
                 metric={metricTab}
                 onToggleService={toggleService}
                 services={services}
+                staleServiceIds={summary.staleServiceIds}
                 windowKey={windowKey}
                 yFormatter={yFormatter}
               />

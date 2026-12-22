@@ -68,7 +68,7 @@ export function StackServicesSection(props: {
     latestByService,
   } = props
   const visibleServices = services.filter((service) => !service.archived)
-  const [now, setNow] = useState(0)
+  const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const update = () => setNow(Date.now())
     update()
@@ -135,6 +135,18 @@ export function StackServicesSection(props: {
             const rowContent = (
               <>
                 <div className="stackServiceCell stackServiceNameCell" role="cell">
+                  {missing ? null : (
+                    <a
+                      className="stackServiceRowLink"
+                      href={currentHref(nextRoute)}
+                      aria-label={`查看服务 ${service.name}`}
+                      onClick={(event) => {
+                        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+                        event.preventDefault()
+                        navigate(nextRoute)
+                      }}
+                    />
+                  )}
                   <span
                     className={`stackServiceLifecycleDot stackServiceLifecycleDot-${lifecycle}`}
                     aria-hidden="true"
@@ -231,16 +243,6 @@ export function StackServicesSection(props: {
 
             return (
               <div className="stackServiceRow stackServiceRowLinkable" key={service.id} role="row">
-                <a
-                  className="stackServiceRowLink"
-                  href={currentHref(nextRoute)}
-                  aria-label={`查看服务 ${service.name}`}
-                  onClick={(event) => {
-                    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-                    event.preventDefault()
-                    navigate(nextRoute)
-                  }}
-                />
                 {rowContent}
               </div>
             )

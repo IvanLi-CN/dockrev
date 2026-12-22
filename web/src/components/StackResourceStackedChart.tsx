@@ -121,7 +121,10 @@ function formatDateTime(ts: number): string {
   })
 }
 
-export function downsampleStackChartServices(services: StackMonitoringServiceSeries[]): StackMonitoringServiceSeries[] {
+export function downsampleStackChartServices(
+  services: StackMonitoringServiceSeries[],
+  boundaryTimestamps?: Iterable<number>,
+): StackMonitoringServiceSeries[] {
   const timestamps = new Set<number>()
   for (const service of services) {
     for (const sample of service.samples) {
@@ -135,6 +138,9 @@ export function downsampleStackChartServices(services: StackMonitoringServiceSer
   const retained = new Set<number>()
   for (let index = 0; index < sorted.length; index += stride) retained.add(sorted[index]!)
   retained.add(sorted[sorted.length - 1]!)
+  if (boundaryTimestamps) {
+    for (const timestamp of boundaryTimestamps) retained.add(timestamp)
+  }
   for (const service of services) {
     let first: number | null = null
     let last: number | null = null
@@ -159,18 +165,19 @@ export function downsampleStackChartServices(services: StackMonitoringServiceSer
 function buildNodes(
   services: StackMonitoringServiceSeries[],
   gaps: ResourceGapInterval[],
+  range?: { minX: number; maxX: number },
 ): ChartNode[] {
   const timestamps = new Set<number>()
   for (const service of services) {
     for (const sample of service.samples) {
       const ts = parseSampleTs(sample)
-      if (ts != null) timestamps.add(ts)
+      if (ts != null && (!range || (ts >= range.minX && ts <= range.maxX))) timestamps.add(ts)
     }
   }
   const sorted = Array.from(timestamps).sort((left, right) => left - right)
   const nodes: ChartNode[] = sorted.map((x) => ({ x, isBreak: false }))
-  const minX = sorted[0]
-  const maxX = sorted[sorted.length - 1]
+  const minX = range?.minX ?? sorted[0]
+  const maxX = range?.maxX ?? sorted[sorted.length - 1]
   if (minX != null && maxX != null) {
     for (const gap of gaps) {
       if (gap.start >= minX && gap.start <= maxX) nodes.push({ x: gap.start, isBreak: true })
@@ -380,6 +387,7 @@ export function StackResourceStackedChart(props: {
   yFormatter: (value: number) => string
   emptyText: string
   hiddenServiceIds?: ReadonlySet<string>
+  staleServiceIds?: ReadonlySet<string>
   onToggleService?: (serviceId: string) => void
 }) {
   const {
@@ -390,6 +398,7 @@ export function StackResourceStackedChart(props: {
     yFormatter,
     emptyText,
     hiddenServiceIds = new Set<string>(),
+    staleServiceIds = new Set<string>(),
     onToggleService,
   } = props
   const [hover, setHover] = useState<HoverState | null>(null)
@@ -398,12 +407,24 @@ export function StackResourceStackedChart(props: {
   const bidirectional = isBidirectionalMetric(metric)
   const rounded = metric !== 'pids'
   const isAggregatedWindow = windowKey === '7d' || windowKey === '30d'
+  const gaps = useMemo(
+    () =>
+      deriveResourceGapIntervals(
+        historySamples.map((sample) => ({ sampledAt: sample.sampledAt })),
+        null,
+      ),
+    [historySamples],
+  )
+  const gapBoundaries = useMemo(
+    () => gaps.flatMap((gap) => [gap.start, gap.end]),
+    [gaps],
+  )
   const chartServices = useMemo(
     () =>
       isAggregatedWindow
-        ? downsampleStackChartServices(services)
+        ? downsampleStackChartServices(services, gapBoundaries)
         : services,
-    [isAggregatedWindow, services],
+    [gapBoundaries, isAggregatedWindow, services],
   )
 
   const samplesByService = useMemo(() => {
@@ -419,19 +440,27 @@ export function StackResourceStackedChart(props: {
     return map
   }, [chartServices])
 
-  const gaps = useMemo(
-    () =>
-      deriveResourceGapIntervals(
-        historySamples.map((sample) => ({ sampledAt: sample.sampledAt })),
-        null,
-      ),
-    [historySamples],
-  )
   const visibleServices = useMemo(
     () => chartServices.filter((service) => !hiddenServiceIds.has(service.serviceId)),
     [chartServices, hiddenServiceIds],
   )
-  const nodes = useMemo(() => buildNodes(visibleServices, gaps), [visibleServices, gaps])
+  const visibleRange = useMemo(() => {
+    let minX = Number.POSITIVE_INFINITY
+    let maxX = Number.NEGATIVE_INFINITY
+    for (const service of visibleServices) {
+      for (const sample of service.samples) {
+        const ts = parseSampleTs(sample)
+        if (ts == null) continue
+        if (ts < minX) minX = ts
+        if (ts > maxX) maxX = ts
+      }
+    }
+    return Number.isFinite(minX) && Number.isFinite(maxX) ? { minX, maxX } : null
+  }, [visibleServices])
+  const nodes = useMemo(
+    () => (visibleRange ? buildNodes(chartServices, gaps, visibleRange) : []),
+    [chartServices, gaps, visibleRange],
+  )
 
   const positiveLayers = useMemo(
     () => buildLayerPoints(nodes, visibleServices, samplesByService, metric, 'positive'),
@@ -446,14 +475,34 @@ export function StackResourceStackedChart(props: {
   )
 
   const realNodes = useMemo(() => nodes.filter((node) => !node.isBreak), [nodes])
-  const hasAnyData = realNodes.some((node) =>
-    visibleServices.some((service) => {
-      const sample = samplesByService.get(service.serviceId)?.get(node.x)
-      if (!sample) return false
-      const pair = metricValuePair(sample, metric)
-      return pair.positive != null || pair.negative != null
-    }),
+  const hasAnyData = useMemo(
+    () =>
+      chartServices.some((service) =>
+        service.samples.some((sample) => {
+          const pair = metricValuePair(sample, metric)
+          return pair.positive != null || pair.negative != null
+        }),
+      ),
+    [chartServices, metric],
   )
+  const hasVisibleData = useMemo(
+    () =>
+      visibleServices.some((service) =>
+        service.samples.some((sample) => {
+          const pair = metricValuePair(sample, metric)
+          return pair.positive != null || pair.negative != null
+        }),
+      ),
+    [metric, visibleServices],
+  )
+  const emptyMessage =
+    !hasAnyData
+      ? emptyText
+      : visibleServices.length === 0
+        ? '已隐藏全部服务'
+        : !hasVisibleData
+          ? emptyText
+          : null
 
   useEffect(() => {
     const svg = svgRef.current
@@ -471,7 +520,7 @@ export function StackResourceStackedChart(props: {
     const observer = new ResizeObserver(measure)
     observer.observe(svg)
     return () => observer.disconnect()
-  }, [hasAnyData])
+  }, [emptyMessage])
 
   const chartBox = useMemo(
     () => buildChartBox(chartSize.width, chartSize.height),
@@ -635,8 +684,8 @@ export function StackResourceStackedChart(props: {
 
   return (
     <div className="svcResourceChart stackResourceChart" data-stack-resource-chart={metric}>
-      {!hasAnyData ? (
-        <div className="svcResourceChartEmpty">{emptyText}</div>
+      {emptyMessage ? (
+        <div className="svcResourceChartEmpty">{emptyMessage}</div>
       ) : (
         <>
           <svg
@@ -874,7 +923,8 @@ export function StackResourceStackedChart(props: {
       )}
       <div className="svcResourceLegend stackResourceLegend" aria-label="Stack 服务图例">
         {services.map((service, index) => {
-          const latest = serviceLatestSample(service)
+          const stale = staleServiceIds.has(service.serviceId)
+          const latest = stale ? null : serviceLatestSample(service)
           const pair = latest ? metricValuePair(latest, metric) : { positive: null, negative: null }
           const color = STACK_CHART_COLORS[index % STACK_CHART_COLORS.length]
           const hidden = hiddenServiceIds.has(service.serviceId)

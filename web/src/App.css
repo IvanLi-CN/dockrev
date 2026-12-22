@@ -18617,6 +18617,7 @@ html[data-theme="light"] .homepageDashboardGroupHeader span {
   inset: 0;
   z-index: 0;
   border-radius: 14px;
+  pointer-events: auto;
 }
 
 .stackServiceRowLink:focus-visible {
@@ -18645,6 +18646,7 @@ html[data-theme="light"] .homepageDashboardGroupHeader span {
 }
 
 .stackServiceNameCell {
+  position: static;
   display: flex;
   align-items: center;
   gap: 8px;

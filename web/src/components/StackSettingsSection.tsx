@@ -37,7 +37,7 @@ function missingStackReasonCopy(reason?: string): string {
   if (normalized.startsWith('compose_files_unreadable')) {
     return 'Compose 文件状态暂时无法确认，请检查权限后重试。'
   }
-  if (normalized.startsWith('backup_artifact_unsafe') || normalized === 'backup artifacts changed') {
+  if (normalized.startsWith('backup_artifact_unsafe') || normalized.startsWith('backup artifacts changed')) {
     return '备份路径或内容已变化，记录未删除，请刷新后重试。'
   }
   if (normalized === 'database deletion preconditions changed') {

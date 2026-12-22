@@ -69,8 +69,9 @@ function findStackTab(root: ParentNode, section: StackDetailSection): HTMLButton
   return root.querySelector<HTMLButtonElement>(`[data-stack-detail-tab="${section}"]`);
 }
 
-function activateStackTab(root: ParentNode, section: StackDetailSection): void {
-  findStackTab(root, section)?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+async function activateStackTab(root: ParentNode, section: StackDetailSection): Promise<void> {
+  const tab = findStackTab(root, section);
+  if (tab) await userEvent.click(tab);
 }
 
 function render(stackId: string, section: StackDetailSection = "services"): Story["render"] {
@@ -201,7 +202,7 @@ export const ServicesTab: Story = {
     expectStory(findActiveNavLink(doc, "服务"), "stack detail route should keep the Services navigation item active");
     expectStory(Boolean(doc.querySelector(".detailRouteStackLinkActive")), "current stack should stay highlighted");
 
-    activateStackTab(canvasElement, "settings");
+    await activateStackTab(canvasElement, "settings");
     await waitForCondition(() => currentRoutePathname() === "/services/stack-prod/settings");
     await waitForCondition(() => normalizeText(canvasElement.textContent).includes("自动更新结果"));
     expectStory(findStackTab(canvasElement, "settings")?.getAttribute("data-state") === "active", "settings tab active state missing");
@@ -277,6 +278,10 @@ export const ServicesArchivedExcluded: Story = {
     const serviceCardText = normalizeText(canvasElement.querySelector(".stackServicesCard")?.textContent);
     expectStory(serviceCardText.includes("miniflux"), "unarchived service should remain visible");
     expectStory(!serviceCardText.includes("vaultwarden"), "archived service should not render in the list");
+    await waitForCondition(
+      () => (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageHistoryCalls ?? 0) > 0,
+    );
+    await sleep(60);
     expectStory(
       Number(globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) === 0,
       "archived stack should not open a live stack resource stream",
@@ -310,6 +315,7 @@ export const RecentUpdateNavigation: Story = {
 };
 
 export const RecentUpdateNavigationEvidence: Story = {
+  globals: { viewport: { value: "dockrevEvidenceDesktop", isRotated: false } },
   parameters: { dockrevApiScenario: "dashboard-demo" },
   render: render("stack-prod"),
 };
@@ -354,6 +360,24 @@ export const MonitoringTab: Story = {
       "PIDs stack chart should keep strict right-angle steps",
     );
 
+    const pidsLegendButtons = Array.from(
+      canvasElement.querySelectorAll<HTMLButtonElement>(".stackResourceLegendItem"),
+    );
+    for (const button of pidsLegendButtons) button.click();
+    await waitForCondition(() =>
+      normalizeText(canvasElement.querySelector(".svcResourceChartEmpty")?.textContent).includes(
+        "已隐藏全部服务",
+      ),
+    );
+    for (const button of Array.from(
+      canvasElement.querySelectorAll<HTMLButtonElement>(".stackResourceLegendItem"),
+    )) {
+      button.click();
+    }
+    await waitForCondition(
+      () => canvasElement.querySelectorAll("[data-stack-resource-series]").length === 3,
+    );
+
     const networkTab = Array.from(canvasElement.querySelectorAll<HTMLButtonElement>(".svcResourceTab")).find(
       (button) => normalizeText(button.textContent) === "网络",
     );
@@ -395,8 +419,11 @@ export const MonitoringTab: Story = {
       () => canvasElement.querySelector(".stackResourceCard")?.getAttribute("data-resource-window") === "7d",
     );
     await waitForCondition(() => (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageHistoryCalls ?? 0) >= 3);
+    await waitForCondition(
+      () => (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageWindowCalls["7d"] ?? 0) > 0,
+    );
 
-    activateStackTab(canvasElement, "settings");
+    await activateStackTab(canvasElement, "settings");
     await waitForCondition(() => currentRoutePathname() === "/services/stack-prod/settings");
     await waitForCondition(
       () =>
@@ -404,13 +431,14 @@ export const MonitoringTab: Story = {
           (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCloseCalls ?? 0) === 0,
     );
     const beforeReenter = globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0;
-    activateStackTab(canvasElement, "monitoring");
+    await activateStackTab(canvasElement, "monitoring");
     await waitForCondition(() => currentRoutePathname() === "/services/stack-prod/monitoring");
     await waitForCondition(() => (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) > beforeReenter);
   },
 };
 
 export const MonitoringEvidence: Story = {
+  globals: { viewport: { value: "dockrevEvidenceDesktop", isRotated: false } },
   parameters: { dockrevApiScenario: "dashboard-demo" },
   render: render("stack-prod", "monitoring"),
   play: async ({ canvasElement }) => {
@@ -465,14 +493,14 @@ export const MonitoringDisabled: Story = {
       Number(globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) === 0,
       "disabled stack monitor should not open SSE",
     );
-    activateStackTab(canvasElement, "services");
+    await activateStackTab(canvasElement, "services");
     await waitForCondition(() => currentRoutePathname() === "/services/stack-prod");
     await waitForCondition(() => Boolean(canvasElement.querySelector('[data-stack-service-cpu="svc-prod-api"]')));
     const cpu = canvasElement.querySelector('[data-stack-service-cpu="svc-prod-api"]');
     const memory = canvasElement.querySelector('[data-stack-service-memory="svc-prod-api"]');
     expectStory(Boolean(cpu) && normalizeText(cpu?.textContent) === "--", "disabled monitor should show -- for service CPU");
     expectStory(Boolean(memory) && normalizeText(memory?.textContent) === "--", "disabled monitor should show -- for service memory");
-    activateStackTab(canvasElement, "monitoring");
+    await activateStackTab(canvasElement, "monitoring");
     await waitForCondition(() => currentRoutePathname() === "/services/stack-prod/monitoring");
     await waitForCondition(() => normalizeText(canvasElement.textContent).includes("资源监控已关闭"));
     const link = findLink(canvasElement, "前往系统设置");
@@ -498,6 +526,26 @@ export const MonitoringStale: Story = {
     await waitForCondition(() => normalizeText(canvasElement.textContent).includes("样本过期"));
     const statValues = Array.from(canvasElement.querySelectorAll(".svcResourceStatValue")).map((node) => normalizeText(node.textContent));
     expectStory(statValues.length === 5 && statValues.every((value) => !/\d/.test(value)), "stale summary values should not be shown as current");
+  },
+};
+
+export const MonitoringMixedStale: Story = {
+  parameters: { dockrevApiScenario: "stack-detail-resource-monitor-mixed-stale" },
+  render: render("stack-prod", "monitoring"),
+  play: async ({ canvasElement }) => {
+    await waitForCondition(() => normalizeText(canvasElement.textContent).includes("有数据 2 · 无数据 0 · 过期 1"));
+    const statValues = Array.from(canvasElement.querySelectorAll(".svcResourceStatValue")).map((node) =>
+      normalizeText(node.textContent),
+    );
+    expectStory(statValues.some((value) => value !== "--"), "fresh services should keep current summary values");
+    const workerLegend = Array.from(canvasElement.querySelectorAll<HTMLButtonElement>(".stackResourceLegendItem")).find(
+      (button) => normalizeText(button.textContent).includes("worker"),
+    );
+    expectStory(Boolean(workerLegend), "stale service should remain in the legend");
+    expectStory(
+      normalizeText(workerLegend?.querySelector(".svcResourceLegendValue")?.textContent) === "--",
+      "stale service legend value should not be shown as current",
+    );
   },
 };
 
@@ -560,6 +608,7 @@ export const SettingsPolicyEnabled: Story = {
 };
 
 export const SettingsEvidence: Story = {
+  globals: { viewport: { value: "dockrevEvidenceDesktop", isRotated: false } },
   parameters: { dockrevApiScenario: "dashboard-demo" },
   render: render("stack-prod", "settings"),
 };
@@ -668,6 +717,12 @@ export const ArchivedStackMonitoring: Story = {
       normalizeText(canvasElement.querySelector(".svcResourceStatusText")?.textContent).includes("已归档"),
       "archived stack monitoring should expose the archived status badge",
     );
+    await waitForCondition(
+      () =>
+        (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageHistoryCalls ?? 0) > 0 &&
+        Boolean(canvasElement.querySelector(".stackResourceChartSvg, .svcResourceChartEmpty")),
+    );
+    await sleep(60);
     expectStory(
       Number(globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) === 0,
       "archived stack monitoring should not open SSE",

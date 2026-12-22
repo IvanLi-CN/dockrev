@@ -36,6 +36,10 @@ const preview: Preview = {
           name: 'Dockrev wide (1800x960)',
           styles: { width: '1800px', height: '960px' },
         },
+        dockrevEvidenceDesktop: {
+          name: 'Dockrev evidence desktop (1440x1000)',
+          styles: { width: '1440px', height: '1000px' },
+        },
       },
     },
     docs: {

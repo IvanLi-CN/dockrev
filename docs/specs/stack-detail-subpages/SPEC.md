@@ -11,7 +11,7 @@
 ## Terms and Interfaces
 
 - `Stack 详情页（stack detail page）`: 一个 **Stack** 的运维工作区，由**服务**、**监控**、**设置**三个分区组成，默认进入**服务**分区。
-- `Stack 资源占用（stack resource usage）`: 一个 **Stack** 内各未归档 **Service** 最新容器资源样本（多副本按 `containerCount` 合并）之和；没有样本的 Service 不计为 0，已归档 Service 不计入。
+- `Stack 资源占用（stack resource usage）`: 一个 **Stack** 内各未归档 **Service** 在某一采样时刻的容器资源样本（多副本按 `containerCount` 合并）之和；当前摘要取最近对齐样本之和；没有样本的 Service 不计为 0，已归档 Service 不计入。
 - `Stack 资源堆叠图（stack resource stacked chart）`: 按指标拆分的堆叠面积图，每一层是一个 **Service**，各层之和表示该 **Stack** 在该指标上的**Stack 资源占用**；双向指标共用一张带零轴与负半轴的堆叠图。
 - `双向资源指标（bidirectional resource metric）`: 同一指标包含方向相反的两类数据：网络为 RX（下载，正向）与 TX（上传，负向）；磁盘 I/O 为 Read（正向）与 Write（负向）。
 - `候选更新版本（candidate update version）`: 一个 **Service** 当前最新可更新候选所展示的版本：有解析版本时使用解析版本，否则使用候选 tag；它与已部署镜像版本是两个不同的展示值；同 tag 新 digest 更新时两者 tag 相同，仅 digest 不同。
@@ -92,7 +92,7 @@
 
 ### REQ-SDS-008
 
-- Stack 资源占用 MUST 等于该 Stack 内各未归档 Service 最新容器样本之和；多副本 MUST 继续由 Service 样本的 `containerCount` 合并，不得按容器重复计数。
+- Stack 资源占用 MUST 等于该 Stack 内各未归档 Service 在某一采样时刻的容器资源样本之和；当前摘要 MUST 取最近对齐样本之和；多副本 MUST 继续由 Service 样本的 `containerCount` 合并，不得按容器重复计数。
 - 无样本、已停止或采样缺失的 Service MUST NOT 按 0 计入总量，也不得伪造堆叠面积；图表对应时段 MUST 留空或断线，摘要 MUST 标注无数据服务数。
 - 样本超过 stale 阈值（`2 × 采样周期`，至少 `60s`）MUST 标记为 stale，且 MUST NOT 当作当前值展示。
 - 全局资源监控关闭时，`监控` 分区 MUST 显示禁用态与前往系统设置的入口；`服务` 分区资源列 MUST 显示 `--`；两者均 MUST NOT 建立 SSE。
@@ -207,7 +207,7 @@
   target_program: `mock-only`
   capture_scope: `element`
   requested_viewport: `1440x1000`
-  viewport_strategy: `browser-resize-fallback`
+  viewport_strategy: `storybook-viewport`
   margin_policy: `trim_only`
   evidence_surface: `page`
   surface_selector: `#storybook-root`
@@ -223,7 +223,7 @@
   target_program: `mock-only`
   capture_scope: `element`
   requested_viewport: `1440x1000`
-  viewport_strategy: `browser-resize-fallback`
+  viewport_strategy: `storybook-viewport`
   margin_policy: `trim_only`
   evidence_surface: `page`
   surface_selector: `#storybook-root`
@@ -239,7 +239,7 @@
   target_program: `mock-only`
   capture_scope: `element`
   requested_viewport: `1440x1000`
-  viewport_strategy: `browser-resize-fallback`
+  viewport_strategy: `storybook-viewport`
   margin_policy: `trim_only`
   evidence_surface: `page`
   surface_selector: `#storybook-root`
@@ -277,7 +277,7 @@
   surface_selector: `#storybook-root`
   target_selector: `#storybook-root`
   sensitive_exclusion: `N/A`
-  submission_gate: `approved`
+  submission_gate: `pending-owner-approval`
   story_id_or_title: `Pages/StackDetailPage` / `MobileMonitoringLayout`
   state: `mobile monitoring chart`
   evidence_note: `移动端监控分区图表：指标工具栏折行、时间窗与堆叠面积图、按 Service 图例。`

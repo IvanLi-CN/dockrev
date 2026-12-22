@@ -200,6 +200,23 @@ services:
     assert_eq!(payload["window"].as_str(), Some("7d"));
     assert_eq!(payload["resolutionSeconds"].as_u64(), Some(60));
 
+    for (window, expected_resolution) in [("3m", None), ("24h", None), ("30d", Some(300u64))] {
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/stacks/{stack_id}/resource-usage/history?window={window}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), 200, "window {window} should succeed");
+        let payload = response_json(resp).await;
+        assert_eq!(payload["window"].as_str(), Some(window));
+        assert_eq!(payload["resolutionSeconds"].as_u64(), expected_resolution);
+    }
+
     let resp = app
         .clone()
         .oneshot(
@@ -616,6 +633,44 @@ async fn stack_resource_usage_events_report_archived_and_empty_stacks() {
     let data: serde_json::Value = serde_json::from_str(&event.data).unwrap();
     assert_eq!(data["error"].as_str(), Some("stack_archived"));
 
+    let archived_service_id = state.db.list_services_for_check(&archived_stack_id).await.unwrap()[0]
+        .id
+        .clone();
+    let archived_sample_at = test_offset_from_now_rfc3339(time::Duration::seconds(-30));
+    state
+        .metrics
+        .insert_samples(&[crate::db::ServiceResourceSampleInput {
+            service_id: archived_service_id,
+            sampled_at: archived_sample_at.clone(),
+            cpu_percent: 12.0,
+            mem_used_bytes: Some(64),
+            mem_limit_bytes: Some(128),
+            net_rx_bytes: Some(10),
+            net_tx_bytes: Some(20),
+            block_read_bytes: Some(30),
+            block_write_bytes: Some(40),
+            pids: Some(2),
+            container_count: 1,
+        }])
+        .await
+        .unwrap();
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/stacks/{archived_stack_id}/resource-usage/history?window=1h"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let payload = response_json(resp).await;
+    assert_eq!(payload["services"].as_array().unwrap().len(), 1);
+    assert_eq!(payload["services"][0]["samples"].as_array().unwrap().len(), 1);
+    assert_eq!(payload["samples"].as_array().unwrap().len(), 1);
+    assert_eq!(payload["samples"][0]["sampledAt"].as_str(), Some(archived_sample_at.as_str()));
+
     let empty_stack_id = seed_stack_from_compose(&state, "empty", &compose_path).await;
     let service_id = state.db.list_services_for_check(&empty_stack_id).await.unwrap()[0]
         .id
@@ -631,6 +686,7 @@ async fn stack_resource_usage_events_report_archived_and_empty_stacks() {
         .await
         .unwrap();
     let resp = app
+        .clone()
         .oneshot(
             Request::builder()
                 .uri(format!("/api/stacks/{empty_stack_id}/resource-usage/events"))
@@ -644,6 +700,21 @@ async fn stack_resource_usage_events_report_archived_and_empty_stacks() {
     let event = wait_for_sse_event(&mut body, "resource_usage_error", Duration::from_secs(2)).await;
     let data: serde_json::Value = serde_json::from_str(&event.data).unwrap();
     assert_eq!(data["error"].as_str(), Some("stack_has_no_services"));
+
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/stacks/{empty_stack_id}/resource-usage/history?window=1h"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let payload = response_json(resp).await;
+    assert_eq!(payload["missing"].as_bool(), Some(false));
+    assert_eq!(payload["services"].as_array().unwrap().len(), 0);
+    assert_eq!(payload["samples"].as_array().unwrap().len(), 0);
 }
 
 #[tokio::test]

@@ -49,6 +49,8 @@ export type StackResourceMonitorSummary = {
   aggregate: ServiceResourceSample | null
   dataServiceCount: number
   noDataServiceCount: number
+  staleServiceIds: ReadonlySet<string>
+  staleServiceCount: number
   stale: boolean
   summaryError: string | null
 }
@@ -141,6 +143,7 @@ export function useStackDetailResourceMonitor(props: {
   const [streamError, setStreamError] = useState<string | null>(null)
   const [stale, setStale] = useState(false)
   const [unavailableServiceIds, setUnavailableServiceIds] = useState<Set<string>>(() => new Set())
+  const [staleServiceIds, setStaleServiceIds] = useState<Set<string>>(() => new Set())
   const [monitoringSnapshot, setMonitoringSnapshot] = useState<StackMonitoringSnapshot | null>(null)
   const [isPageVisible, setIsPageVisible] = useState(() =>
     typeof document === 'undefined' ? true : document.visibilityState === 'visible',
@@ -195,6 +198,7 @@ export function useStackDetailResourceMonitor(props: {
     setMonitorDisabled(false)
     setMonitorAvailabilityKnown(false)
     setUnavailableServiceIds(new Set())
+    setStaleServiceIds(new Set())
     setMonitoringSnapshot(null)
     lastSnapshotCommitRef.current = 0
     if (snapshotTimerRef.current != null) {
@@ -223,6 +227,7 @@ export function useStackDetailResourceMonitor(props: {
     setHistorySamples(trimStackSamples(initialSnapshot.samples ?? [], RESOURCE_WINDOW_SECONDS[snapshotWindow]))
     setSummaryServices(nextSummary)
     setUnavailableServiceIds(new Set())
+    setStaleServiceIds(new Set())
     setSummaryLoaded(true)
     setHistoryLoaded(nextServices.length > 0 || initialSnapshot.monitorDisabled === true)
     setHistoryLoading(false)
@@ -324,6 +329,7 @@ export function useStackDetailResourceMonitor(props: {
           setSummaryError(null)
           setStreamError(null)
           setUnavailableServiceIds(new Set())
+          setStaleServiceIds(new Set())
           setMonitoringSnapshot(null)
           lastSnapshotCommitRef.current = 0
           if (snapshotTimerRef.current != null) {
@@ -381,6 +387,7 @@ export function useStackDetailResourceMonitor(props: {
           setSummaryError(null)
           setStreamError(null)
           setUnavailableServiceIds(new Set())
+          setStaleServiceIds(new Set())
           setMonitoringSnapshot(null)
           lastSnapshotCommitRef.current = 0
           if (snapshotTimerRef.current != null) {
@@ -413,11 +420,17 @@ export function useStackDetailResourceMonitor(props: {
       const next = new Set(Array.from(previous).filter((serviceId) => allowed.has(serviceId)))
       return next.size === previous.size ? previous : next
     })
+    setStaleServiceIds((previous) => {
+      if (!previous.size) return previous
+      const next = new Set(Array.from(previous).filter((serviceId) => allowed.has(serviceId)))
+      return next.size === previous.size ? previous : next
+    })
   }, [serviceOrderKey])
 
   useEffect(() => {
     if (!stackMissing && !stackArchived && !monitorDisabled) return
     setUnavailableServiceIds((previous) => (previous.size ? new Set() : previous))
+    setStaleServiceIds((previous) => (previous.size ? new Set() : previous))
   }, [monitorDisabled, stackArchived, stackMissing])
 
   const canStream =
@@ -481,12 +494,20 @@ export function useStackDetailResourceMonitor(props: {
       for (const item of payloadServices) {
         if (emptyIds.has(item.serviceId)) continue
         if (!item.sample || typeof item.sample !== 'object') continue
+        const sampleSampledAt =
+          typeof item.sample.sampledAt === 'string' && item.sample.sampledAt
+            ? item.sample.sampledAt
+            : sampledAt
         entries.push({
           serviceId: item.serviceId,
           serviceName: typeof item.serviceName === 'string' ? item.serviceName : item.serviceId,
-          sample: { ...item.sample, sampledAt },
+          sample: { ...item.sample, sampledAt: sampleSampledAt },
         })
       }
+      const liveBufferSeconds =
+        windowKeyRef.current === '24h'
+          ? RESOURCE_WINDOW_SECONDS['24h']
+          : RESOURCE_WINDOW_SECONDS[SUMMARY_WINDOW]
       const nextLive: Record<string, ServiceResourceSample[]> = {}
       for (const [serviceId, samples] of Object.entries(liveSamplesRef.current)) {
         if (orderIds.has(serviceId)) nextLive[serviceId] = samples
@@ -496,7 +517,7 @@ export function useStackDetailResourceMonitor(props: {
         const next = mergeIncomingSamplesIntoSeries(
           [{ serviceId: entry.serviceId, serviceName: entry.serviceName, samples: previous }],
           [entry],
-          RESOURCE_WINDOW_SECONDS[SUMMARY_WINDOW],
+          liveBufferSeconds,
         )[0]?.samples ?? []
         nextLive[entry.serviceId] = next
       }
@@ -603,6 +624,20 @@ export function useStackDetailResourceMonitor(props: {
             closeSource()
             setStreamState('idle')
             closed = true
+          } else {
+            const activeIds = serviceOrderRef.current.map((service) => service.id)
+            if (activeIds.length > 0) {
+              setUnavailableServiceIds((previous) => {
+                let next: Set<string> | null = null
+                for (const serviceId of activeIds) {
+                  if (!previous.has(serviceId)) {
+                    next = next ?? new Set(previous)
+                    next.add(serviceId)
+                  }
+                }
+                return next ?? previous
+              })
+            }
           }
         }
       } catch {
@@ -670,6 +705,7 @@ export function useStackDetailResourceMonitor(props: {
     setStreamError(null)
     setHistorySamples([])
     setUnavailableServiceIds(new Set())
+    setStaleServiceIds(new Set())
     setMonitoringSnapshot(null)
     lastSnapshotCommitRef.current = 0
     if (snapshotTimerRef.current != null) {
@@ -682,10 +718,35 @@ export function useStackDetailResourceMonitor(props: {
 
   const panelSamples = useMemo(() => aggregateStackSamples(panelServices), [panelServices])
   const summarySamples = useMemo(() => aggregateStackSamples(summaryServices), [summaryServices])
-  const latestByService = useMemo(
-    () => latestSampleByService(summaryServices, unavailableServiceIds),
-    [summaryServices, unavailableServiceIds],
-  )
+  useEffect(() => {
+    const thresholdMs = Math.max(0, staleAfterSeconds) * 1000
+    const compute = () => {
+      const now = Date.now()
+      const next = new Set<string>()
+      for (const service of summaryServices) {
+        if (unavailableServiceIds.has(service.serviceId)) continue
+        const latest = service.samples[service.samples.length - 1]
+        if (!latest) continue
+        const ts = Date.parse(latest.sampledAt)
+        if (!Number.isFinite(ts) || now - ts > thresholdMs) next.add(service.serviceId)
+      }
+      setStaleServiceIds((previous) => {
+        if (previous.size === next.size && Array.from(next).every((id) => previous.has(id))) {
+          return previous
+        }
+        return next
+      })
+    }
+    compute()
+    const timer = window.setInterval(compute, 1000)
+    return () => window.clearInterval(timer)
+  }, [staleAfterSeconds, summaryServices, unavailableServiceIds])
+
+  const latestByService = useMemo(() => {
+    const hidden = new Set<string>(unavailableServiceIds)
+    for (const serviceId of staleServiceIds) hidden.add(serviceId)
+    return latestSampleByService(summaryServices, hidden)
+  }, [staleServiceIds, summaryServices, unavailableServiceIds])
   const summaryAggregate = useMemo(() => {
     if (!summaryServices.length) return null
     const availableSeries = unavailableServiceIds.size
@@ -696,8 +757,19 @@ export function useStackDetailResourceMonitor(props: {
     const samples = aggregateStackSamples(availableSeries)
     return samples.length ? samples[samples.length - 1]! : null
   }, [summaryServices, unavailableServiceIds])
-  const dataServiceCount = serviceOrder.filter((service) => Boolean(latestByService[service.id])).length
-  const noDataServiceCount = Math.max(serviceOrder.length - dataServiceCount, 0)
+  const { dataServiceCount, noDataServiceCount, staleServiceCount } = useMemo(() => {
+    const seriesById = new Map(summaryServices.map((service) => [service.serviceId, service]))
+    let data = 0
+    let noData = 0
+    let staleCount = 0
+    for (const service of serviceOrder) {
+      const hasSamples = Boolean(seriesById.get(service.id)?.samples.length)
+      if (unavailableServiceIds.has(service.id) || !hasSamples) noData += 1
+      else if (staleServiceIds.has(service.id)) staleCount += 1
+      else data += 1
+    }
+    return { dataServiceCount: data, noDataServiceCount: noData, staleServiceCount: staleCount }
+  }, [serviceOrder, staleServiceIds, summaryServices, unavailableServiceIds])
   const latestSummaryTime = summaryAggregate ? Date.parse(summaryAggregate.sampledAt) : Number.NaN
 
   useEffect(() => {
@@ -720,10 +792,21 @@ export function useStackDetailResourceMonitor(props: {
       aggregate: summaryAggregate,
       dataServiceCount,
       noDataServiceCount,
+      staleServiceIds,
+      staleServiceCount,
       stale,
       summaryError,
     }),
-    [dataServiceCount, latestByService, noDataServiceCount, stale, summaryAggregate, summaryError],
+    [
+      dataServiceCount,
+      latestByService,
+      noDataServiceCount,
+      stale,
+      staleServiceCount,
+      staleServiceIds,
+      summaryAggregate,
+      summaryError,
+    ],
   )
 
   const snapshotCandidate = useMemo<StackMonitoringSnapshot | null>(() => {

@@ -198,4 +198,18 @@ describe('stack resource monitor helpers', () => {
     expect(aligned.length).toBeGreaterThan(0)
     for (const timestamp of aligned) expect(sparseTimes.has(timestamp)).toBe(true)
   })
+
+  test('retains gap boundary timestamps while downsampling aggregated windows', () => {
+    const start = Date.UTC(2026, 0, 1)
+    const fullSamples = Array.from({ length: 1000 }, (_, index) =>
+      sample(new Date(start + index * 60_000).toISOString(), { cpuPercent: index }),
+    )
+    const boundary = Date.parse(fullSamples[503]!.sampledAt)
+    const downsampled = downsampleStackChartServices(
+      [{ serviceId: 'full', serviceName: 'full', samples: fullSamples }],
+      [boundary],
+    )
+    const retainedTimes = new Set(downsampled[0]!.samples.map((item) => Date.parse(item.sampledAt)))
+    expect(retainedTimes.has(boundary)).toBe(true)
+  })
 })

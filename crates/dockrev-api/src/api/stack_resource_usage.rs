@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use axum::{
     Json,
@@ -52,7 +52,6 @@ pub(super) async fn get_stack_resource_usage_history(
             })),
         );
     }
-
     let Some(stack) = state.db.get_stack(&stack_id).await.map_err(map_internal)? else {
         return Err(ApiError::not_found("stack not found"));
     };
@@ -168,6 +167,10 @@ pub(super) async fn stack_resource_usage_events(
             })),
         );
     }
+    let stale_after_seconds =
+        resource_usage::normalize_sample_interval_seconds(settings.sample_interval_seconds)
+            .saturating_mul(2)
+            .max(60);
 
     let Some(stack) = state.db.get_stack(&stack_id).await.map_err(map_internal)? else {
         return Err(ApiError::not_found("stack not found"));
@@ -288,6 +291,9 @@ pub(super) async fn stack_resource_usage_events(
             &service_entries,
             &latest,
             &errors,
+            None,
+            true,
+            stale_after_seconds,
         );
         event_id = event_id.saturating_add(1);
         if let Ok(data) = serde_json::to_string(&initial_payload) {
@@ -303,6 +309,7 @@ pub(super) async fn stack_resource_usage_events(
         ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
         ticker.tick().await;
         let mut dirty = false;
+        let mut changed_ids = BTreeSet::<String>::new();
 
         loop {
             tokio::select! {
@@ -311,6 +318,7 @@ pub(super) async fn stack_resource_usage_events(
                         Some((service_id, RealtimeMessage::Tick(sample))) => {
                             latest.insert(service_id.clone(), Some(sample));
                             errors.remove(&service_id);
+                            changed_ids.insert(service_id);
                             dirty = true;
                         }
                         Some((service_id, RealtimeMessage::Error(error))) => {
@@ -329,7 +337,8 @@ pub(super) async fn stack_resource_usage_events(
                                 break;
                             }
                             latest.insert(service_id.clone(), None);
-                            errors.insert(service_id, error);
+                            errors.insert(service_id.clone(), error);
+                            changed_ids.insert(service_id);
                             dirty = true;
                         }
                         None => break,
@@ -347,7 +356,11 @@ pub(super) async fn stack_resource_usage_events(
                         &service_entries,
                         &latest,
                         &errors,
+                        Some(&changed_ids),
+                        false,
+                        stale_after_seconds,
                     );
+                    changed_ids.clear();
                     if payload.sample.is_some() {
                         event_id = event_id.saturating_add(1);
                         if let Ok(data) = serde_json::to_string(&payload) {
@@ -393,25 +406,36 @@ fn build_live_payload(
     service_entries: &[(String, String)],
     latest: &BTreeMap<String, Option<ServiceResourceSample>>,
     errors: &BTreeMap<String, String>,
+    emit_ids: Option<&BTreeSet<String>>,
+    restamp_samples: bool,
+    stale_after_seconds: u64,
 ) -> StackResourceLivePayload {
     let mut services = Vec::with_capacity(service_entries.len());
     let mut present = Vec::new();
     for (service_id, service_name) in service_entries {
         let sample = latest.get(service_id).and_then(|sample| {
-            sample.clone().map(|mut sample| {
-                sample.sampled_at = sampled_at.to_string();
-                sample
+            sample.clone().and_then(|mut sample| {
+                if restamp_samples {
+                    sample.sampled_at = sampled_at.to_string();
+                }
+                if sample_is_fresh(&sample, sampled_at, stale_after_seconds) {
+                    Some(sample)
+                } else {
+                    None
+                }
             })
         });
         if let Some(sample) = &sample {
             present.push(sample.clone());
         }
-        services.push(StackResourceLiveService {
-            service_id: service_id.clone(),
-            service_name: service_name.clone(),
-            sample,
-            error: errors.get(service_id).cloned(),
-        });
+        if emit_ids.map_or(true, |ids| ids.contains(service_id)) {
+            services.push(StackResourceLiveService {
+                service_id: service_id.clone(),
+                service_name: service_name.clone(),
+                sample,
+                error: errors.get(service_id).cloned(),
+            });
+        }
     }
     let sample = if present.is_empty() {
         None
@@ -424,6 +448,110 @@ fn build_live_payload(
         sample,
         services,
         error: None,
+    }
+}
+
+fn sample_is_fresh(
+    sample: &ServiceResourceSample,
+    sampled_at: &str,
+    stale_after_seconds: u64,
+) -> bool {
+    let Ok(now) =
+        time::OffsetDateTime::parse(sampled_at, &time::format_description::well_known::Rfc3339)
+    else {
+        return true;
+    };
+    let Ok(sample_at) = time::OffsetDateTime::parse(
+        &sample.sampled_at,
+        &time::format_description::well_known::Rfc3339,
+    ) else {
+        return true;
+    };
+    (now - sample_at).as_seconds_f64() <= stale_after_seconds as f64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample(sampled_at: &str, cpu_percent: f64) -> ServiceResourceSample {
+        ServiceResourceSample {
+            sampled_at: sampled_at.to_string(),
+            cpu_percent,
+            mem_used_bytes: None,
+            mem_limit_bytes: None,
+            net_rx_bytes: None,
+            net_tx_bytes: None,
+            net_rx_rate_bps: None,
+            net_tx_rate_bps: None,
+            block_read_bytes: None,
+            block_write_bytes: None,
+            block_read_rate_bps: None,
+            block_write_rate_bps: None,
+            pids: None,
+            container_count: 1,
+        }
+    }
+
+    #[test]
+    fn build_live_payload_keeps_sample_timestamps_and_emits_only_changed_services() {
+        let entries = vec![
+            ("web".to_string(), "web".to_string()),
+            ("worker".to_string(), "worker".to_string()),
+        ];
+        let mut latest = BTreeMap::new();
+        latest.insert(
+            "web".to_string(),
+            Some(sample("2026-12-23T12:00:00Z", 10.0)),
+        );
+        latest.insert(
+            "worker".to_string(),
+            Some(sample("2026-12-23T12:00:01Z", 20.0)),
+        );
+        let errors = BTreeMap::new();
+        let mut emit_ids = BTreeSet::new();
+        emit_ids.insert("worker".to_string());
+
+        let payload = build_live_payload(
+            "stack",
+            "2026-12-23T12:00:02Z",
+            &entries,
+            &latest,
+            &errors,
+            Some(&emit_ids),
+            false,
+            60,
+        );
+        assert_eq!(payload.services.len(), 1);
+        assert_eq!(payload.services[0].service_id, "worker");
+        assert_eq!(
+            payload.services[0].sample.as_ref().unwrap().sampled_at,
+            "2026-12-23T12:00:01Z"
+        );
+        assert_eq!(payload.sample.as_ref().unwrap().container_count, 2);
+    }
+
+    #[test]
+    fn build_live_payload_drops_stale_samples() {
+        let entries = vec![("web".to_string(), "web".to_string())];
+        let mut latest = BTreeMap::new();
+        latest.insert(
+            "web".to_string(),
+            Some(sample("2026-12-23T12:00:00Z", 10.0)),
+        );
+        let errors = BTreeMap::new();
+        let payload = build_live_payload(
+            "stack",
+            "2026-12-23T12:03:00Z",
+            &entries,
+            &latest,
+            &errors,
+            None,
+            false,
+            60,
+        );
+        assert!(payload.services[0].sample.is_none());
+        assert!(payload.sample.is_none());
     }
 }
 
