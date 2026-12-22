@@ -53,9 +53,10 @@ export function StackServicesSection(props: {
   services: Service[]
   missing?: boolean
   monitorDisabled?: boolean
+  stale?: boolean
   latestByService: Record<string, ServiceResourceSample | null>
 }) {
-  const { stackId, services, missing = false, monitorDisabled = false, latestByService } = props
+  const { stackId, services, missing = false, monitorDisabled = false, stale = false, latestByService } = props
   const visibleServices = services.filter((service) => !service.archived)
 
   if (visibleServices.length === 0) {
@@ -74,7 +75,11 @@ export function StackServicesSection(props: {
       <div className="stackServicesHead">
         <div>
           <div className="title">服务</div>
-          <div className="muted">当前 Stack 内未归档服务；点击整行进入服务详情。</div>
+          <div className="muted">
+            {missing
+              ? '当前 Stack 记录缺失，仅展示可识别的只读服务。'
+              : '当前 Stack 内未归档服务；点击整行进入服务详情。'}
+          </div>
         </div>
         {missing ? <Pill tone="bad">missing</Pill> : null}
       </div>
@@ -97,13 +102,14 @@ export function StackServicesSection(props: {
                 ? null
                 : service.autoUpdate
             const sample = latestByService[service.id] ?? null
-            const cpuValue = monitorDisabled || !sample ? '--' : formatCpu(sample.cpuPercent)
-            const memoryValue = monitorDisabled || !sample ? '--' : formatMemory(sample)
+            const resourceUnavailable = monitorDisabled || missing || stale || !sample
+            const cpuValue = resourceUnavailable ? '--' : formatCpu(sample.cpuPercent)
+            const memoryValue = resourceUnavailable ? '--' : formatMemory(sample)
             const lifecycle = service.lifecycleState ?? 'unknown'
             const nextRoute = { name: 'service' as const, stackId, serviceId: service.id }
             const rowContent = (
               <>
-                <div className="stackServiceCell stackServiceNameCell">
+                <div className="stackServiceCell stackServiceNameCell" role="cell">
                   <span
                     className={`stackServiceLifecycleDot stackServiceLifecycleDot-${lifecycle}`}
                     aria-hidden="true"
@@ -114,7 +120,7 @@ export function StackServicesSection(props: {
                   </div>
                 </div>
 
-                <div className="stackServiceCell stackServiceTagCell" data-label="当前镜像 tag">
+                <div className="stackServiceCell stackServiceTagCell" data-label="当前镜像 tag" role="cell">
                   {missing ? (
                     <Mono>{versionState.currentDisplayTag}</Mono>
                   ) : (
@@ -141,6 +147,7 @@ export function StackServicesSection(props: {
                   className="stackServiceCell stackServiceMetricCell stackServiceCpuCell"
                   data-label="CPU"
                   data-stack-service-cpu={service.id}
+                  role="cell"
                 >
                   {cpuValue}
                 </div>
@@ -149,11 +156,12 @@ export function StackServicesSection(props: {
                   className="stackServiceCell stackServiceMetricCell stackServiceMemoryCell"
                   data-label="内存"
                   data-stack-service-memory={service.id}
+                  role="cell"
                 >
                   {memoryValue}
                 </div>
 
-                <div className="stackServiceCell stackServiceCandidateCell" data-label="候选更新版本">
+                <div className="stackServiceCell stackServiceCandidateCell" data-label="候选更新版本" role="cell">
                   {versionState.showCandidate ? (
                     <>
                       {missing ? (
@@ -176,7 +184,7 @@ export function StackServicesSection(props: {
                   )}
                 </div>
 
-                <div className="stackServiceCell stackServiceStatusCell">
+                <div className="stackServiceCell stackServiceStatusCell" role="cell">
                   {missing ? (
                     <Pill tone="bad">missing</Pill>
                   ) : (
@@ -202,6 +210,7 @@ export function StackServicesSection(props: {
                   className="stackServiceRowLink"
                   href={currentHref(nextRoute)}
                   aria-label={`查看服务 ${service.name}`}
+                  role="cell"
                   onClick={(event) => {
                     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
                     event.preventDefault()
@@ -215,7 +224,13 @@ export function StackServicesSection(props: {
         </div>
       </div>
       <div className="stackServicesFoot muted">
-        {monitorDisabled ? '资源监控已关闭，CPU / 内存列显示 --。' : 'CPU 与内存为各服务最新样本；其余资源指标请查看监控分区。'}
+        {missing
+          ? 'Stack 记录缺失，CPU / 内存暂不可用。'
+          : monitorDisabled
+            ? '资源监控已关闭，CPU / 内存列显示 --。'
+            : stale
+              ? '样本已过期，CPU / 内存暂不作为当前值显示。'
+              : 'CPU 与内存为各服务最新样本；其余资源指标请查看监控分区。'}
       </div>
     </div>
   )

@@ -102,8 +102,9 @@ export function StackResourcePanel(props: {
   monitor: StackResourceMonitorPanelState
   summary: StackResourceMonitorSummary
   missing?: boolean
+  archived?: boolean
 }) {
-  const { monitor, summary, missing = false } = props
+  const { monitor, summary, missing = false, archived = false } = props
   const {
     windowKey,
     services,
@@ -126,6 +127,9 @@ export function StackResourcePanel(props: {
   const [hiddenServiceIds, setHiddenServiceIds] = useState<Set<string>>(() => new Set())
   const isAggregatedWindow = windowKey === '7d' || windowKey === '30d'
   const latestSample = samples.length ? samples[samples.length - 1] : null
+  const stale = summary.stale
+  const currentSample = stale || missing || monitorDisabled ? null : latestSample
+  const summaryAggregate = stale || missing || monitorDisabled ? null : summary.aggregate
 
   const toggleService = (serviceId: string) => {
     setHiddenServiceIds((previous) => {
@@ -136,26 +140,36 @@ export function StackResourcePanel(props: {
     })
   }
 
-  const streamStatusLabel = effectiveReadonly
-    ? '离线缓存（只读）'
-    : isAggregatedWindow
-      ? '聚合历史（只读）'
-      : streamState === 'live'
-        ? '实时连接中（1s）'
-        : streamState === 'connecting'
-          ? '正在建立实时连接…'
-          : streamState === 'reconnecting'
-            ? '连接中断，正在重连…'
-            : isPageVisible
-              ? '未连接'
-              : '页面不可见，实时连接已暂停'
+  const streamStatusLabel = missing
+    ? '缺失 Stack（只读）'
+    : archived
+      ? '已归档（只读）'
+      : monitorDisabled
+        ? '监控关闭'
+        : effectiveReadonly
+          ? '离线缓存（只读）'
+          : stale
+            ? '样本过期（只读）'
+            : isAggregatedWindow
+              ? '聚合历史（只读）'
+              : streamState === 'live'
+                ? '实时连接中（1s）'
+                : streamState === 'connecting'
+                  ? '正在建立实时连接…'
+                  : streamState === 'reconnecting'
+                    ? '连接中断，正在重连…'
+                    : isPageVisible
+                      ? '未连接'
+                      : '页面不可见，实时连接已暂停'
 
   const streamBadge = useMemo(() => {
-    if (effectiveReadonly) return { label: '本地缓存', className: 'svcResourceStatusIdle' }
-    if (isAggregatedWindow) return { label: '聚合历史', className: 'svcResourceStatusIdle' }
+    if (missing) return { label: '记录缺失', className: 'svcResourceStatusWarn' }
+    if (archived) return { label: '已归档', className: 'svcResourceStatusIdle' }
     if (monitorDisabled) return { label: '监控关闭', className: 'svcResourceStatusWarn' }
+    if (effectiveReadonly) return { label: '本地缓存', className: 'svcResourceStatusIdle' }
     if (streamError) return { label: '实时异常', className: 'svcResourceStatusBad' }
     if (summary.stale) return { label: '样本过期', className: 'svcResourceStatusWarn' }
+    if (isAggregatedWindow) return { label: '聚合历史', className: 'svcResourceStatusIdle' }
     if (streamState === 'live') return { label: '实时在线', className: 'svcResourceStatusLive' }
     if (streamState === 'connecting' || streamState === 'reconnecting') {
       return {
@@ -166,9 +180,11 @@ export function StackResourcePanel(props: {
     if (!isPageVisible) return { label: '已暂停', className: 'svcResourceStatusIdle' }
     return { label: '未连接', className: 'svcResourceStatusIdle' }
   }, [
+    archived,
     effectiveReadonly,
     isAggregatedWindow,
     isPageVisible,
+    missing,
     monitorDisabled,
     streamError,
     streamState,
@@ -180,14 +196,14 @@ export function StackResourcePanel(props: {
   const yFormatter = useMemo(() => metricYFormatter(metricTab), [metricTab])
   const chartCurrentValue =
     metricTab === 'cpu'
-      ? formatPercent(latestSample?.cpuPercent ?? null)
+      ? formatPercent(currentSample?.cpuPercent ?? null)
       : metricTab === 'memory'
-        ? formatMemorySummary(latestSample)
+        ? formatMemorySummary(currentSample)
         : metricTab === 'network'
-          ? `↓ ${formatRate(latestSample?.netRxRateBps ?? null)} · ↑ ${formatRate(latestSample?.netTxRateBps ?? null)}`
+          ? `↓ ${formatRate(currentSample?.netRxRateBps ?? null)} · ↑ ${formatRate(currentSample?.netTxRateBps ?? null)}`
           : metricTab === 'disk'
-            ? `R ${formatRate(latestSample?.blockReadRateBps ?? null)} · W ${formatRate(latestSample?.blockWriteRateBps ?? null)}`
-            : formatCount(latestSample?.pids ?? null)
+            ? `R ${formatRate(currentSample?.blockReadRateBps ?? null)} · W ${formatRate(currentSample?.blockWriteRateBps ?? null)}`
+            : formatCount(currentSample?.pids ?? null)
 
   const sampleUnit = effectiveReadonly ? '已缓存' : isAggregatedWindow ? '聚合桶' : '样本（含实时点）'
   const historyPhase: AsyncDataPhase =
@@ -199,11 +215,15 @@ export function StackResourcePanel(props: {
           ? historyLoaded
             ? 'refreshing'
             : 'initial-loading'
+          : !historyLoaded && !monitorDisabled && !missing
+            ? 'initial-loading'
           : samples.length === 0
             ? 'ready-empty'
             : 'ready-data'
   const chartContext = historyLoading
     ? `${RESOURCE_WINDOW_META_LABELS[windowKey]} · 正在加载历史样本`
+    : stale
+      ? `${RESOURCE_WINDOW_META_LABELS[windowKey]} · 样本过期，不作为当前值`
     : samples.length > 0
       ? `${RESOURCE_WINDOW_META_LABELS[windowKey]} · ${samples.length} 个${sampleUnit}`
       : `${RESOURCE_WINDOW_META_LABELS[windowKey]} · 暂无${effectiveReadonly ? '缓存' : '历史或实时'}样本`
@@ -212,36 +232,40 @@ export function StackResourcePanel(props: {
     {
       key: 'cpu',
       label: 'CPU',
-      value: formatPercent(summary.aggregate?.cpuPercent ?? null),
-      meta: `Stack 合计 · ${summary.dataServiceCount} 个服务有数据`,
+      value: formatPercent(summaryAggregate?.cpuPercent ?? null),
+      meta: stale ? '样本过期，暂不作为当前值' : `Stack 合计 · ${summary.dataServiceCount} 个服务有数据`,
       primary: true,
     },
     {
       key: 'memory',
       label: '内存',
-      value: formatMemorySummary(summary.aggregate),
-      meta: summary.noDataServiceCount > 0 ? `${summary.noDataServiceCount} 个服务无数据` : '已用 / 限额',
+      value: formatMemorySummary(summaryAggregate),
+      meta: stale
+        ? '样本过期，暂不作为当前值'
+        : summary.noDataServiceCount > 0
+          ? `${summary.noDataServiceCount} 个服务无数据`
+          : '已用 / 限额',
       primary: true,
     },
     {
       key: 'network',
       label: '网络速率',
-      value: `↓ ${formatRate(summary.aggregate?.netRxRateBps ?? null)} · ↑ ${formatRate(summary.aggregate?.netTxRateBps ?? null)}`,
-      meta: 'RX / TX 合计',
+      value: `↓ ${formatRate(summaryAggregate?.netRxRateBps ?? null)} · ↑ ${formatRate(summaryAggregate?.netTxRateBps ?? null)}`,
+      meta: stale ? '样本过期，暂不作为当前值' : 'RX / TX 合计',
       primary: false,
     },
     {
       key: 'disk',
       label: '磁盘 I/O',
-      value: `R ${formatRate(summary.aggregate?.blockReadRateBps ?? null)} · W ${formatRate(summary.aggregate?.blockWriteRateBps ?? null)}`,
-      meta: 'Read / Write 合计',
+      value: `R ${formatRate(summaryAggregate?.blockReadRateBps ?? null)} · W ${formatRate(summaryAggregate?.blockWriteRateBps ?? null)}`,
+      meta: stale ? '样本过期，暂不作为当前值' : 'Read / Write 合计',
       primary: false,
     },
     {
       key: 'pids',
       label: 'PIDs',
-      value: formatCount(summary.aggregate?.pids ?? null),
-      meta: '容器进程数合计',
+      value: formatCount(summaryAggregate?.pids ?? null),
+      meta: stale ? '样本过期，暂不作为当前值' : '容器进程数合计',
       primary: false,
     },
   ]
@@ -258,11 +282,19 @@ export function StackResourcePanel(props: {
           <div className="svcResourceTitleBlock">
             <div className="title svcResourceTitle">资源监控</div>
             <div className="muted svcResourceSubtitle">
-              {effectiveReadonly
-                ? '当前展示最近一次缓存到本地的 Stack 监控快照；恢复联网后才会继续拉取历史并恢复实时推送。'
-                : isAggregatedWindow
-                  ? '长时间窗口按时间桶展示各服务均值堆叠；不叠加实时原始点。'
-                  : '历史样本按时间对齐后按服务堆叠；页面打开后会叠加 1 秒实时点，帮助判断各服务对 Stack 总量的贡献。'}
+              {missing
+                ? 'Stack 记录缺失，当前没有容器可监控。'
+                : archived
+                  ? 'Stack 已归档，监控为只读展示；恢复后才会继续拉取历史并恢复实时推送。'
+                  : monitorDisabled
+                    ? '资源监控已关闭，不建立实时连接。'
+                    : effectiveReadonly
+                      ? '当前展示最近一次缓存到本地的 Stack 监控快照；恢复联网后才会继续拉取历史并恢复实时推送。'
+                      : stale
+                        ? '当前样本已过期，仅展示历史曲线，不作为当前值。'
+                        : isAggregatedWindow
+                          ? '长时间窗口按时间桶展示各服务均值堆叠；不叠加实时原始点。'
+                          : '历史样本按时间对齐后按服务堆叠；页面打开后会叠加 1 秒实时点，帮助判断各服务对 Stack 总量的贡献。'}
             </div>
           </div>
 
@@ -284,6 +316,9 @@ export function StackResourcePanel(props: {
 
         {streamError && !monitorDisabled && !effectiveReadonly ? (
           <div className="svcResourceSubtleAlert">实时状态：{streamError}</div>
+        ) : null}
+        {summary.summaryError && !monitorDisabled && !effectiveReadonly && !missing && !archived ? (
+          <div className="svcResourceSubtleAlert">摘要状态：{summary.summaryError}</div>
         ) : null}
       </div>
 

@@ -469,7 +469,7 @@ export function StackDetailPage(props: {
         stack,
         jobs,
         settings,
-        monitoring: resourceMonitor.monitoringSnapshot,
+        monitoring: resourceMonitor.monitoringSnapshot ?? snapshotMonitoring,
       },
       {
         staleAfterMs: STACK_DETAIL_SNAPSHOT_STALE_MS,
@@ -483,6 +483,7 @@ export function StackDetailPage(props: {
     settings,
     snapshotAnchorFetchedAt,
     snapshotKey,
+    snapshotMonitoring,
     stack,
     stackId,
   ])
@@ -684,6 +685,7 @@ export function StackDetailPage(props: {
               monitorDisabled={resourceMonitor.panel.monitorDisabled}
               services={stack.services}
               stackId={stack.id}
+              stale={resourceMonitor.summary.stale}
             />
             <AsyncDataRegion
               className="stackDetailJobsRegion"
@@ -704,6 +706,7 @@ export function StackDetailPage(props: {
         {section === 'monitoring' ? (
           <div className="stackDetailSectionStack" data-stack-detail-section="monitoring">
             <StackResourcePanel
+              archived={stackArchived}
               missing={stack.missing}
               monitor={resourceMonitor.panel}
               summary={resourceMonitor.summary}

@@ -16,6 +16,10 @@ const preview: Preview = {
     },
     viewport: {
       options: {
+        dockrevNarrow: {
+          name: 'Dockrev narrow (320x852)',
+          styles: { width: '320px', height: '852px' },
+        },
         dockrevMobile: {
           name: 'Dockrev mobile (393x852)',
           styles: { width: '393px', height: '852px' },

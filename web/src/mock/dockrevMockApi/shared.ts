@@ -276,8 +276,8 @@ export class MockEventSource extends EventTarget {
     if (this.url.includes('/resource-usage/events')) {
       const debug = globalThis.__DOCKREV_MOCK_DEBUG__
       if (debug) {
-        debug.resourceUsageEventSourceCalls += 1
         if (this.url.includes('/api/stacks/')) debug.stackResourceUsageEventSourceCalls += 1
+        else debug.resourceUsageEventSourceCalls += 1
       }
     }
     if (this.url.includes('/lifecycle-events/events')) {
@@ -304,8 +304,8 @@ export class MockEventSource extends EventTarget {
     if (!this.closeReported && this.url.includes('/resource-usage/events')) {
       const debug = globalThis.__DOCKREV_MOCK_DEBUG__
       if (debug) {
-        debug.resourceUsageEventSourceCloseCalls += 1
         if (this.url.includes('/api/stacks/')) debug.stackResourceUsageEventSourceCloseCalls += 1
+        else debug.resourceUsageEventSourceCloseCalls += 1
       }
       this.closeReported = true
     }

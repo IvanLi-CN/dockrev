@@ -57,7 +57,11 @@ pub(super) async fn get_stack_resource_usage_history(
         return Err(ApiError::not_found("stack not found"));
     };
 
-    let window = q.window.unwrap_or_else(|| "1h".to_string());
+    let window = q
+        .window
+        .unwrap_or_else(|| "1h".to_string())
+        .trim()
+        .to_string();
     let Some(window_seconds) = resource_usage::parse_window_to_seconds(&window) else {
         return Err(ApiError::invalid_argument(
             "window must be one of 3m/1h/24h/7d/30d",
@@ -218,7 +222,8 @@ pub(super) async fn stack_resource_usage_events(
             }
         }
 
-        let (tx, rx) = mpsc::unbounded_channel::<(String, RealtimeMessage)>();
+        let channel_capacity = service_entries.len().saturating_mul(4).clamp(16, 256);
+        let (tx, rx) = mpsc::channel::<(String, RealtimeMessage)>(channel_capacity);
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         for (service_id, mut subscription) in subscriptions {
             let tx = tx.clone();
@@ -227,25 +232,23 @@ pub(super) async fn stack_resource_usage_events(
                 loop {
                     tokio::select! {
                         _ = shutdown.changed() => break,
-                        message = subscription.recv() => match message {
-                            Ok(message) => {
-                                if tx.send((service_id.clone(), message)).is_err() {
-                                    break;
+                        message = subscription.recv() => {
+                            let message = match message {
+                                Ok(message) => message,
+                                Err(broadcast::error::RecvError::Lagged(_)) => {
+                                    RealtimeMessage::Error("resource_usage_lagged".to_string())
+                                }
+                                Err(broadcast::error::RecvError::Closed) => break,
+                            };
+                            tokio::select! {
+                                _ = shutdown.changed() => break,
+                                sent = tx.send((service_id.clone(), message)) => {
+                                    if sent.is_err() {
+                                        break;
+                                    }
                                 }
                             }
-                            Err(broadcast::error::RecvError::Lagged(_)) => {
-                                if tx
-                                    .send((
-                                        service_id.clone(),
-                                        RealtimeMessage::Error("resource_usage_lagged".to_string()),
-                                    ))
-                                    .is_err()
-                                {
-                                    break;
-                                }
-                            }
-                            Err(broadcast::error::RecvError::Closed) => break,
-                        },
+                        }
                     }
                 }
             });

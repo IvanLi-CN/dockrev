@@ -15,7 +15,12 @@ services:
     .unwrap();
     let stack_id = seed_stack_from_compose(&state, "demo", &compose_path).await;
     let services = state.db.list_services_for_check(&stack_id).await.unwrap();
-    let service_id = services[0].id.clone();
+    let service_id = services
+        .iter()
+        .find(|service| service.name == "web")
+        .unwrap()
+        .id
+        .clone();
 
     let now = time::OffsetDateTime::now_utc();
     let sampled_at_1 = (now - time::Duration::minutes(20))
@@ -1153,6 +1158,8 @@ services:
     image: nginx:1.27
   worker:
     image: busybox:1.36
+  archived:
+    image: busybox:1.35
 "#,
     )
     .unwrap();
@@ -1170,6 +1177,23 @@ services:
         .unwrap()
         .id
         .clone();
+    let archived_id = services
+        .iter()
+        .find(|service| service.name == "archived")
+        .unwrap()
+        .id
+        .clone();
+    let archived_at = test_now_rfc3339();
+    state
+        .db
+        .set_service_archived(
+            &archived_id,
+            true,
+            Some("test"),
+            &archived_at,
+        )
+        .await
+        .unwrap();
 
     let sampled_at_1 = test_offset_from_now_rfc3339(time::Duration::minutes(-20));
     let sampled_at_2 = test_offset_from_now_rfc3339(time::Duration::minutes(-5));
@@ -1215,6 +1239,19 @@ services:
                 pids: Some(6),
                 container_count: 1,
             },
+            crate::db::ServiceResourceSampleInput {
+                service_id: archived_id.clone(),
+                sampled_at: sampled_at_1.clone(),
+                cpu_percent: 100.0,
+                mem_used_bytes: Some(999),
+                mem_limit_bytes: Some(999),
+                net_rx_bytes: Some(999),
+                net_tx_bytes: Some(999),
+                block_read_bytes: Some(999),
+                block_write_bytes: Some(999),
+                pids: Some(99),
+                container_count: 9,
+            },
         ])
         .await
         .unwrap();
@@ -1238,6 +1275,12 @@ services:
     assert!(payload.get("resolutionSeconds").is_none());
     let service_rows = payload["services"].as_array().unwrap();
     assert_eq!(service_rows.len(), 2);
+    assert!(
+        service_rows
+            .iter()
+            .all(|row| row["serviceId"].as_str() != Some(archived_id.as_str())),
+        "archived services must be excluded from stack resource history"
+    );
     let web_row = service_rows
         .iter()
         .find(|row| row["serviceId"].as_str() == Some(web_id.as_str()))
@@ -1286,6 +1329,21 @@ services:
         .unwrap();
     assert_eq!(resp.status(), 200);
     let payload = response_json(resp).await;
+    assert_eq!(payload["resolutionSeconds"].as_u64(), Some(60));
+
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/stacks/{stack_id}/resource-usage/history?window=%207d%20"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let payload = response_json(resp).await;
+    assert_eq!(payload["window"].as_str(), Some("7d"));
     assert_eq!(payload["resolutionSeconds"].as_u64(), Some(60));
 
     let resp = app
@@ -1386,13 +1444,37 @@ async fn stack_resource_usage_events_emit_snapshot_and_ticks() {
 services:
   web:
     image: nginx:1.27
+  archived:
+    image: busybox:1.35
 "#,
     )
     .unwrap();
     let stack_id = seed_stack_from_compose(&state, "demo", &compose_path).await;
     seed_discovered_project(&state, &stack_id, "demo-stack-resource-stream").await;
     let services = state.db.list_services_for_check(&stack_id).await.unwrap();
-    let service_id = services[0].id.clone();
+    let service_id = services
+        .iter()
+        .find(|service| service.name == "web")
+        .unwrap()
+        .id
+        .clone();
+    let archived_id = services
+        .iter()
+        .find(|service| service.name == "archived")
+        .unwrap()
+        .id
+        .clone();
+    let archived_at = test_now_rfc3339();
+    state
+        .db
+        .set_service_archived(
+            &archived_id,
+            true,
+            Some("test"),
+            &archived_at,
+        )
+        .await
+        .unwrap();
 
     let resp = app
         .oneshot(
@@ -1492,4 +1574,280 @@ async fn stack_resource_usage_missing_stack_returns_empty_history_and_sse_error(
     let data: serde_json::Value = serde_json::from_str(&event.data).unwrap();
     assert_eq!(data["stackId"].as_str(), Some(stack_id.as_str()));
     assert_eq!(data["error"].as_str(), Some("stack_missing"));
+}
+
+#[tokio::test]
+async fn stack_resource_usage_history_omits_mem_limit_without_positive_limits() {
+    let state = test_state(":memory:").await;
+    let app = api::router(state.clone());
+    let compose_path = format!("/tmp/dockrev-stack-resource-memlimit-{}.yml", ulid::Ulid::new());
+    std::fs::write(&compose_path, "services:\n  web:\n    image: nginx:1.27\n").unwrap();
+    let stack_id = seed_stack_from_compose(&state, "demo", &compose_path).await;
+    let service_id = state.db.list_services_for_check(&stack_id).await.unwrap()[0]
+        .id
+        .clone();
+    let sampled_at = test_offset_from_now_rfc3339(time::Duration::minutes(-2));
+    state
+        .metrics
+        .insert_samples(&[crate::db::ServiceResourceSampleInput {
+            service_id,
+            sampled_at,
+            cpu_percent: 4.0,
+            mem_used_bytes: Some(64),
+            mem_limit_bytes: Some(0),
+            net_rx_bytes: None,
+            net_tx_bytes: None,
+            block_read_bytes: None,
+            block_write_bytes: None,
+            pids: Some(2),
+            container_count: 1,
+        }])
+        .await
+        .unwrap();
+
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/stacks/{stack_id}/resource-usage/history?window=1h"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let payload = response_json(resp).await;
+    let sample = &payload["samples"][0];
+    assert_eq!(sample["memUsedBytes"].as_u64(), Some(64));
+    assert!(sample.get("memLimitBytes").is_none());
+}
+
+#[derive(Clone, Default)]
+struct StackResourceMultiServiceRunner;
+
+#[async_trait::async_trait]
+impl CommandRunner for StackResourceMultiServiceRunner {
+    async fn run(&self, spec: CommandSpec, _timeout: Duration) -> anyhow::Result<CommandOutput> {
+        let args = spec.args;
+        if args.first().map(String::as_str) == Some("ps")
+            && args.get(1).map(String::as_str) == Some("-q")
+        {
+            return Ok(CommandOutput {
+                status: 0,
+                stdout: "cid-web\ncid-worker\n".to_string(),
+                stderr: String::new(),
+            });
+        }
+        if args.first().map(String::as_str) == Some("inspect")
+            && args.get(1).map(String::as_str) == Some("--format")
+            && args.get(2).map(String::as_str)
+                == Some("{{.Id}}\t{{index .Config.Labels \"com.docker.compose.service\"}}")
+        {
+            return Ok(CommandOutput {
+                status: 0,
+                stdout: "cid-web\tweb\ncid-worker\tworker\n".to_string(),
+                stderr: String::new(),
+            });
+        }
+        if args.first().map(String::as_str) == Some("stats")
+            && args.get(1).map(String::as_str) == Some("--no-stream")
+        {
+            let web = serde_json::json!({
+                "ID": "cid-web",
+                "CPUPerc": "10.0%",
+                "MemUsage": "100MiB / 512MiB",
+                "NetIO": "10MiB / 5MiB",
+                "BlockIO": "2MiB / 4MiB",
+                "PIDs": "3",
+            });
+            let worker = serde_json::json!({
+                "ID": "cid-worker",
+                "CPUPerc": "20.0%",
+                "MemUsage": "50MiB / 256MiB",
+                "NetIO": "1MiB / 2MiB",
+                "BlockIO": "1MiB / 1MiB",
+                "PIDs": "2",
+            });
+            return Ok(CommandOutput {
+                status: 0,
+                stdout: format!("{web}\n{worker}\n"),
+                stderr: String::new(),
+            });
+        }
+        Ok(CommandOutput {
+            status: 1,
+            stdout: String::new(),
+            stderr: format!("unexpected command args: {:?}", args),
+        })
+    }
+}
+
+#[tokio::test]
+async fn stack_resource_usage_events_aggregate_multiple_services() {
+    let state = test_state_with(
+        ":memory:",
+        Arc::new(FakeRegistry),
+        Arc::new(StackResourceMultiServiceRunner),
+    )
+    .await;
+    let app = api::router(state.clone());
+    let compose_path = format!("/tmp/dockrev-stack-resource-multi-{}.yml", ulid::Ulid::new());
+    std::fs::write(
+        &compose_path,
+        "services:\n  web:\n    image: nginx:1.27\n  worker:\n    image: busybox:1.36\n",
+    )
+    .unwrap();
+    let stack_id = seed_stack_from_compose(&state, "demo", &compose_path).await;
+    seed_discovered_project(&state, &stack_id, "demo-stack-resource-multi").await;
+
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/stacks/{stack_id}/resource-usage/events"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let mut body = resp.into_body();
+    let snapshot =
+        wait_for_sse_event(&mut body, "resource_usage_snapshot", Duration::from_secs(3)).await;
+    let data: serde_json::Value = serde_json::from_str(&snapshot.data).unwrap();
+    let services = data["services"].as_array().unwrap();
+    assert_eq!(services.len(), 2);
+    assert_eq!(services[0]["serviceName"].as_str(), Some("web"));
+    assert_eq!(services[1]["serviceName"].as_str(), Some("worker"));
+    assert_eq!(data["sample"]["cpuPercent"].as_f64(), Some(30.0));
+    assert_eq!(data["sample"]["pids"].as_u64(), Some(5));
+    assert_eq!(data["sample"]["containerCount"].as_u64(), Some(2));
+
+    let tick = wait_for_sse_event(&mut body, "resource_usage_tick", Duration::from_secs(3)).await;
+    let tick_data: serde_json::Value = serde_json::from_str(&tick.data).unwrap();
+    assert_eq!(tick_data["services"].as_array().unwrap().len(), 2);
+    assert_eq!(tick_data["sample"]["containerCount"].as_u64(), Some(2));
+}
+
+#[tokio::test]
+async fn stack_resource_usage_events_report_archived_and_empty_stacks() {
+    let state = test_state(":memory:").await;
+    let app = api::router(state.clone());
+    let compose_path = format!("/tmp/dockrev-stack-resource-terminal-{}.yml", ulid::Ulid::new());
+    std::fs::write(&compose_path, "services:\n  web:\n    image: nginx:1.27\n").unwrap();
+    let archived_at = test_now_rfc3339();
+
+    let archived_stack_id = seed_stack_from_compose(&state, "archived", &compose_path).await;
+    state
+        .db
+        .set_stack_archived(
+            &archived_stack_id,
+            true,
+            Some("test"),
+            &archived_at,
+        )
+        .await
+        .unwrap();
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/stacks/{archived_stack_id}/resource-usage/events"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let mut body = resp.into_body();
+    let event = wait_for_sse_event(&mut body, "resource_usage_error", Duration::from_secs(2)).await;
+    let data: serde_json::Value = serde_json::from_str(&event.data).unwrap();
+    assert_eq!(data["error"].as_str(), Some("stack_archived"));
+
+    let empty_stack_id = seed_stack_from_compose(&state, "empty", &compose_path).await;
+    let service_id = state.db.list_services_for_check(&empty_stack_id).await.unwrap()[0]
+        .id
+        .clone();
+    state
+        .db
+        .set_service_archived(
+            &service_id,
+            true,
+            Some("test"),
+            &archived_at,
+        )
+        .await
+        .unwrap();
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/stacks/{empty_stack_id}/resource-usage/events"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let mut body = resp.into_body();
+    let event = wait_for_sse_event(&mut body, "resource_usage_error", Duration::from_secs(2)).await;
+    let data: serde_json::Value = serde_json::from_str(&event.data).unwrap();
+    assert_eq!(data["error"].as_str(), Some("stack_has_no_services"));
+}
+
+#[tokio::test]
+async fn stack_resource_usage_events_emit_monitor_disabled_mid_stream() {
+    let runner = Arc::new(ResourceUsageStreamRunner::default());
+    let state = test_state_with(":memory:", Arc::new(FakeRegistry), runner).await;
+    let app = api::router(state.clone());
+    let compose_path = format!("/tmp/dockrev-stack-resource-disable-{}.yml", ulid::Ulid::new());
+    std::fs::write(&compose_path, "services:\n  web:\n    image: nginx:1.27\n").unwrap();
+    let stack_id = seed_stack_from_compose(&state, "demo", &compose_path).await;
+    seed_discovered_project(&state, &stack_id, "demo-stack-resource-disable").await;
+
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/stacks/{stack_id}/resource-usage/events"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let mut body = resp.into_body();
+    let _ = wait_for_sse_event(&mut body, "resource_usage_snapshot", Duration::from_secs(2)).await;
+
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/settings")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let settings = response_json(resp).await;
+    let put = serde_json::json!({
+        "backup": backup_settings_request(&settings),
+        "resourceMonitor": {
+            "enabled": false,
+            "sampleIntervalSeconds": 5
+        }
+    });
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .method("PUT")
+                .uri("/api/settings")
+                .header("content-type", "application/json")
+                .body(Body::from(put.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+
+    let event = wait_for_sse_event(&mut body, "resource_usage_error", Duration::from_secs(8)).await;
+    let data: serde_json::Value = serde_json::from_str(&event.data).unwrap();
+    assert_eq!(data["error"].as_str(), Some("resource_monitor_disabled"));
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react";
-import { userEvent, within } from "storybook/test";
+import { fireEvent, userEvent, within } from "storybook/test";
 import { StackDetailPage } from "../../pages/StackDetailPage";
 import { currentRoutePathname, type StackDetailSection } from "../../routes";
 import { PageHarness } from "../../mock/PageHarness";
@@ -77,7 +77,7 @@ function render(stackId: string, section: StackDetailSection = "services"): Stor
   );
 }
 
-function OfflineSnapshotHarness(props: { section: StackDetailSection }) {
+function OfflineSnapshotHarness(props: { section: StackDetailSection; legacyVersion?: boolean }) {
   const [ready, setReady] = useState(false);
   useEffect(() => {
     let cancelled = false;
@@ -113,7 +113,7 @@ function OfflineSnapshotHarness(props: { section: StackDetailSection }) {
       await writeReadonlySnapshot(
         buildReadonlySnapshotKey("stack-detail", "stack-prod"),
         {
-          version: 3,
+          version: props.legacyVersion ? 2 : 3,
           readiness: { stack: true, jobs: true, settings: true },
           committedQueryKey: "stack-prod",
           stack,
@@ -135,7 +135,7 @@ function OfflineSnapshotHarness(props: { section: StackDetailSection }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [props.legacyVersion]);
   if (!ready) return <div data-offline-snapshot-loading="true" />;
   return (
     <PageHarness route={{ name: "stack", stackId: "stack-prod", section: props.section }}>
@@ -182,7 +182,10 @@ export const ServicesTab: Story = {
     );
     await waitForCondition(() => (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageHistoryCalls ?? 0) > 0);
     await waitForCondition(() => (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) === 1);
-    await waitForCondition(() => normalizeText(canvasElement.querySelector('[data-stack-service-cpu="svc-prod-api"]')?.textContent) !== "--");
+    await waitForCondition(() => {
+      const cpu = canvasElement.querySelector('[data-stack-service-cpu="svc-prod-api"]');
+      return Boolean(cpu) && normalizeText(cpu?.textContent) !== "--";
+    });
     expectStory(Boolean(canvasElement.querySelector('[data-stack-service-memory="svc-prod-api"]')?.textContent?.includes("MiB")), "service row should show memory usage");
     expectStory(findActiveNavLink(doc, "服务"), "stack detail route should keep the Services navigation item active");
     expectStory(Boolean(doc.querySelector(".detailRouteStackLinkActive")), "current stack should stay highlighted");
@@ -196,6 +199,29 @@ export const ServicesTab: Story = {
         (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) -
           (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCloseCalls ?? 0) === 0,
     );
+  },
+};
+
+export const ServicesNoUpdate: Story = {
+  parameters: { dockrevApiScenario: "no-candidates" },
+  render: render("stack-1"),
+  play: async ({ canvasElement }) => {
+    await waitForCondition(() => normalizeText(canvasElement.textContent).includes("无更新"));
+    const serviceCardText = normalizeText(canvasElement.querySelector(".stackServicesCard")?.textContent);
+    expectStory(serviceCardText.includes("无更新"), "service list should use the shared no-update status label");
+    expectStory(!serviceCardText.includes("无候选"), "service list should not use the old no-candidate wording");
+  },
+};
+
+export const ServicesStale: Story = {
+  parameters: { dockrevApiScenario: "stack-detail-resource-monitor-stale" },
+  render: render("stack-prod"),
+  play: async ({ canvasElement }) => {
+    await waitForCondition(() => normalizeText(canvasElement.textContent).includes("样本已过期"));
+    const cpu = canvasElement.querySelector('[data-stack-service-cpu="svc-prod-api"]');
+    const memory = canvasElement.querySelector('[data-stack-service-memory="svc-prod-api"]');
+    expectStory(Boolean(cpu) && normalizeText(cpu?.textContent) === "--", "stale service CPU should not be shown as current");
+    expectStory(Boolean(memory) && normalizeText(memory?.textContent) === "--", "stale service memory should not be shown as current");
   },
 };
 
@@ -298,6 +324,16 @@ export const MonitoringTab: Story = {
       networkLinePath.includes(" H ") && networkLinePath.includes(" V ") && networkLinePath.includes(" Q ") && !networkLinePath.includes(" C "),
       "network stack chart should keep sampled plateaus with subtly rounded step corners",
     );
+    const hoverSurface = canvasElement.querySelector<SVGRectElement>(".svcResourceHoverSurface");
+    expectStory(hoverSurface, "stack chart should expose a hover surface");
+    const bounds = hoverSurface!.getBoundingClientRect();
+    fireEvent.pointerMove(hoverSurface!, {
+      clientX: bounds.left + bounds.width * 0.5,
+      clientY: bounds.top + bounds.height * 0.5,
+    });
+    await waitForCondition(() => Boolean(canvasElement.querySelector('[role="tooltip"][data-hover-kind="sample"]')));
+    const tooltipText = normalizeText(canvasElement.querySelector('[role="tooltip"][data-hover-kind="sample"]')?.textContent);
+    expectStory(tooltipText.includes("Stack 总量") && tooltipText.includes("api"), "stack chart tooltip should show totals and per-service rows");
 
     legendButtons[0]?.click();
     await waitForCondition(() => canvasElement.querySelectorAll("[data-stack-resource-series]").length === 2);
@@ -335,6 +371,19 @@ export const MonitoringTab: Story = {
 export const MonitoringEvidence: Story = {
   parameters: { dockrevApiScenario: "dashboard-demo" },
   render: render("stack-prod", "monitoring"),
+  play: async ({ canvasElement }) => {
+    await waitForCondition(() => Boolean(canvasElement.querySelector(".stackResourceChartSvg")));
+    const networkTab = Array.from(canvasElement.querySelectorAll<HTMLButtonElement>(".svcResourceTab")).find(
+      (button) => normalizeText(button.textContent) === "网络",
+    );
+    expectStory(networkTab, "network metric tab missing for monitoring evidence");
+    await userEvent.click(networkTab);
+    await waitForCondition(
+      () =>
+        Boolean(canvasElement.querySelector(".stackResourceZeroLine")) &&
+        Boolean(canvasElement.querySelector(".stackResourceAreaNegative")),
+    );
+  },
 };
 
 export const MonitoringVisibilityLifecycle: Story = {
@@ -395,6 +444,8 @@ export const MonitoringStale: Story = {
   render: render("stack-prod", "monitoring"),
   play: async ({ canvasElement }) => {
     await waitForCondition(() => normalizeText(canvasElement.textContent).includes("样本过期"));
+    const statValues = Array.from(canvasElement.querySelectorAll(".svcResourceStatValue")).map((node) => normalizeText(node.textContent));
+    expectStory(statValues.length === 5 && statValues.every((value) => !/\d/.test(value)), "stale summary values should not be shown as current");
   },
 };
 
@@ -531,6 +582,22 @@ export const MissingStackMonitoring: Story = {
   },
 };
 
+export const ArchivedStackMonitoring: Story = {
+  parameters: { dockrevApiScenario: "archived-stack-detail-navigation" },
+  render: render("stack-lab", "monitoring"),
+  play: async ({ canvasElement }) => {
+    await waitForCondition(() => normalizeText(canvasElement.textContent).includes("Stack 已归档，监控为只读展示"));
+    expectStory(
+      normalizeText(canvasElement.querySelector(".svcResourceStatusText")?.textContent).includes("已归档"),
+      "archived stack monitoring should expose the archived status badge",
+    );
+    expectStory(
+      Number(globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) === 0,
+      "archived stack monitoring should not open SSE",
+    );
+  },
+};
+
 export const OfflineServicesSnapshot: Story = {
   parameters: { dockrevApiScenario: "dashboard-demo", pwaStatus: { isOnline: false } },
   render: () => <OfflineSnapshotHarness section="services" />,
@@ -569,6 +636,18 @@ export const OfflineSettingsSnapshot: Story = {
     expectStory(
       Number(globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) === 0,
       "offline settings snapshot should not open SSE",
+    );
+  },
+};
+
+export const OfflineLegacySnapshotIgnored: Story = {
+  parameters: { dockrevApiScenario: "dashboard-demo", pwaStatus: { isOnline: false } },
+  render: () => <OfflineSnapshotHarness section="services" legacyVersion />,
+  play: async ({ canvasElement }) => {
+    await waitForCondition(() => normalizeText(canvasElement.textContent).includes("当前没有可用的离线 Stack 数据"));
+    expectStory(
+      Number(globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) === 0,
+      "legacy stack snapshot should not open SSE",
     );
   },
 };
@@ -652,6 +731,67 @@ export const MobileMonitoringLayout: Story = {
       canvasElement.querySelectorAll(".svcResourceTab").length === 5,
       "mobile monitoring toolbar should keep all metric tabs",
     );
+  },
+};
+
+export const MobileSettingsLayout: Story = {
+  parameters: {
+    dockrevApiScenario: "dashboard-demo",
+  },
+  globals: { viewport: { value: "dockrevMobile", isRotated: false } },
+  render: render("stack-prod", "settings"),
+  play: async ({ canvasElement }) => {
+    await waitForCondition(() => normalizeText(canvasElement.textContent).includes("自动更新结果"));
+    expectStory(normalizeText(canvasElement.textContent).includes("Stack 信息"), "mobile settings should render stack info");
+    expectStory(Boolean(findButton(canvasElement, "归档 Stack")), "mobile settings should keep stack actions reachable");
+  },
+};
+
+export const NarrowServicesLayout: Story = {
+  parameters: {
+    dockrevApiScenario: "dashboard-demo",
+  },
+  globals: { viewport: { value: "dockrevNarrow", isRotated: false } },
+  render: render("stack-prod"),
+  play: async ({ canvasElement }) => {
+    await waitForCondition(() => canvasElement.querySelectorAll(".stackServicesTable .stackServiceRow").length === 3);
+    expectStory(
+      getComputedStyle(canvasElement.querySelector(".stackServicesHeader")!).display === "none",
+      "narrow service list should hide the desktop table header",
+    );
+    expectStory(
+      getComputedStyle(canvasElement.querySelector(".stackServicesTable .stackServiceRow")!).display === "grid",
+      "narrow service rows should use the card grid",
+    );
+  },
+};
+
+export const IntermediateServicesLayout: Story = {
+  parameters: {
+    dockrevApiScenario: "dashboard-demo",
+  },
+  globals: { viewport: { value: "dockrevIntermediate", isRotated: false } },
+  render: render("stack-prod"),
+  play: async ({ canvasElement }) => {
+    await waitForCondition(() => canvasElement.querySelectorAll(".stackServicesTable .stackServiceRow").length === 3);
+    expectStory(
+      getComputedStyle(canvasElement.querySelector(".stackServicesHeader")!).display === "none",
+      "intermediate service list should use the card layout before the grid minimum width",
+    );
+    expectStory(
+      getComputedStyle(canvasElement.querySelector(".stackServicesTable .stackServiceRow")!).display === "grid",
+      "intermediate service rows should use the card grid",
+    );
+  },
+};
+
+export const LightThemeMonitoring: Story = {
+  parameters: { dockrevApiScenario: "dashboard-demo" },
+  globals: { theme: "light" },
+  render: render("stack-prod", "monitoring"),
+  play: async ({ canvasElement }) => {
+    await waitForCondition(() => Boolean(canvasElement.querySelector(".stackResourceChartSvg")));
+    expectStory(canvasElement.ownerDocument.documentElement.dataset.theme === "light", "monitoring should support light theme");
   },
 };
 

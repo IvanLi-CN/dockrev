@@ -22,6 +22,7 @@ type StackServiceProfile = {
 }
 
 const MiB = 1024 * 1024
+const FIXED_COUNTER_ORIGIN_MS = Date.UTC(2026, 0, 1)
 
 const PROFILES: Record<string, StackServiceProfile> = {
   web: {
@@ -163,7 +164,7 @@ function smoothNoise(seed: number, position: number): number {
   const fraction = position - bucket
   const eased = fraction * fraction * (3 - 2 * fraction)
   const left = hash01(seed + Math.imul(bucket, 374761393))
-  const right = hash01(seed + Math.imul(bucket + 1, 668265263))
+  const right = hash01(seed + Math.imul(bucket + 1, 374761393))
   return left + (right - left) * eased
 }
 
@@ -207,7 +208,7 @@ export function buildStackResourceSamples(
 ): ServiceResourceSample[] {
   const stepSeconds =
     options.stepSeconds ??
-    (window === '7d' ? 3600 : window === '30d' ? 14_400 : window === '24h' ? 300 : 30)
+    (window === '7d' ? 60 : window === '30d' ? 300 : window === '24h' ? 300 : 30)
   const points = Math.max(2, Math.floor(seconds / stepSeconds))
   const endTimeMs = options.endTimeMs ?? Date.now()
   const startTimeMs = endTimeMs - points * stepSeconds * 1000
@@ -218,10 +219,6 @@ export function buildStackResourceSamples(
   const memLimit = profile.memLimitMiB * MiB
   const pidsBase = Math.max(2, Math.round(profile.pids * (0.9 + hash01(seed + 2) * 0.2)))
 
-  let netRx = 0
-  let netTx = 0
-  let blockRead = 0
-  let blockWrite = 0
   const out: ServiceResourceSample[] = []
 
   for (let index = 0; index <= points; index += 1) {
@@ -257,10 +254,11 @@ export function buildStackResourceSamples(
       profile.blockWriteBase * variant * day * variation + burst * profile.blockWriteBurst * day,
     )
 
-    netRx += Math.round(netRxRate * stepSeconds)
-    netTx += Math.round(netTxRate * stepSeconds)
-    blockRead += Math.round(blockReadRate * stepSeconds)
-    blockWrite += Math.round(blockWriteRate * stepSeconds)
+    const elapsedSeconds = Math.max(0, (timestampMs - FIXED_COUNTER_ORIGIN_MS) / 1000)
+    const netRx = Math.round(profile.netRxBase * variant * elapsedSeconds)
+    const netTx = Math.round(profile.netTxBase * variant * elapsedSeconds)
+    const blockRead = Math.round(profile.blockReadBase * variant * elapsedSeconds)
+    const blockWrite = Math.round(profile.blockWriteBase * variant * elapsedSeconds)
 
     out.push({
       sampledAt: new Date(timestampMs).toISOString(),

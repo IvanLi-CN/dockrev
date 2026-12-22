@@ -14,7 +14,8 @@
 - 前端：`web/src/routes.ts`、`web/src/pages/StackDetailPage.tsx`、`web/src/pages/useStackDetailResourceMonitor.ts`、`web/src/components/StackResourcePanel.tsx`、`web/src/components/StackResourceStackedChart.tsx`、`web/src/components/StackServicesSection.tsx`、`web/src/components/StackSettingsSection.tsx`。
 - 后端：`crates/dockrev-api/src/resource_usage.rs`、`crates/dockrev-api/src/api/stack_resource_usage.rs`、Stack history/events 路由与测试。
 - Storybook：`web/src/stories/pages/StackDetailPage.stories.tsx` 覆盖桌面/移动端三分区、路由切换、监控指标与双向负半轴、缺口/空态/禁用/stale、离线只读快照、归档/缺失 Stack、生命周期菜单与确认、可见性 SSE 生命周期、服务行导航、策略保存刷新。
-- Verification commands: `bun test`（356 passed）、`bun run lint`（0 errors，4 条既有 warning）、`bun --bun ./node_modules/.bin/tsc -b`、`bun run build-storybook`、Stack Storybook 32 个故事 play 检查、`cargo test -p dockrev-api stack_resource_usage`（3 passed）。
+- Verification commands: `bun test`（356 passed）、`bun run lint`（0 errors，4 条既有 warning）、`bun --bun ./node_modules/.bin/tsc -b`、`bun run build-storybook`、Stack Storybook 40 个故事 play 检查、`cargo test -p dockrev-api stack_resource_usage`（7 passed）。
+- Responsive/theme coverage: Storybook 覆盖 320px / 393px / 1200px 视口与浅色/深色主题入口；reduced-motion 复用共享 CSS 规则与 `web/tests/theme.test.ts` 检查。
 - Rollout facts: 无数据库 schema 迁移；Stack 级资源接口复用现有 `service_resource_samples`、`service_resource_rollups` 与采样 Hub。只读快照 payload 版本升级到 `3`。
 
 ## Coverage / rollout summary

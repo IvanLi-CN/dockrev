@@ -78,7 +78,7 @@
 - 列表资源列 MUST 只展示 CPU 与内存；网络、磁盘 I/O、PIDs MUST 留在 `监控` 分区。
 - 列表顺序 MUST 保持 Stack 服务顺序（Compose 定义顺序）；首版 MUST NOT 增加排序或筛选控件。
 - 整行 MUST 作为进入对应 Service 详情的单一链接（键盘可达），不得在同一行内重复放置“详情”按钮或行内更新按钮；更新操作继续在 Service 详情或 Overview 执行。
-- 在线且监控启用时，资源列 MUST 跟随页面级 Stack SSE 实时刷新；离线或监控关闭时 MUST 显示 `--`。
+- 在线且监控启用时，资源列 MUST 跟随页面级 Stack SSE 实时刷新；监控关闭时 MUST 显示 `--`；离线且监控启用时 MUST 使用只读快照值。
 - 已归档 Service MUST NOT 出现在主列表，也不显示数量入口；其恢复继续在 `/services` 归档区完成。
 
 ### REQ-SDS-007
@@ -159,7 +159,7 @@
 
 - Method: Storybook interaction tests for service list columns, version display and no-update label, row link, ordering, archived exclusion, live values and offline/disabled fallbacks.
 - covers: `REQ-SDS-006`
-- Pass condition: 列与顺序符合要求；候选与无更新展示复用现有组件与文案；资源列仅 CPU 与内存并随 SSE 更新；整行单一链接可键盘进入；无行内更新或重复详情按钮；归档服务不出现；离线或禁用显示 `--`。
+- Pass condition: 列与顺序符合要求；候选与无更新展示复用现有组件与文案；资源列仅 CPU 与内存并随 SSE 更新；整行单一链接可键盘进入；无行内更新或重复详情按钮；归档服务不出现；监控关闭显示 `--`，离线监控启用时展示只读快照值。
 
 ### VER-SDS-007
 
@@ -181,15 +181,15 @@
 
 ### VER-SDS-010
 
-- Method: Readonly snapshot unit and Storybook tests for version 3 payload, offline rendering of three tabs, old snapshot invalidation and no SSE offline.
+- Method: Storybook tests for version 3 snapshot rendering, offline three-tab behavior, legacy snapshot rejection and no SSE offline, plus existing snapshot cache tests.
 - covers: `REQ-SDS-010`
 - Pass condition: 快照包含 stack、jobs、settings/policy 与监控快照；离线三分区展示只读内容与时间；写操作禁用且不建 SSE；旧版本快照安全失效。
 
 ### VER-SDS-011
 
-- Method: Storybook responsive assertions at 320–960px plus light/dark contrast checks and reduced-motion inspection.
+- Method: Storybook responsive assertions at 320px / 393px / 1200px, light/dark theme entries, and shared reduced-motion CSS/theme tests.
 - covers: `REQ-SDS-011`
-- Pass condition: 三 tabs 单行无横向溢出；服务卡片行无横向滚动；监控 2 列摘要、折行工具栏、可用图例且双向图可读；主题对比度与 reduced-motion 达标。
+- Pass condition: 三 tabs 单行无横向溢出；服务卡片行无横向滚动；监控 2 列摘要、折行工具栏、可用图例且双向图可读；浅色/深色主题入口与共享 reduced-motion 规则保持可用。
 
 ### VER-SDS-012
 

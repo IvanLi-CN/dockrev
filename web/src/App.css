@@ -18561,6 +18561,8 @@ html[data-theme="light"] .homepageDashboardGroupHeader span {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
 }
 
 .stackServicesHeader,
@@ -18629,6 +18631,10 @@ html[data-theme="light"] .homepageDashboardGroupHeader span {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+
+.stackServiceTagCell :is(button, a),
+.stackServiceCandidateCell :is(button, a) {
   pointer-events: auto;
 }
 
@@ -18860,7 +18866,9 @@ html[data-theme="light"] .homepageDashboardGroupHeader span {
     gap: 12px;
     margin-top: 14px;
   }
+}
 
+@media (max-width: 1240px) {
   .stackServicesHeader {
     display: none;
   }

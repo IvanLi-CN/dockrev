@@ -21,7 +21,7 @@ function buildStackServiceSeries(
   const services = activeServices(stack)
   if (!services.length) return []
   const stepSeconds =
-    window === '7d' ? 3600 : window === '30d' ? 14400 : window === '24h' ? 300 : undefined
+    window === '7d' ? 60 : window === '30d' ? 300 : window === '24h' ? 300 : undefined
   const staleOffsetMs = scenario === 'stack-detail-resource-monitor-stale' ? -10 * 60 * 1000 : 0
   const endTimeMs = Math.floor((Date.now() + staleOffsetMs) / 30_000) * 30_000
   return services.map((service, index) => {
@@ -109,7 +109,28 @@ function buildStackSseResponse(
     return sseError(stackId, 'stack_has_no_services')
   }
   if (scenario === 'stack-detail-resource-monitor-empty') {
-    return sseError(stackId, 'runtime_stats_unavailable')
+    const sampledAt = nowIso()
+    const snapshot = {
+      stackId,
+      sampledAt,
+      sample: null,
+      services: activeServices(stack).map((service) => ({
+        serviceId: service.id,
+        serviceName: service.name,
+        sample: null,
+      })),
+    }
+    return new Response(
+      `id: 1\nevent: resource_usage_snapshot\ndata: ${JSON.stringify(snapshot)}\n\n`,
+      {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/event-stream',
+          'Cache-Control': 'no-cache',
+          'x-accel-buffering': 'no',
+        },
+      },
+    )
   }
   const stale = scenario === 'stack-detail-resource-monitor-stale'
   const latestTimestamp = services

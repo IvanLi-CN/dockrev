@@ -50,6 +50,7 @@ export type StackResourceMonitorSummary = {
   dataServiceCount: number
   noDataServiceCount: number
   stale: boolean
+  summaryError: string | null
 }
 
 export type StackDetailResourceMonitorController = {
@@ -60,6 +61,11 @@ export type StackDetailResourceMonitorController = {
 
 const SSE_BACKOFF_MS = [1000, 2000, 5000]
 const SUMMARY_WINDOW: ServiceResourceUsageWindow = '1h'
+const TERMINAL_STACK_STREAM_ERRORS: Record<string, true> = {
+  stack_missing: true,
+  stack_archived: true,
+  stack_has_no_services: true,
+}
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -85,6 +91,27 @@ function mergeLiveRefIntoSeries(
     )
   }
   return out
+}
+
+function alignSeriesToOrder(
+  series: StackMonitoringServiceSeries[],
+  order: Array<{ id: string; name: string }>,
+): StackMonitoringServiceSeries[] {
+  const byId = new Map(series.map((item) => [item.serviceId, item]))
+  return order.map((service) => byId.get(service.id) ?? {
+    serviceId: service.id,
+    serviceName: service.name,
+    samples: [],
+  })
+}
+
+function clearSeriesSamples(
+  series: StackMonitoringServiceSeries[],
+  serviceIds: ReadonlySet<string>,
+): StackMonitoringServiceSeries[] {
+  return series.map((item) =>
+    serviceIds.has(item.serviceId) ? { ...item, samples: [] } : item,
+  )
 }
 
 export function useStackDetailResourceMonitor(props: {
@@ -116,11 +143,13 @@ export function useStackDetailResourceMonitor(props: {
   const [historyReloadTick, setHistoryReloadTick] = useState(0)
   const [streamRefreshTick, setStreamRefreshTick] = useState(0)
   const [historyError, setHistoryError] = useState<string | null>(null)
+  const [summaryError, setSummaryError] = useState<string | null>(null)
   const [monitorDisabled, setMonitorDisabled] = useState(initialSnapshot?.monitorDisabled === true)
   const [monitorAvailabilityKnown, setMonitorAvailabilityKnown] = useState(initialSnapshot != null)
   const [staleAfterSeconds, setStaleAfterSeconds] = useState(initialSnapshot?.staleAfterSeconds ?? 60)
   const [streamState, setStreamState] = useState<StackResourceStreamState>('idle')
   const [streamError, setStreamError] = useState<string | null>(null)
+  const [stale, setStale] = useState(false)
   const [isPageVisible, setIsPageVisible] = useState(() =>
     typeof document === 'undefined' ? true : document.visibilityState === 'visible',
   )
@@ -140,6 +169,9 @@ export function useStackDetailResourceMonitor(props: {
   const stackArchived = Boolean(stack?.archived)
   const stackMissingRef = useRef(stackMissing)
   stackMissingRef.current = stackMissing
+  const isOnlineRef = useRef(isOnline)
+  isOnlineRef.current = isOnline
+  const monitorDisabledFromSnapshotRef = useRef(false)
 
   const liveSamplesRef = useRef<Record<string, ServiceResourceSample[]>>({})
   const windowKeyRef = useRef(windowKey)
@@ -163,6 +195,7 @@ export function useStackDetailResourceMonitor(props: {
     setHistoryLoaded(false)
     setHistoryLoading(false)
     setHistoryError(null)
+    setSummaryError(null)
     setMonitorDisabled(false)
     setMonitorAvailabilityKnown(false)
     setStreamError(null)
@@ -189,13 +222,23 @@ export function useStackDetailResourceMonitor(props: {
     setSummaryLoaded(true)
     setHistoryLoaded(nextServices.length > 0 || initialSnapshot.monitorDisabled === true)
     setHistoryLoading(false)
-    setMonitorDisabled(initialSnapshot.monitorDisabled === true)
-    setMonitorAvailabilityKnown(true)
+    const snapshotDisabled = initialSnapshot.monitorDisabled === true
+    monitorDisabledFromSnapshotRef.current = snapshotDisabled
+    setMonitorDisabled(isOnlineRef.current ? false : snapshotDisabled)
+    setMonitorAvailabilityKnown(isOnlineRef.current ? false : true)
     setStaleAfterSeconds(initialSnapshot.staleAfterSeconds ?? 60)
     setHistoryError(null)
+    setSummaryError(null)
     setStreamError(null)
     setStreamState('idle')
   }, [initialSnapshot, stackId])
+
+  useEffect(() => {
+    if (!isOnline || !monitorDisabledFromSnapshotRef.current) return
+    monitorDisabledFromSnapshotRef.current = false
+    setMonitorDisabled(false)
+    setMonitorAvailabilityKnown(false)
+  }, [isOnline])
 
   useEffect(() => {
     if (typeof document === 'undefined') return undefined
@@ -209,8 +252,6 @@ export function useStackDetailResourceMonitor(props: {
     previousPageVisibilityRef.current = isPageVisible
     if (!isPageVisible || wasVisible || readonly || !isOnline || monitorDisabled || !sectionActive) return
     setHistoryTrigger('background')
-    setHistoryReloadTick((current) => current + 1)
-    setStreamRefreshTick((current) => current + 1)
   }, [isOnline, isPageVisible, monitorDisabled, readonly, sectionActive])
 
   useEffect(() => {
@@ -218,8 +259,6 @@ export function useStackDetailResourceMonitor(props: {
     previousSectionActiveRef.current = sectionActive
     if (!sectionActive || wasActive || readonly || !isOnline || monitorDisabled) return
     setHistoryTrigger('background')
-    setHistoryReloadTick((current) => current + 1)
-    setStreamRefreshTick((current) => current + 1)
   }, [isOnline, monitorDisabled, readonly, sectionActive])
 
   const canFetchHistory =
@@ -263,6 +302,7 @@ export function useStackDetailResourceMonitor(props: {
         if (requestedWindow === SUMMARY_WINDOW) {
           setSummaryServices(withLive)
           setSummaryLoaded(true)
+          setSummaryError(null)
         }
       } catch (error: unknown) {
         if (cancelled || requestId !== panelRequestIdRef.current) return
@@ -274,7 +314,9 @@ export function useStackDetailResourceMonitor(props: {
           setSummaryLoaded(true)
           setHistoryLoaded(false)
           setHistoryError(null)
+          setSummaryError(null)
           setStreamError(null)
+          monitorDisabledFromSnapshotRef.current = false
           setMonitorDisabled(true)
           setMonitorAvailabilityKnown(true)
           return
@@ -289,7 +331,7 @@ export function useStackDetailResourceMonitor(props: {
     return () => {
       cancelled = true
     }
-  }, [canFetchHistory, historyReloadTick, monitorDisabled, readonly, sectionActive, serviceOrderKey, stackId, stackMissing, windowKey])
+  }, [canFetchHistory, historyReloadTick, isOnline, monitorDisabled, readonly, sectionActive, serviceOrderKey, stack, stackId, stackMissing, windowKey])
 
   const canFetchSummary = canFetchHistory && windowKey !== SUMMARY_WINDOW
 
@@ -311,6 +353,7 @@ export function useStackDetailResourceMonitor(props: {
         setSummaryServices(mergeLiveRefIntoSeries(normalized, liveSamplesRef.current, windowSeconds))
         setStaleAfterSeconds(response.staleAfterSeconds || 60)
         setSummaryLoaded(true)
+        setSummaryError(null)
       } catch (error: unknown) {
         if (cancelled || requestId !== summaryRequestIdRef.current) return
         if (isMonitorDisabledError(error)) {
@@ -321,17 +364,29 @@ export function useStackDetailResourceMonitor(props: {
           setSummaryLoaded(true)
           setHistoryLoaded(false)
           setHistoryError(null)
+          setSummaryError(null)
           setStreamError(null)
+          monitorDisabledFromSnapshotRef.current = false
           setMonitorDisabled(true)
           return
         }
-        setStreamError(errorMessage(error))
+        setSummaryError(errorMessage(error))
       }
     })()
     return () => {
       cancelled = true
     }
-  }, [canFetchSummary, historyReloadTick, stackId, windowKey])
+  }, [canFetchSummary, historyReloadTick, isOnline, serviceOrderKey, stack, stackId, windowKey])
+
+  useEffect(() => {
+    const order = serviceOrderRef.current
+    const allowed = new Set(order.map((service) => service.id))
+    liveSamplesRef.current = Object.fromEntries(
+      Object.entries(liveSamplesRef.current).filter(([serviceId]) => allowed.has(serviceId)),
+    )
+    setPanelServices((previous) => (previous.length ? alignSeriesToOrder(previous, order) : previous))
+    setSummaryServices((previous) => (previous.length ? alignSeriesToOrder(previous, order) : previous))
+  }, [serviceOrderKey])
 
   const canStream =
     isOnline &&
@@ -370,9 +425,27 @@ export function useStackDetailResourceMonitor(props: {
     const appendLivePayload = (payload: StackResourceLivePayload) => {
       const sampledAt = typeof payload.sampledAt === 'string' ? payload.sampledAt : ''
       if (!sampledAt) return
+      const order = serviceOrderRef.current
+      const orderIds = new Set(order.map((service) => service.id))
+      const payloadServices = (payload.services ?? []).filter(
+        (item) => item && typeof item.serviceId === 'string' && orderIds.has(item.serviceId),
+      )
+      const errorItems = payloadServices.filter(
+        (item) => typeof item.error === 'string' && item.error.length > 0,
+      )
+      const emptyIds = new Set(
+        payloadServices
+          .filter(
+            (item) =>
+              !item.sample ||
+              typeof item.sample !== 'object' ||
+              (typeof item.error === 'string' && item.error.length > 0),
+          )
+          .map((item) => item.serviceId),
+      )
       const entries: StackServiceSampleEntry[] = []
-      for (const item of payload.services ?? []) {
-        if (!item || typeof item.serviceId !== 'string') continue
+      for (const item of payloadServices) {
+        if (emptyIds.has(item.serviceId)) continue
         if (!item.sample || typeof item.sample !== 'object') continue
         entries.push({
           serviceId: item.serviceId,
@@ -380,8 +453,10 @@ export function useStackDetailResourceMonitor(props: {
           sample: { ...item.sample, sampledAt },
         })
       }
-      if (!entries.length) return
-
+      const nextLive: Record<string, ServiceResourceSample[]> = {}
+      for (const [serviceId, samples] of Object.entries(liveSamplesRef.current)) {
+        if (orderIds.has(serviceId) && !emptyIds.has(serviceId)) nextLive[serviceId] = samples
+      }
       for (const entry of entries) {
         const previous = liveSamplesRef.current[entry.serviceId] ?? []
         const next = mergeIncomingSamplesIntoSeries(
@@ -389,41 +464,41 @@ export function useStackDetailResourceMonitor(props: {
           [entry],
           RESOURCE_WINDOW_SECONDS[SUMMARY_WINDOW],
         )[0]?.samples ?? []
-        liveSamplesRef.current = { ...liveSamplesRef.current, [entry.serviceId]: next }
+        nextLive[entry.serviceId] = next
       }
+      liveSamplesRef.current = nextLive
 
-      const currentWindow = windowKeyRef.current
-      if (currentWindow !== '7d' && currentWindow !== '30d') {
-        const windowSeconds = RESOURCE_WINDOW_SECONDS[currentWindow]
-        setPanelServices((previous) =>
+      if (emptyIds.size > 0) {
+        setPanelServices((previous) => clearSeriesSamples(previous, emptyIds))
+        setSummaryServices((previous) => clearSeriesSamples(previous, emptyIds))
+      }
+      if (entries.length > 0) {
+        const currentWindow = windowKeyRef.current
+        if (currentWindow !== '7d' && currentWindow !== '30d') {
+          const windowSeconds = RESOURCE_WINDOW_SECONDS[currentWindow]
+          setPanelServices((previous) =>
+            mergeIncomingSamplesIntoSeries(
+              alignSeriesToOrder(previous, order),
+              entries,
+              windowSeconds,
+            ),
+          )
+        }
+        setSummaryServices((previous) =>
           mergeIncomingSamplesIntoSeries(
-            previous.length
-              ? previous
-              : serviceOrderRef.current.map((service) => ({
-                  serviceId: service.id,
-                  serviceName: service.name,
-                  samples: [],
-                })),
+            alignSeriesToOrder(previous, order),
             entries,
-            windowSeconds,
+            RESOURCE_WINDOW_SECONDS[SUMMARY_WINDOW],
           ),
         )
+        setSummaryLoaded(true)
       }
-      setSummaryServices((previous) =>
-        mergeIncomingSamplesIntoSeries(
-          previous.length
-            ? previous
-            : serviceOrderRef.current.map((service) => ({
-                serviceId: service.id,
-                serviceName: service.name,
-                samples: [],
-              })),
-          entries,
-          RESOURCE_WINDOW_SECONDS[SUMMARY_WINDOW],
-        ),
-      )
-      setSummaryLoaded(true)
-      setStreamError(null)
+      const topError = typeof payload.error === 'string' && payload.error ? payload.error : null
+      const serviceError = errorItems.length
+        ? `${errorItems[0]!.serviceName ?? errorItems[0]!.serviceId}: ${errorItems[0]!.error}`
+        : null
+      if (topError || serviceError) setStreamError(topError ?? serviceError)
+      else if (entries.length > 0 || payloadServices.length > 0) setStreamError(null)
     }
 
     const onPayloadEvent = (event: Event) => {
@@ -451,13 +526,22 @@ export function useStackDetailResourceMonitor(props: {
           setSummaryLoaded(true)
           setHistoryLoaded(false)
           setHistoryError(null)
+          setSummaryError(null)
           setStreamError('资源监控已关闭，请在系统设置中启用后重试。')
+          monitorDisabledFromSnapshotRef.current = false
           setMonitorDisabled(true)
           closeSource()
           setStreamState('idle')
           return
         }
-        if (typeof parsed.error === 'string' && parsed.error) setStreamError(parsed.error)
+        if (typeof parsed.error === 'string' && parsed.error) {
+          setStreamError(parsed.error)
+          if (TERMINAL_STACK_STREAM_ERRORS[parsed.error]) {
+            closeSource()
+            setStreamState('idle')
+            closed = true
+          }
+        }
       } catch {
         // Ignore malformed payloads and keep the connection alive.
       }
@@ -519,6 +603,7 @@ export function useStackDetailResourceMonitor(props: {
     setSummaryLoaded(false)
     setHistoryLoaded(false)
     setHistoryError(null)
+    setSummaryError(null)
     setStreamError(null)
     setHistorySamples([])
     setHistoryReloadTick((current) => current + 1)
@@ -532,9 +617,20 @@ export function useStackDetailResourceMonitor(props: {
   const dataServiceCount = summaryServices.filter((service) => service.samples.length > 0).length
   const noDataServiceCount = Math.max(serviceOrder.length - dataServiceCount, 0)
   const latestSummaryTime = summaryAggregate ? Date.parse(summaryAggregate.sampledAt) : Number.NaN
-  const stale =
-    Number.isFinite(latestSummaryTime) &&
-    Date.now() - latestSummaryTime > Math.max(0, staleAfterSeconds) * 1000
+
+  useEffect(() => {
+    if (!Number.isFinite(latestSummaryTime)) {
+      setStale(false)
+      return undefined
+    }
+    const staleAt = latestSummaryTime + Math.max(0, staleAfterSeconds) * 1000
+    const update = () => setStale(Date.now() > staleAt)
+    update()
+    const delay = staleAt - Date.now()
+    if (delay <= 0) return undefined
+    const timer = window.setTimeout(update, Math.min(delay + 50, 2_147_483_647))
+    return () => window.clearTimeout(timer)
+  }, [latestSummaryTime, staleAfterSeconds])
 
   const summary = useMemo<StackResourceMonitorSummary>(
     () => ({
@@ -543,8 +639,9 @@ export function useStackDetailResourceMonitor(props: {
       dataServiceCount,
       noDataServiceCount,
       stale,
+      summaryError,
     }),
-    [dataServiceCount, latestByService, noDataServiceCount, stale, summaryAggregate],
+    [dataServiceCount, latestByService, noDataServiceCount, stale, summaryAggregate, summaryError],
   )
 
   const monitoringSnapshot = useMemo<StackMonitoringSnapshot | null>(() => {
