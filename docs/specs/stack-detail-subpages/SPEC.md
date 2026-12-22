@@ -277,7 +277,7 @@
   surface_selector: `#storybook-root`
   target_selector: `#storybook-root`
   sensitive_exclusion: `N/A`
-  submission_gate: `pending-owner-approval`
+  submission_gate: `approved`
   story_id_or_title: `Pages/StackDetailPage` / `MobileMonitoringLayout`
   state: `mobile monitoring chart`
   evidence_note: `移动端监控分区图表：指标工具栏折行、时间窗与堆叠面积图、按 Service 图例。`

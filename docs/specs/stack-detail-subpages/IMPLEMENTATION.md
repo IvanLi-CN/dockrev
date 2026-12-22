@@ -4,7 +4,7 @@
 
 ## Current Status
 
-- Implementation: 已实现；除移动端监控图表待 owner 确认外，其余视觉证据已确认。
+- Implementation: 已实现；owner 已确认视觉证据。
 - Lifecycle: active
 - Catalog note: None
 
@@ -22,7 +22,7 @@
 
 - Stack 资源历史与 SSE 复用现有采样协调器；前端在 `服务` 与 `监控` 分区共用唯一连接，切到 `设置`、页面隐藏、离线、归档或监控关闭时关闭连接。
 - 监控关闭时 history/events 返回 `409`，前端不建立 SSE；`服务` 分区资源列显示 `--`。
-- 视觉证据已产出并写入 `SPEC.md` 的 `Visual Evidence` 小节；桌面三项与移动端摘要已确认，移动端监控图表待 owner 确认。
+- 视觉证据已产出并写入 `SPEC.md` 的 `Visual Evidence` 小节，owner 已确认。
 
 ## Remaining Gaps
 
