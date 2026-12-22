@@ -291,9 +291,11 @@ pub(super) async fn stack_resource_usage_events(
             &service_entries,
             &latest,
             &errors,
-            None,
-            true,
-            stale_after_seconds,
+            LivePayloadOptions {
+                emit_ids: None,
+                restamp_samples: true,
+                stale_after_seconds,
+            },
         );
         event_id = event_id.saturating_add(1);
         if let Ok(data) = serde_json::to_string(&initial_payload) {
@@ -356,9 +358,11 @@ pub(super) async fn stack_resource_usage_events(
                         &service_entries,
                         &latest,
                         &errors,
-                        Some(&changed_ids),
-                        false,
-                        stale_after_seconds,
+                        LivePayloadOptions {
+                            emit_ids: Some(&changed_ids),
+                            restamp_samples: false,
+                            stale_after_seconds,
+                        },
                     );
                     changed_ids.clear();
                     if payload.sample.is_some() {
@@ -400,16 +404,25 @@ pub(super) async fn stack_resource_usage_events(
     Ok((resp_headers, sse))
 }
 
+struct LivePayloadOptions<'a> {
+    emit_ids: Option<&'a BTreeSet<String>>,
+    restamp_samples: bool,
+    stale_after_seconds: u64,
+}
+
 fn build_live_payload(
     stack_id: &str,
     sampled_at: &str,
     service_entries: &[(String, String)],
     latest: &BTreeMap<String, Option<ServiceResourceSample>>,
     errors: &BTreeMap<String, String>,
-    emit_ids: Option<&BTreeSet<String>>,
-    restamp_samples: bool,
-    stale_after_seconds: u64,
+    options: LivePayloadOptions<'_>,
 ) -> StackResourceLivePayload {
+    let LivePayloadOptions {
+        emit_ids,
+        restamp_samples,
+        stale_after_seconds,
+    } = options;
     let mut services = Vec::with_capacity(service_entries.len());
     let mut present = Vec::new();
     for (service_id, service_name) in service_entries {
@@ -428,7 +441,7 @@ fn build_live_payload(
         if let Some(sample) = &sample {
             present.push(sample.clone());
         }
-        if emit_ids.map_or(true, |ids| ids.contains(service_id)) {
+        if emit_ids.is_none_or(|ids| ids.contains(service_id)) {
             services.push(StackResourceLiveService {
                 service_id: service_id.clone(),
                 service_name: service_name.clone(),
@@ -468,91 +481,6 @@ fn sample_is_fresh(
         return true;
     };
     (now - sample_at).as_seconds_f64() <= stale_after_seconds as f64
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn sample(sampled_at: &str, cpu_percent: f64) -> ServiceResourceSample {
-        ServiceResourceSample {
-            sampled_at: sampled_at.to_string(),
-            cpu_percent,
-            mem_used_bytes: None,
-            mem_limit_bytes: None,
-            net_rx_bytes: None,
-            net_tx_bytes: None,
-            net_rx_rate_bps: None,
-            net_tx_rate_bps: None,
-            block_read_bytes: None,
-            block_write_bytes: None,
-            block_read_rate_bps: None,
-            block_write_rate_bps: None,
-            pids: None,
-            container_count: 1,
-        }
-    }
-
-    #[test]
-    fn build_live_payload_keeps_sample_timestamps_and_emits_only_changed_services() {
-        let entries = vec![
-            ("web".to_string(), "web".to_string()),
-            ("worker".to_string(), "worker".to_string()),
-        ];
-        let mut latest = BTreeMap::new();
-        latest.insert(
-            "web".to_string(),
-            Some(sample("2026-12-23T12:00:00Z", 10.0)),
-        );
-        latest.insert(
-            "worker".to_string(),
-            Some(sample("2026-12-23T12:00:01Z", 20.0)),
-        );
-        let errors = BTreeMap::new();
-        let mut emit_ids = BTreeSet::new();
-        emit_ids.insert("worker".to_string());
-
-        let payload = build_live_payload(
-            "stack",
-            "2026-12-23T12:00:02Z",
-            &entries,
-            &latest,
-            &errors,
-            Some(&emit_ids),
-            false,
-            60,
-        );
-        assert_eq!(payload.services.len(), 1);
-        assert_eq!(payload.services[0].service_id, "worker");
-        assert_eq!(
-            payload.services[0].sample.as_ref().unwrap().sampled_at,
-            "2026-12-23T12:00:01Z"
-        );
-        assert_eq!(payload.sample.as_ref().unwrap().container_count, 2);
-    }
-
-    #[test]
-    fn build_live_payload_drops_stale_samples() {
-        let entries = vec![("web".to_string(), "web".to_string())];
-        let mut latest = BTreeMap::new();
-        latest.insert(
-            "web".to_string(),
-            Some(sample("2026-12-23T12:00:00Z", 10.0)),
-        );
-        let errors = BTreeMap::new();
-        let payload = build_live_payload(
-            "stack",
-            "2026-12-23T12:03:00Z",
-            &entries,
-            &latest,
-            &errors,
-            None,
-            false,
-            60,
-        );
-        assert!(payload.services[0].sample.is_none());
-        assert!(payload.sample.is_none());
-    }
 }
 
 fn fill_raw_rates(samples: &mut [ServiceResourceSample]) {
@@ -666,4 +594,93 @@ fn aggregate_samples(sampled_at: &str, samples: &[ServiceResourceSample]) -> Ser
     }
     aggregate.mem_limit_bytes = mem_limit;
     aggregate
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample(sampled_at: &str, cpu_percent: f64) -> ServiceResourceSample {
+        ServiceResourceSample {
+            sampled_at: sampled_at.to_string(),
+            cpu_percent,
+            mem_used_bytes: None,
+            mem_limit_bytes: None,
+            net_rx_bytes: None,
+            net_tx_bytes: None,
+            net_rx_rate_bps: None,
+            net_tx_rate_bps: None,
+            block_read_bytes: None,
+            block_write_bytes: None,
+            block_read_rate_bps: None,
+            block_write_rate_bps: None,
+            pids: None,
+            container_count: 1,
+        }
+    }
+
+    #[test]
+    fn build_live_payload_keeps_sample_timestamps_and_emits_only_changed_services() {
+        let entries = vec![
+            ("web".to_string(), "web".to_string()),
+            ("worker".to_string(), "worker".to_string()),
+        ];
+        let mut latest = BTreeMap::new();
+        latest.insert(
+            "web".to_string(),
+            Some(sample("2026-12-23T12:00:00Z", 10.0)),
+        );
+        latest.insert(
+            "worker".to_string(),
+            Some(sample("2026-12-23T12:00:01Z", 20.0)),
+        );
+        let errors = BTreeMap::new();
+        let mut emit_ids = BTreeSet::new();
+        emit_ids.insert("worker".to_string());
+
+        let payload = build_live_payload(
+            "stack",
+            "2026-12-23T12:00:02Z",
+            &entries,
+            &latest,
+            &errors,
+            LivePayloadOptions {
+                emit_ids: Some(&emit_ids),
+                restamp_samples: false,
+                stale_after_seconds: 60,
+            },
+        );
+        assert_eq!(payload.services.len(), 1);
+        assert_eq!(payload.services[0].service_id, "worker");
+        assert_eq!(
+            payload.services[0].sample.as_ref().unwrap().sampled_at,
+            "2026-12-23T12:00:01Z"
+        );
+        assert_eq!(payload.sample.as_ref().unwrap().container_count, 2);
+    }
+
+    #[test]
+    fn build_live_payload_drops_stale_samples() {
+        let entries = vec![("web".to_string(), "web".to_string())];
+        let mut latest = BTreeMap::new();
+        latest.insert(
+            "web".to_string(),
+            Some(sample("2026-12-23T12:00:00Z", 10.0)),
+        );
+        let errors = BTreeMap::new();
+        let payload = build_live_payload(
+            "stack",
+            "2026-12-23T12:03:00Z",
+            &entries,
+            &latest,
+            &errors,
+            LivePayloadOptions {
+                emit_ids: None,
+                restamp_samples: false,
+                stale_after_seconds: 60,
+            },
+        );
+        assert!(payload.services[0].sample.is_none());
+        assert!(payload.sample.is_none());
+    }
 }
