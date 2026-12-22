@@ -4,27 +4,32 @@
 
 ## Current Status
 
-- Implementation: 未开始
+- Implementation: 已实现；owner 已确认视觉证据。
 - Lifecycle: active
 - Catalog note: None
 
 ## Implementation Coverage
 
-- Requirement coverage: 尚未实现。规划范围包括 `web/src/routes.ts`、`web/src/pages/StackDetailPage.tsx`、Stack 监控面板、Stack 服务列表、Stack 设置分区与只读快照；后端包括 Stack 级资源历史与单条 Stack SSE。
-- Verification commands: 实现后按仓库既有门禁补充前端测试、`bun run --cwd web build`、Storybook build 与后端 `cargo test --workspace`。
+- Requirement coverage: 已实现三分区 route-backed 信息架构（`服务` / `监控` / `设置`）、共享紧凑 hero 与 topbar 动作、Stack 级资源历史与单条 SSE、按 Service 堆叠图（含网络/磁盘双向负半轴）、服务列表、设置分区、归档与缺失 Stack 行为、离线只读快照 v3 与移动端适配。
+- 前端：`web/src/routes.ts`、`web/src/pages/StackDetailPage.tsx`、`web/src/pages/useStackDetailResourceMonitor.ts`、`web/src/components/StackResourcePanel.tsx`、`web/src/components/StackResourceStackedChart.tsx`、`web/src/components/StackServicesSection.tsx`、`web/src/components/StackSettingsSection.tsx`。
+- 后端：`crates/dockrev-api/src/resource_usage.rs`、`crates/dockrev-api/src/api/stack_resource_usage.rs`、Stack history/events 路由与测试。
+- Storybook：`web/src/stories/pages/StackDetailPage.stories.tsx` 覆盖桌面/移动端三分区、路由切换、监控指标与双向负半轴、缺口/空态/禁用/stale、离线只读快照、归档/缺失 Stack、生命周期菜单与确认、可见性 SSE 生命周期、服务行导航、策略保存刷新。
+- Verification commands: `bun test`（356 passed）、`bun run lint`（0 errors，4 条既有 warning）、`bun --bun ./node_modules/.bin/tsc -b`、`bun run build-storybook`、Stack Storybook 32 个故事 play 检查、`cargo test -p dockrev-api stack_resource_usage`（3 passed）。
 - Rollout facts: 无数据库 schema 迁移；Stack 级资源接口复用现有 `service_resource_samples`、`service_resource_rollups` 与采样 Hub。只读快照 payload 版本升级到 `3`。
 
 ## Coverage / rollout summary
 
-- 当前尚未记录额外 rollout 事实。
+- Stack 资源历史与 SSE 复用现有采样协调器；前端在 `服务` 与 `监控` 分区共用唯一连接，切到 `设置`、页面隐藏、离线、归档或监控关闭时关闭连接。
+- 监控关闭时 history/events 返回 `409`，前端不建立 SSE；`服务` 分区资源列显示 `--`。
+- 视觉证据已产出并写入 `SPEC.md` 的 `Visual Evidence` 小节，owner 已确认。
 
 ## Remaining Gaps
 
-- 全部需求尚未实现：三分区路由与共享页头、Stack 资源历史与单条 SSE、监控摘要与按 Service 堆叠图（含双向负半轴）、服务列表、设置分区、归档与缺失 Stack 行为、离线只读快照、移动端适配、Storybook 场景与 owner-facing 视觉证据。
+- 功能需求无已知缺口。
 
 ## Related Changes
 
-- None
+- `web/src/stories/pages/StackDetailPage.stories.tsx` 与 `docs/specs/stack-detail-subpages/assets/` 视觉证据资产。
 
 ## References
 

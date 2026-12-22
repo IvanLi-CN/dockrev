@@ -51,7 +51,7 @@ function ServiceActionMenuItem(props: {
           props.onUnavailable(unavailableMessage)
           return
         }
-        item.onSelect()
+        window.setTimeout(() => item.onSelect(), 0)
       }}
     >
       <ItemIcon aria-hidden="true" className={itemIconClassName} />

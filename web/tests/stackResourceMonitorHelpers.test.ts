@@ -1,0 +1,175 @@
+import { describe, expect, test } from 'bun:test'
+import type { ServiceResourceSample } from '../src/api'
+import {
+  aggregateStackSamples,
+  ensureSeriesRates,
+  latestSampleByService,
+  mergeIncomingSamplesIntoSeries,
+  normalizeStackServiceSeries,
+  trimStackSamples,
+} from '../src/pages/stackResourceMonitorHelpers'
+
+function sample(sampledAt: string, overrides: Partial<ServiceResourceSample> = {}): ServiceResourceSample {
+  return {
+    sampledAt,
+    cpuPercent: 10,
+    memUsedBytes: 100,
+    memLimitBytes: 200,
+    netRxBytes: 1000,
+    netTxBytes: 2000,
+    blockReadBytes: 300,
+    blockWriteBytes: 400,
+    pids: 5,
+    containerCount: 1,
+    ...overrides,
+  }
+}
+
+describe('stack resource monitor helpers', () => {
+  test('aggregates stack totals per timestamp and omits services without a sample', () => {
+    const services = [
+      {
+        serviceId: 'web',
+        serviceName: 'web',
+        samples: [
+          sample('2026-01-01T00:00:00.000Z', { cpuPercent: 10, memUsedBytes: 100, memLimitBytes: 200 }),
+          sample('2026-01-01T00:01:00.000Z', {
+            cpuPercent: 20,
+            memUsedBytes: 120,
+            memLimitBytes: 200,
+            netRxBytes: 1600,
+            netTxBytes: 2600,
+            netRxRateBps: 10,
+            netTxRateBps: 10,
+            blockReadBytes: 500,
+            blockWriteBytes: 600,
+            blockReadRateBps: 200 / 60,
+            blockWriteRateBps: 200 / 60,
+            pids: 6,
+          }),
+        ],
+      },
+      {
+        serviceId: 'worker',
+        serviceName: 'worker',
+        samples: [
+          sample('2026-01-01T00:00:00.000Z', {
+            cpuPercent: 5,
+            memUsedBytes: 50,
+            memLimitBytes: 100,
+            netRxBytes: 500,
+            netTxBytes: 700,
+            blockReadBytes: 100,
+            blockWriteBytes: 200,
+            pids: 3,
+            containerCount: 2,
+          }),
+        ],
+      },
+    ]
+
+    const totals = aggregateStackSamples(services)
+    expect(totals).toHaveLength(2)
+    expect(totals[0]).toMatchObject({
+      sampledAt: '2026-01-01T00:00:00.000Z',
+      cpuPercent: 15,
+      memUsedBytes: 150,
+      memLimitBytes: 300,
+      netRxBytes: 1500,
+      netTxBytes: 2700,
+      blockReadBytes: 400,
+      blockWriteBytes: 600,
+      pids: 8,
+      containerCount: 3,
+    })
+    expect(totals[1]).toMatchObject({
+      sampledAt: '2026-01-01T00:01:00.000Z',
+      cpuPercent: 20,
+      memUsedBytes: 120,
+      memLimitBytes: 200,
+      netRxBytes: 1600,
+      netTxBytes: 2600,
+      netRxRateBps: 10,
+      netTxRateBps: 10,
+      blockReadBytes: 500,
+      blockWriteBytes: 600,
+      pids: 6,
+      containerCount: 1,
+    })
+    expect(totals[1]?.memUsedBytes).toBe(120)
+  })
+
+  test('preserves ordered services with no samples as empty series', () => {
+    const series = normalizeStackServiceSeries(
+      [
+        {
+          serviceId: 'worker',
+          serviceName: 'worker',
+          samples: [sample('2026-01-01T00:00:00.000Z')],
+        },
+      ],
+      [
+        { id: 'web', name: 'web' },
+        { id: 'worker', name: 'worker' },
+      ],
+    )
+    expect(series.map((item) => item.serviceId)).toEqual(['web', 'worker'])
+    expect(series[0]?.samples).toEqual([])
+    expect(series[1]?.samples).toHaveLength(1)
+    expect(latestSampleByService(series)).toEqual({
+      web: null,
+      worker: series[1]?.samples[0],
+    })
+  })
+
+  test('computes per-series rates only from increasing counters', () => {
+    const samples = ensureSeriesRates([
+      sample('2026-01-01T00:00:00.000Z', { netRxBytes: 1000, netTxBytes: 2000, blockReadBytes: 300, blockWriteBytes: 400 }),
+      sample('2026-01-01T00:01:00.000Z', { netRxBytes: 1600, netTxBytes: 1400, blockReadBytes: 300, blockWriteBytes: 1000 }),
+    ])
+    expect(samples[0]?.netRxRateBps).toBeUndefined()
+    expect(samples[1]?.netRxRateBps).toBe(10)
+    expect(samples[1]?.netTxRateBps).toBeUndefined()
+    expect(samples[1]?.blockReadRateBps).toBe(0)
+    expect(samples[1]?.blockWriteRateBps).toBe(10)
+  })
+
+  test('merges incoming tick samples, replaces same timestamp, and trims by window', () => {
+    const now = Date.now()
+    const t0 = new Date(now - 120_000).toISOString()
+    const t1 = new Date(now - 60_000).toISOString()
+    const base = [
+      {
+        serviceId: 'web',
+        serviceName: 'web',
+        samples: [sample(t0, { cpuPercent: 10 })],
+      },
+    ]
+    const merged = mergeIncomingSamplesIntoSeries(
+      base,
+      [
+        {
+          serviceId: 'web',
+          serviceName: 'web',
+          sample: sample(t0, { cpuPercent: 12 }),
+        },
+        {
+          serviceId: 'web',
+          serviceName: 'web',
+          sample: sample(t1, { cpuPercent: 20, netRxBytes: 1600 }),
+        },
+        {
+          serviceId: 'worker',
+          serviceName: 'worker',
+          sample: sample(t1, { cpuPercent: 5 }),
+        },
+      ],
+      3600,
+    )
+    expect(merged.map((item) => item.serviceId)).toEqual(['web', 'worker'])
+    expect(merged[0]?.samples.map((item) => item.cpuPercent)).toEqual([12, 20])
+    expect(merged[0]?.samples[1]?.netRxRateBps).toBe(10)
+    expect(merged[1]?.samples).toHaveLength(1)
+    expect(trimStackSamples(base[0]!.samples, 1, now)).toEqual([])
+  })
+})

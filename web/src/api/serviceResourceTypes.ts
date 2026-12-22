@@ -103,3 +103,50 @@ export type ServiceResourceOverviewResponse = {
   staleAfterSeconds: number
   services: ServiceResourceOverviewItem[]
 }
+
+export type StackResourceHistoryService = {
+  serviceId: string
+  serviceName: string
+  samples: ServiceResourceSample[]
+}
+
+export type StackResourceHistoryResponse = {
+  stackId: string
+  window: ServiceResourceUsageWindow | string
+  generatedAt: string
+  staleAfterSeconds: number
+  missing?: boolean
+  resolutionSeconds?: number
+  services: StackResourceHistoryService[]
+  samples: ServiceResourceSample[]
+}
+
+export type StackResourceLiveService = {
+  serviceId: string
+  serviceName: string
+  sample?: ServiceResourceSample | null
+  error?: string | null
+}
+
+export type StackResourceLivePayload = {
+  stackId: string
+  sampledAt: string
+  sample?: ServiceResourceSample | null
+  services: StackResourceLiveService[]
+  error?: string | null
+}
+
+export type StackMonitoringServiceSeries = {
+  serviceId: string
+  serviceName: string
+  samples: ServiceResourceSample[]
+}
+
+export type StackMonitoringSnapshot = {
+  fetchedAt?: string | null
+  windowKey: ServiceResourceUsageWindow
+  samples: ServiceResourceSample[]
+  services: StackMonitoringServiceSeries[]
+  monitorDisabled?: boolean
+  staleAfterSeconds?: number
+}

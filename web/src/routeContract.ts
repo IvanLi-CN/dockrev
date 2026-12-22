@@ -29,6 +29,9 @@ export const STATIC_PAGE_PATHS = [
 export const DYNAMIC_PAGE_TEMPLATES = [
   '/queue/:jobId',
   '/services/:stackId',
+  '/services/:stackId/services',
+  '/services/:stackId/monitoring',
+  '/services/:stackId/settings',
   '/services/:stackId/:serviceId',
   '/services/:stackId/:serviceId/overview',
   '/services/:stackId/:serviceId/versions',

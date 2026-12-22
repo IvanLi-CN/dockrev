@@ -631,6 +631,23 @@ export function buildFixture(scenario: Exclude<DockrevApiScenario, 'error'>): Fi
     }
     return fixture
   }
+  if (scenario === 'stack-detail-resource-monitor-disabled') {
+    const fixture = buildDashboardDemo()
+    fixture.settings.resourceMonitor = {
+      ...fixture.settings.resourceMonitor,
+      enabled: false,
+    }
+    return fixture
+  }
+  if (
+    scenario === 'stack-detail-resource-monitor-empty' ||
+    scenario === 'stack-detail-resource-monitor-stream-error' ||
+    scenario === 'stack-detail-resource-monitor-stale' ||
+    scenario === 'stack-detail-resource-monitor-missing-service' ||
+    scenario === 'stack-detail-resource-monitor-gap'
+  ) {
+    return buildDashboardDemo()
+  }
   if (scenario === 'service-detail-resource-monitor-empty') return buildDashboardDemo()
   if (scenario === 'service-detail-resource-monitor-stream-error') return buildDashboardDemo()
   if (scenario === 'guide-line-long-names') return buildGuideLineLongNames()

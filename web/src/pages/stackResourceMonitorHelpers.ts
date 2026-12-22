@@ -1,0 +1,273 @@
+import type {
+  ServiceResourceSample,
+  StackMonitoringServiceSeries,
+  StackResourceHistoryService,
+} from '../api'
+
+export type StackServiceSampleEntry = {
+  serviceId: string
+  serviceName: string
+  sample: ServiceResourceSample
+}
+
+function parseTs(value: string | null | undefined): number | null {
+  if (!value) return null
+  const ts = Date.parse(value)
+  return Number.isFinite(ts) ? ts : null
+}
+
+export function sortDedupeSamples(samples: ServiceResourceSample[]): ServiceResourceSample[] {
+  const byTime = new Map<number, ServiceResourceSample>()
+  for (const sample of samples) {
+    const ts = parseTs(sample.sampledAt)
+    if (ts == null) continue
+    byTime.set(ts, sample)
+  }
+  return Array.from(byTime.entries())
+    .sort(([left], [right]) => left - right)
+    .map(([, sample]) => sample)
+}
+
+export function trimStackSamples(
+  samples: ServiceResourceSample[],
+  windowSeconds: number,
+  now = Date.now(),
+): ServiceResourceSample[] {
+  if (!samples.length) return []
+  const cutoff = now - Math.max(0, windowSeconds) * 1000
+  return sortDedupeSamples(
+    samples.filter((sample) => {
+      const ts = parseTs(sample.sampledAt)
+      return ts != null && ts >= cutoff
+    }),
+  )
+}
+
+function counterRate(previous: number | null | undefined, next: number | null | undefined, seconds: number): number | null {
+  if (previous == null || next == null || !Number.isFinite(previous) || !Number.isFinite(next)) return null
+  if (next < previous || !Number.isFinite(seconds) || seconds <= 0) return null
+  return (next - previous) / seconds
+}
+
+export function fillSampleRates(
+  previous: ServiceResourceSample | null,
+  sample: ServiceResourceSample,
+): ServiceResourceSample {
+  if (!previous) return { ...sample }
+  const previousTs = parseTs(previous.sampledAt)
+  const currentTs = parseTs(sample.sampledAt)
+  if (previousTs == null || currentTs == null || currentTs <= previousTs) return { ...sample }
+  const seconds = (currentTs - previousTs) / 1000
+  const next = { ...sample }
+  if (next.netRxRateBps == null) {
+    const rate = counterRate(previous.netRxBytes, sample.netRxBytes, seconds)
+    if (rate != null) next.netRxRateBps = rate
+  }
+  if (next.netTxRateBps == null) {
+    const rate = counterRate(previous.netTxBytes, sample.netTxBytes, seconds)
+    if (rate != null) next.netTxRateBps = rate
+  }
+  if (next.blockReadRateBps == null) {
+    const rate = counterRate(previous.blockReadBytes, sample.blockReadBytes, seconds)
+    if (rate != null) next.blockReadRateBps = rate
+  }
+  if (next.blockWriteRateBps == null) {
+    const rate = counterRate(previous.blockWriteBytes, sample.blockWriteBytes, seconds)
+    if (rate != null) next.blockWriteRateBps = rate
+  }
+  return next
+}
+
+export function ensureSeriesRates(samples: ServiceResourceSample[]): ServiceResourceSample[] {
+  const sorted = sortDedupeSamples(samples)
+  const out: ServiceResourceSample[] = []
+  let previous: ServiceResourceSample | null = null
+  for (const sample of sorted) {
+    const next = fillSampleRates(previous, sample)
+    out.push(next)
+    previous = next
+  }
+  return out
+}
+
+export function normalizeStackServiceSeries(
+  services: Array<StackResourceHistoryService | StackMonitoringServiceSeries>,
+  serviceOrder?: Array<{ id: string; name: string }>,
+  windowSeconds?: number,
+): StackMonitoringServiceSeries[] {
+  const byId = new Map<string, StackMonitoringServiceSeries>()
+  for (const service of services) {
+    const existing = byId.get(service.serviceId)
+    if (existing) {
+      existing.samples = ensureSeriesRates([...existing.samples, ...service.samples])
+      if (!existing.serviceName && service.serviceName) existing.serviceName = service.serviceName
+      continue
+    }
+    byId.set(service.serviceId, {
+      serviceId: service.serviceId,
+      serviceName: service.serviceName,
+      samples: ensureSeriesRates(service.samples),
+    })
+  }
+  const ordered: StackMonitoringServiceSeries[] = []
+  const seen = new Set<string>()
+  for (const service of serviceOrder ?? []) {
+    const series = byId.get(service.id)
+    if (series) {
+      ordered.push({
+        ...series,
+        serviceName: series.serviceName || service.name,
+        samples: windowSeconds == null ? series.samples : trimStackSamples(series.samples, windowSeconds),
+      })
+      seen.add(service.id)
+    } else {
+      ordered.push({
+        serviceId: service.id,
+        serviceName: service.name,
+        samples: [],
+      })
+      seen.add(service.id)
+    }
+  }
+  for (const series of byId.values()) {
+    if (seen.has(series.serviceId)) continue
+    ordered.push({
+      ...series,
+      samples: windowSeconds == null ? series.samples : trimStackSamples(series.samples, windowSeconds),
+    })
+  }
+  return ordered
+}
+
+export function mergeIncomingSamplesIntoSeries(
+  series: StackMonitoringServiceSeries[],
+  incoming: StackServiceSampleEntry[],
+  windowSeconds: number,
+): StackMonitoringServiceSeries[] {
+  if (!incoming.length) return series
+  const byId = new Map<string, StackMonitoringServiceSeries>()
+  for (const item of series) {
+    byId.set(item.serviceId, { ...item, samples: [...item.samples] })
+  }
+  const order = series.map((item) => item.serviceId)
+  for (const entry of incoming) {
+    let target = byId.get(entry.serviceId)
+    if (!target) {
+      target = {
+        serviceId: entry.serviceId,
+        serviceName: entry.serviceName,
+        samples: [],
+      }
+      byId.set(entry.serviceId, target)
+      order.push(entry.serviceId)
+    } else if (!target.serviceName && entry.serviceName) {
+      target.serviceName = entry.serviceName
+    }
+    const entryTs = parseTs(entry.sample.sampledAt)
+    if (entryTs == null) continue
+    const existingWithoutSameTime = target.samples.filter((sample) => parseTs(sample.sampledAt) !== entryTs)
+    const previous = [...existingWithoutSameTime]
+      .filter((sample) => (parseTs(sample.sampledAt) ?? -Infinity) < entryTs)
+      .sort((left, right) => (parseTs(left.sampledAt) ?? 0) - (parseTs(right.sampledAt) ?? 0))
+      .at(-1) ?? null
+    const nextSample = fillSampleRates(previous, entry.sample)
+    target.samples = trimStackSamples([...existingWithoutSameTime, nextSample], windowSeconds)
+  }
+  return order
+    .map((id) => byId.get(id))
+    .filter((item): item is StackMonitoringServiceSeries => Boolean(item))
+}
+
+function addOptU64(target: number | null, value: number | null | undefined): number | null {
+  if (value == null || !Number.isFinite(value)) return target
+  return (target ?? 0) + value
+}
+
+function addOptF64(target: number | null, value: number | null | undefined): number | null {
+  if (value == null || !Number.isFinite(value)) return target
+  return (target ?? 0) + value
+}
+
+export function aggregateResourceSamples(
+  sampledAt: string,
+  samples: ServiceResourceSample[],
+): ServiceResourceSample {
+  let cpuPercent = 0
+  let memUsed: number | null = null
+  let memLimit: number | null = null
+  let netRxBytes: number | null = null
+  let netTxBytes: number | null = null
+  let netRxRate: number | null = null
+  let netTxRate: number | null = null
+  let blockReadBytes: number | null = null
+  let blockWriteBytes: number | null = null
+  let blockReadRate: number | null = null
+  let blockWriteRate: number | null = null
+  let pids: number | null = null
+  let containerCount = 0
+  for (const sample of samples) {
+    cpuPercent += Number.isFinite(sample.cpuPercent) ? sample.cpuPercent : 0
+    containerCount += Number.isFinite(sample.containerCount) ? sample.containerCount : 0
+    memUsed = addOptU64(memUsed, sample.memUsedBytes)
+    if (sample.memLimitBytes != null && sample.memLimitBytes > 0) {
+      memLimit = addOptU64(memLimit, sample.memLimitBytes)
+    }
+    netRxBytes = addOptU64(netRxBytes, sample.netRxBytes)
+    netTxBytes = addOptU64(netTxBytes, sample.netTxBytes)
+    netRxRate = addOptF64(netRxRate, sample.netRxRateBps)
+    netTxRate = addOptF64(netTxRate, sample.netTxRateBps)
+    blockReadBytes = addOptU64(blockReadBytes, sample.blockReadBytes)
+    blockWriteBytes = addOptU64(blockWriteBytes, sample.blockWriteBytes)
+    blockReadRate = addOptF64(blockReadRate, sample.blockReadRateBps)
+    blockWriteRate = addOptF64(blockWriteRate, sample.blockWriteRateBps)
+    pids = addOptU64(pids, sample.pids)
+  }
+  return {
+    sampledAt,
+    cpuPercent,
+    ...(memUsed != null ? { memUsedBytes: memUsed } : {}),
+    ...(memLimit != null ? { memLimitBytes: memLimit } : {}),
+    ...(netRxBytes != null ? { netRxBytes } : {}),
+    ...(netTxBytes != null ? { netTxBytes } : {}),
+    ...(netRxRate != null ? { netRxRateBps: netRxRate } : {}),
+    ...(netTxRate != null ? { netTxRateBps: netTxRate } : {}),
+    ...(blockReadBytes != null ? { blockReadBytes } : {}),
+    ...(blockWriteBytes != null ? { blockWriteBytes } : {}),
+    ...(blockReadRate != null ? { blockReadRateBps: blockReadRate } : {}),
+    ...(blockWriteRate != null ? { blockWriteRateBps: blockWriteRate } : {}),
+    ...(pids != null ? { pids } : {}),
+    containerCount,
+  }
+}
+
+export function aggregateStackSamples(
+  services: StackMonitoringServiceSeries[],
+): ServiceResourceSample[] {
+  const byTime = new Map<number, { sampledAt: string; samples: ServiceResourceSample[] }>()
+  for (const service of services) {
+    for (const sample of service.samples) {
+      const ts = parseTs(sample.sampledAt)
+      if (ts == null) continue
+      const bucket = byTime.get(ts)
+      if (bucket) {
+        bucket.samples.push(sample)
+      } else {
+        byTime.set(ts, { sampledAt: sample.sampledAt, samples: [sample] })
+      }
+    }
+  }
+  return Array.from(byTime.entries())
+    .sort(([left], [right]) => left - right)
+    .map(([, bucket]) => aggregateResourceSamples(bucket.sampledAt, bucket.samples))
+}
+
+export function latestSampleByService(
+  services: StackMonitoringServiceSeries[],
+): Record<string, ServiceResourceSample | null> {
+  const out: Record<string, ServiceResourceSample | null> = {}
+  for (const service of services) {
+    const latest = service.samples.length ? service.samples[service.samples.length - 1] : null
+    out[service.serviceId] = latest ?? null
+  }
+  return out
+}

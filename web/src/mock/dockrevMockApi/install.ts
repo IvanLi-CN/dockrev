@@ -26,6 +26,7 @@ import { handleGhcrRoutes } from './handlers/ghcr'
 import { handleJobStateRoutes } from './handlers/jobState'
 import { handleServiceLifecycleRoute } from './handlers/serviceLifecycle'
 import { handleServiceStateRoutes } from './handlers/serviceState'
+import { handleStackResourceRoutes } from './handlers/stackResource'
 import { handleStackRecordRoutes } from './handlers/stackRecord'
 import {
   cloneFixture,
@@ -780,6 +781,8 @@ export function installDockrevMockApi(
     if (lifecycleResponse) return lifecycleResponse
     const stackRecordResponse = handleStackRecordRoutes({ method, urlPath, urlPathWithQuery, fixture: f, scenario })
     if (stackRecordResponse) return stackRecordResponse
+    const stackResourceResponse = handleStackResourceRoutes({ method, urlPath, url: url ?? null, fixture: f, scenario, json })
+    if (stackResourceResponse) return stackResourceResponse
     if (method === 'GET' && urlPath.startsWith('/api/stacks/') && urlPath.endsWith('/settings')) {
       const id = decodeURIComponent(urlPath.split('/').slice(3, -1).join('/'))
       const settings = f.stackSettingsById[id] ?? { autoUpdatePolicy: { mode: 'override', enabled: false, rules: [] } }

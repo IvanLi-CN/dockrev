@@ -1,52 +1,74 @@
+import { useEffect, useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react";
 import { userEvent, within } from "storybook/test";
 import { StackDetailPage } from "../../pages/StackDetailPage";
-import { currentRoutePathname } from "../../routes";
+import { currentRoutePathname, type StackDetailSection } from "../../routes";
 import { PageHarness } from "../../mock/PageHarness";
 import { withDockrevMockApi } from "../../mock/withDockrevMockApi";
+import { buildDashboardDemo } from "../../mock/dockrevMockApi/fixturesBase";
+import { buildReadonlySnapshotKey, writeReadonlySnapshot } from "../../readonlySnapshotCache";
+import { aggregateStackSamples } from "../../pages/stackResourceMonitorHelpers";
 import { assertRecentUpdateClickNavigation } from "./recentUpdateStoryAssertions";
-import { expectStory, findButton, findLink, waitForCondition } from "./storyAssertions";
+import { expectStory, findButton, findLink, normalizeText, waitForCondition } from "./storyAssertions";
 
 const meta: Meta<typeof StackDetailPage> = {
   title: "Pages/StackDetailPage",
   component: StackDetailPage,
   decorators: [withDockrevMockApi],
   tags: ["autodocs"],
+  parameters: { layout: "fullscreen" },
 };
 
 export default meta;
 type Story = StoryObj<typeof StackDetailPage>;
 
-function findActiveNavLink(
-  root: ParentNode,
-  text: string,
-): HTMLAnchorElement | null {
+function findActiveNavLink(root: ParentNode, text: string): HTMLAnchorElement | null {
   return (
     Array.from(
-      root.querySelectorAll<HTMLAnchorElement>(
-        ".navItemActive, .mobileBottomNavItemActive",
-      ),
-    ).find((link) =>
-      (link.textContent?.replace(/\s+/g, " ").trim() ?? "").includes(text),
-    ) ?? null
+      root.querySelectorAll<HTMLAnchorElement>(".navItemActive, .mobileBottomNavItemActive"),
+    ).find((link) => (link.textContent?.replace(/\s+/g, " ").trim() ?? "").includes(text)) ?? null
   );
 }
 
 function drawerText(doc: Document): string {
+  return normalizeText(doc.querySelector(".settingsDrawerContent")?.textContent);
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+function chartFillsContainer(root: ParentNode): boolean {
+  const svg = root.querySelector<SVGSVGElement>(".stackResourceChartSvg");
+  const wrap = root.querySelector<HTMLElement>(".stackResourceChart");
+  if (!svg || !wrap) return false;
+  const svgRect = svg.getBoundingClientRect();
+  const wrapRect = wrap.getBoundingClientRect();
+  const viewBox = svg.viewBox.baseVal;
   return (
-    doc
-      .querySelector(".settingsDrawerContent")
-      ?.textContent?.replace(/\s+/g, " ")
-      .trim() ?? ""
+    Math.abs(svgRect.width - wrapRect.width) <= 1 &&
+    Math.abs(viewBox.width - svgRect.width) <= 1 &&
+    Math.abs(viewBox.height - svgRect.height) <= 1
   );
 }
 
-function render(stackId: string): Story["render"] {
+function findStackTab(root: ParentNode, section: StackDetailSection): HTMLButtonElement | null {
+  return root.querySelector<HTMLButtonElement>(`[data-stack-detail-tab="${section}"]`);
+}
+
+function activateStackTab(root: ParentNode, section: StackDetailSection): void {
+  findStackTab(root, section)?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+}
+
+function render(stackId: string, section: StackDetailSection = "services"): Story["render"] {
   return () => (
-    <PageHarness route={{ name: "stack", stackId }}>
-      {({ onTopActions, onLastScanHint }) => (
+    <PageHarness route={{ name: "stack", stackId, section }}>
+      {({ route, onTopActions, onLastScanHint }) => (
         <StackDetailPage
           stackId={stackId}
+          section={route.name === "stack" ? (route.section ?? section) : section}
           onLastScanHint={onLastScanHint}
           onTopActions={onTopActions}
         />
@@ -55,72 +77,154 @@ function render(stackId: string): Story["render"] {
   );
 }
 
-export const PolicyEnabled: Story = {
+function OfflineSnapshotHarness(props: { section: StackDetailSection }) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const fixture = buildDashboardDemo();
+      const stack = fixture.stackById["stack-prod"];
+      const settings = fixture.stackSettingsById["stack-prod"] ?? {
+        autoUpdatePolicy: { mode: "override", enabled: true, rules: [] },
+      };
+      if (!stack) {
+        setReady(true);
+        return;
+      }
+      const now = Date.now();
+      const services = stack.services
+        .filter((service) => !service.archived)
+        .map((service, serviceIndex) => ({
+          serviceId: service.id,
+          serviceName: service.name,
+          samples: [0, 1, 2, 3].map((step) => ({
+            sampledAt: new Date(now - (3 - step) * 60_000).toISOString(),
+            cpuPercent: 8 + serviceIndex * 4 + step,
+            memUsedBytes: (120 + serviceIndex * 30 + step * 4) * 1024 * 1024,
+            memLimitBytes: 512 * 1024 * 1024,
+            netRxBytes: (step + 1) * 1_000_000 + serviceIndex * 100_000,
+            netTxBytes: (step + 1) * 600_000 + serviceIndex * 80_000,
+            blockReadBytes: (step + 1) * 300_000,
+            blockWriteBytes: (step + 1) * 200_000,
+            pids: 4 + serviceIndex + step,
+            containerCount: 1,
+          })),
+        }));
+      await writeReadonlySnapshot(
+        buildReadonlySnapshotKey("stack-detail", "stack-prod"),
+        {
+          version: 3,
+          readiness: { stack: true, jobs: true, settings: true },
+          committedQueryKey: "stack-prod",
+          stack,
+          jobs: fixture.jobs,
+          settings,
+          monitoring: {
+            fetchedAt: new Date(now).toISOString(),
+            windowKey: "1h",
+            samples: aggregateStackSamples(services),
+            services,
+            monitorDisabled: false,
+            staleAfterSeconds: 60,
+          },
+        },
+        { staleAfterMs: 60_000, fetchedAt: now },
+      );
+      if (!cancelled) setReady(true);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  if (!ready) return <div data-offline-snapshot-loading="true" />;
+  return (
+    <PageHarness route={{ name: "stack", stackId: "stack-prod", section: props.section }}>
+      {({ route, onTopActions, onLastScanHint }) => (
+        <StackDetailPage
+          stackId="stack-prod"
+          section={route.name === "stack" ? (route.section ?? props.section) : props.section}
+          onLastScanHint={onLastScanHint}
+          onTopActions={onTopActions}
+        />
+      )}
+    </PageHarness>
+  );
+}
+
+export const ServicesTab: Story = {
   parameters: { dockrevApiScenario: "dashboard-demo" },
   render: render("stack-prod"),
   play: async ({ canvasElement }) => {
     const doc = canvasElement.ownerDocument;
-    await waitForCondition(
-      () => canvasElement.textContent?.includes("自动更新结果") ?? false,
+    await waitForCondition(() => normalizeText(canvasElement.textContent).includes("当前 Stack 内未归档服务"));
+    expectStory(currentRoutePathname() === "/services/stack-prod", "default stack route should stay canonical");
+    const tabs = Array.from(canvasElement.querySelectorAll<HTMLElement>("[data-stack-detail-tab]")).map((tab) =>
+      normalizeText(tab.textContent),
     );
-    await waitForCondition(() => Boolean(doc.querySelector(".detailSidebar")));
+    expectStory(JSON.stringify(tabs) === JSON.stringify(["服务", "监控", "设置"]), "stack tabs should follow service, monitoring, settings order");
+    expectStory(findStackTab(canvasElement, "services")?.getAttribute("data-state") === "active", "services tab should be active by default");
+    expectStory(!canvasElement.querySelector(".detailHeroMetaGrid"), "duplicate stack meta cards should be removed");
+    expectStory(normalizeText(canvasElement.textContent).includes("Stack 工作区"), "compact stack hero missing");
+    expectStory(!canvasElement.querySelector(".detailHeroStatusPanel"), "stack hero should not render a nested status panel");
     expectStory(
-      canvasElement.textContent?.includes("Stable semver"),
-      "stack policy rule missing",
+      normalizeText(canvasElement.querySelector(".detailHeroDescription")?.textContent).includes("共 3 个服务，其中 3 项需要关注。"),
+      "stack hero should keep service and attention counts",
     );
+    expectStory(!normalizeText(canvasElement.textContent).includes("自动更新结果"), "auto update policy card should live in settings tab");
+    expectStory(normalizeText(canvasElement.textContent).includes("最近更新记录"), "recent update records should stay under the service list");
+    const rows = canvasElement.querySelectorAll<HTMLElement>(".stackServicesTable .stackServiceRow");
+    expectStory(rows.length === 3, "stack service list should render every unarchived service");
+    const rowLinks = canvasElement.querySelectorAll<HTMLAnchorElement>(".stackServiceRowLink");
+    expectStory(rowLinks.length === 3, "every service row should expose one navigation link");
     expectStory(
-      canvasElement.textContent?.includes("延迟 1h"),
-      "stack policy time slider label missing",
+      normalizeText(canvasElement.querySelector(".stackServicesHeader")?.textContent).includes("候选更新版本"),
+      "service list should expose candidate update version column",
     );
-    expectStory(
-      canvasElement.textContent?.includes("落后 2 个匹配版本"),
-      "stack policy version lag label missing",
-    );
-    expectStory(
-      canvasElement.textContent?.includes("等待版本证据"),
-      "stack service policy projection missing",
-    );
-    expectStory(
-      canvasElement.textContent?.includes("最近更新记录"),
-      "stack recent update records missing",
-    );
+    await waitForCondition(() => (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageHistoryCalls ?? 0) > 0);
+    await waitForCondition(() => (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) === 1);
+    await waitForCondition(() => normalizeText(canvasElement.querySelector('[data-stack-service-cpu="svc-prod-api"]')?.textContent) !== "--");
+    expectStory(Boolean(canvasElement.querySelector('[data-stack-service-memory="svc-prod-api"]')?.textContent?.includes("MiB")), "service row should show memory usage");
+    expectStory(findActiveNavLink(doc, "服务"), "stack detail route should keep the Services navigation item active");
+    expectStory(Boolean(doc.querySelector(".detailRouteStackLinkActive")), "current stack should stay highlighted");
 
-    const settingsTrigger = findButton(doc, "设置");
-    expectStory(settingsTrigger, "stack settings drawer trigger missing");
-    settingsTrigger.click();
-    await waitForCondition(() => drawerText(doc).includes("自动更新策略"));
-    expectStory(
-      drawerText(doc).includes("Stable semver"),
-      "stack policy editor missing in drawer",
-    );
-    expectStory(
-      !drawerText(doc).includes("更新前备份 / 回滚"),
-      "stack auto policy drawer must stay independent",
-    );
-    expectStory(
-      findActiveNavLink(doc, "服务"),
-      "stack detail route should keep the Services navigation item active",
-    );
-    expectStory(
-      doc
-        .querySelector(".detailRouteStackLinkActive")
-        ?.textContent?.includes("prod"),
-      "current stack should stay highlighted",
+    activateStackTab(canvasElement, "settings");
+    await waitForCondition(() => currentRoutePathname() === "/services/stack-prod/settings");
+    await waitForCondition(() => normalizeText(canvasElement.textContent).includes("自动更新结果"));
+    expectStory(findStackTab(canvasElement, "settings")?.getAttribute("data-state") === "active", "settings tab active state missing");
+    await waitForCondition(
+      () =>
+        (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) -
+          (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCloseCalls ?? 0) === 0,
     );
   },
 };
 
-export const PolicyDisabled: Story = {
-  parameters: { dockrevApiScenario: "dashboard-demo" },
-  render: render("stack-infra"),
+export const ServicesArchivedExcluded: Story = {
+  parameters: { dockrevApiScenario: "archived-stack-detail-navigation" },
+  render: render("stack-lab"),
   play: async ({ canvasElement }) => {
-    await waitForCondition(
-      () => canvasElement.textContent?.includes("自动更新结果") ?? false,
-    );
+    await waitForCondition(() => normalizeText(canvasElement.textContent).includes("当前 Stack 内未归档服务"));
+    const rows = canvasElement.querySelectorAll<HTMLElement>(".stackServicesTable .stackServiceRow");
+    expectStory(rows.length === 1, "archived service should be excluded from the stack service list");
+    const serviceCardText = normalizeText(canvasElement.querySelector(".stackServicesCard")?.textContent);
+    expectStory(serviceCardText.includes("miniflux"), "unarchived service should remain visible");
+    expectStory(!serviceCardText.includes("vaultwarden"), "archived service should not render in the list");
     expectStory(
-      canvasElement.textContent?.includes("未启用"),
-      "disabled stack policy state missing",
+      Number(globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) === 0,
+      "archived stack should not open a live stack resource stream",
     );
+  },
+};
+
+export const ServiceRowNavigation: Story = {
+  parameters: { dockrevApiScenario: "dashboard-demo" },
+  render: render("stack-prod"),
+  play: async ({ canvasElement }) => {
+    await waitForCondition(() => canvasElement.querySelectorAll(".stackServiceRowLink").length === 3);
+    const rowLink = canvasElement.querySelector<HTMLAnchorElement>('.stackServiceRowLink[href*="/svc-prod-api"]');
+    expectStory(rowLink, "service row link missing");
+    rowLink.click();
+    await waitForCondition(() => currentRoutePathname() === "/services/stack-prod/svc-prod-api");
   },
 };
 
@@ -128,9 +232,7 @@ export const RecentUpdateNavigation: Story = {
   parameters: { dockrevApiScenario: "dashboard-demo" },
   render: render("stack-prod"),
   play: async ({ canvasElement }) => {
-    await waitForCondition(
-      () => canvasElement.textContent?.includes("最近更新记录") ?? false,
-    );
+    await waitForCondition(() => normalizeText(canvasElement.textContent).includes("最近更新记录"));
     await assertRecentUpdateClickNavigation({
       canvasElement,
       jobIndex: 0,
@@ -144,59 +246,411 @@ export const RecentUpdateNavigationEvidence: Story = {
   render: render("stack-prod"),
 };
 
+export const MonitoringTab: Story = {
+  parameters: { dockrevApiScenario: "dashboard-demo" },
+  render: render("stack-prod", "monitoring"),
+  play: async ({ canvasElement }) => {
+    await waitForCondition(() => normalizeText(canvasElement.textContent).includes("资源监控"));
+    await waitForCondition(() => Boolean(canvasElement.querySelector(".stackResourceChartSvg")));
+    await waitForCondition(() => chartFillsContainer(canvasElement));
+    await waitForCondition(() => (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageHistoryCalls ?? 0) > 0);
+    await waitForCondition(() => (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) === 1);
+    expectStory(currentRoutePathname() === "/services/stack-prod/monitoring", "monitoring route should be direct-linkable");
+    expectStory(findStackTab(canvasElement, "monitoring")?.getAttribute("data-state") === "active", "monitoring tab should be active");
+    const statText = normalizeText(canvasElement.textContent);
+    for (const label of ["CPU", "内存", "网络速率", "磁盘 I/O", "PIDs"]) {
+      expectStory(statText.includes(label), `stack monitoring summary missing ${label}`);
+    }
+    expectStory(statText.includes("有数据 3 · 无数据 0"), "stack monitoring should report service data counts");
+    const legendButtons = canvasElement.querySelectorAll<HTMLButtonElement>(".stackResourceLegendItem");
+    expectStory(legendButtons.length === 3, "stack chart legend should list every service");
+    expectStory(canvasElement.querySelectorAll("[data-stack-resource-series]").length === 3, "stacked chart should render one series per service");
+    expectStory(canvasElement.querySelectorAll(".stackResourceArea").length > 0, "stacked chart should render stacked areas");
+    const cpuLinePath = canvasElement.querySelector<SVGPathElement>(".stackResourceAreaLine")?.getAttribute("d") ?? "";
+    expectStory(
+      cpuLinePath.includes(" H ") && cpuLinePath.includes(" V ") && cpuLinePath.includes(" Q ") && !cpuLinePath.includes(" C "),
+      "CPU stack chart should keep sampled plateaus with subtly rounded step corners",
+    );
+
+    const pidsTab = Array.from(canvasElement.querySelectorAll<HTMLButtonElement>(".svcResourceTab")).find(
+      (button) => normalizeText(button.textContent) === "PIDs",
+    );
+    expectStory(pidsTab, "PIDs metric tab missing");
+    await userEvent.click(pidsTab);
+    await waitForCondition(
+      () => canvasElement.querySelector(".stackResourceChart")?.getAttribute("data-stack-resource-chart") === "pids",
+    );
+    const pidsLinePath = canvasElement.querySelector<SVGPathElement>(".stackResourceAreaLine")?.getAttribute("d") ?? "";
+    expectStory(
+      pidsLinePath.includes(" H ") && pidsLinePath.includes(" V ") && !pidsLinePath.includes(" Q ") && !pidsLinePath.includes(" C "),
+      "PIDs stack chart should keep strict right-angle steps",
+    );
+
+    const networkTab = Array.from(canvasElement.querySelectorAll<HTMLButtonElement>(".svcResourceTab")).find(
+      (button) => normalizeText(button.textContent) === "网络",
+    );
+    expectStory(networkTab, "network metric tab missing");
+    await userEvent.click(networkTab);
+    await waitForCondition(() => Boolean(canvasElement.querySelector(".stackResourceZeroLine")));
+    expectStory(Boolean(canvasElement.querySelector(".stackResourceAreaNegative")), "network chart should render negative half-axis stacked areas");
+    const networkLinePath = canvasElement.querySelector<SVGPathElement>(".stackResourceAreaLine")?.getAttribute("d") ?? "";
+    expectStory(
+      networkLinePath.includes(" H ") && networkLinePath.includes(" V ") && networkLinePath.includes(" Q ") && !networkLinePath.includes(" C "),
+      "network stack chart should keep sampled plateaus with subtly rounded step corners",
+    );
+
+    legendButtons[0]?.click();
+    await waitForCondition(() => canvasElement.querySelectorAll("[data-stack-resource-series]").length === 2);
+    expectStory(
+      canvasElement.querySelector<HTMLButtonElement>(".stackResourceLegendItem")?.getAttribute("aria-pressed") === "false",
+      "legend toggle should hide a service",
+    );
+    canvasElement.querySelector<HTMLButtonElement>(".stackResourceLegendItem")?.click();
+    await waitForCondition(() => canvasElement.querySelectorAll("[data-stack-resource-series]").length === 3);
+
+    const window7d = Array.from(canvasElement.querySelectorAll<HTMLButtonElement>(".svcResourceWindowBtn")).find(
+      (button) => normalizeText(button.textContent) === "7d",
+    );
+    expectStory(window7d, "7d window option missing");
+    await userEvent.click(window7d);
+    await waitForCondition(
+      () => canvasElement.querySelector(".stackResourceCard")?.getAttribute("data-resource-window") === "7d",
+    );
+    await waitForCondition(() => (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageHistoryCalls ?? 0) >= 3);
+
+    activateStackTab(canvasElement, "settings");
+    await waitForCondition(() => currentRoutePathname() === "/services/stack-prod/settings");
+    await waitForCondition(
+      () =>
+        (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) -
+          (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCloseCalls ?? 0) === 0,
+    );
+    const beforeReenter = globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0;
+    activateStackTab(canvasElement, "monitoring");
+    await waitForCondition(() => currentRoutePathname() === "/services/stack-prod/monitoring");
+    await waitForCondition(() => (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) > beforeReenter);
+  },
+};
+
+export const MonitoringEvidence: Story = {
+  parameters: { dockrevApiScenario: "dashboard-demo" },
+  render: render("stack-prod", "monitoring"),
+};
+
+export const MonitoringVisibilityLifecycle: Story = {
+  parameters: { dockrevApiScenario: "dashboard-demo" },
+  render: render("stack-prod", "monitoring"),
+  play: async ({ canvasElement }) => {
+    const doc = canvasElement.ownerDocument;
+    await waitForCondition(() => (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageHistoryCalls ?? 0) > 0);
+    await waitForCondition(() => (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) === 1);
+    const beforeHidden = globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0;
+    Object.defineProperty(doc, "visibilityState", { configurable: true, get: () => "hidden" });
+    doc.dispatchEvent(new Event("visibilitychange"));
+    await waitForCondition(
+      () =>
+        (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) -
+          (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCloseCalls ?? 0) === 0,
+    );
+    Object.defineProperty(doc, "visibilityState", { configurable: true, get: () => "visible" });
+    doc.dispatchEvent(new Event("visibilitychange"));
+    await waitForCondition(
+      () => (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) > beforeHidden,
+    );
+    expectStory(
+      Number(globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) -
+        Number(globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCloseCalls ?? 0) === 1,
+      "returning to the foreground should restore exactly one stack resource stream",
+    );
+  },
+};
+
+export const MonitoringDisabled: Story = {
+  parameters: { dockrevApiScenario: "stack-detail-resource-monitor-disabled" },
+  render: render("stack-prod", "monitoring"),
+  play: async ({ canvasElement }) => {
+    await waitForCondition(() => normalizeText(canvasElement.textContent).includes("资源监控已关闭"));
+    expectStory(
+      Number(globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) === 0,
+      "disabled stack monitor should not open SSE",
+    );
+    const link = findLink(canvasElement, "前往系统设置");
+    expectStory(link, "disabled monitor should offer a system settings entry");
+    link.click();
+    await waitForCondition(() => currentRoutePathname() === "/settings/monitoring");
+  },
+};
+
+export const MonitoringEmpty: Story = {
+  parameters: { dockrevApiScenario: "stack-detail-resource-monitor-empty" },
+  render: render("stack-prod", "monitoring"),
+  play: async ({ canvasElement }) => {
+    await waitForCondition(() => normalizeText(canvasElement.textContent).includes("当前窗口暂无可展示的 Stack 监控数据"));
+    expectStory(normalizeText(canvasElement.textContent).includes("有数据 0 · 无数据 3"), "empty stack monitor should report no-data services");
+  },
+};
+
+export const MonitoringStale: Story = {
+  parameters: { dockrevApiScenario: "stack-detail-resource-monitor-stale" },
+  render: render("stack-prod", "monitoring"),
+  play: async ({ canvasElement }) => {
+    await waitForCondition(() => normalizeText(canvasElement.textContent).includes("样本过期"));
+  },
+};
+
+export const MonitoringMissingService: Story = {
+  parameters: { dockrevApiScenario: "stack-detail-resource-monitor-missing-service" },
+  render: render("stack-prod", "monitoring"),
+  play: async ({ canvasElement }) => {
+    await waitForCondition(() => normalizeText(canvasElement.textContent).includes("有数据 2 · 无数据 1"));
+    expectStory(canvasElement.querySelectorAll("[data-stack-resource-series]").length === 2, "chart should omit service without samples");
+  },
+};
+
+export const MonitoringGap: Story = {
+  parameters: { dockrevApiScenario: "stack-detail-resource-monitor-gap" },
+  render: render("stack-prod", "monitoring"),
+  play: async ({ canvasElement }) => {
+    await waitForCondition(() => Boolean(canvasElement.querySelector(".svcResourceGapWarning")));
+  },
+};
+
+export const SettingsPolicyEnabled: Story = {
+  parameters: { dockrevApiScenario: "dashboard-demo" },
+  render: render("stack-prod", "settings"),
+  play: async ({ canvasElement }) => {
+    const doc = canvasElement.ownerDocument;
+    await waitForCondition(() => normalizeText(canvasElement.textContent).includes("自动更新结果"));
+    expectStory(currentRoutePathname() === "/services/stack-prod/settings", "settings route should be direct-linkable");
+    expectStory(findStackTab(canvasElement, "settings")?.getAttribute("data-state") === "active", "settings tab should be active");
+    expectStory(!canvasElement.querySelector(".detailHeroMetaGrid"), "stack meta cards should not duplicate in the shared hero");
+    const text = normalizeText(canvasElement.textContent);
+    for (const expected of ["Stable semver", "延迟 1h", "落后 2 个匹配版本", "等待版本证据", "Stack ID", "Compose 文件", "/srv/app/.env"]) {
+      expectStory(text.includes(expected), `settings tab missing ${expected}`);
+    }
+    expectStory(text.includes("归档 Stack"), "settings tab should offer archive action");
+
+    const settingsTrigger = canvasElement.querySelector<HTMLButtonElement>(".autoPolicyResultCard .autoPolicyResultActions button");
+    expectStory(settingsTrigger, "stack settings drawer trigger missing");
+    settingsTrigger.click();
+    await waitForCondition(() => drawerText(doc).includes("自动更新策略"));
+    const drawerInputs = Array.from(
+      doc.querySelectorAll<HTMLInputElement>(".settingsDrawerContent input"),
+    );
+    expectStory(
+      drawerInputs.some((input) => input.value.includes("Stable semver")),
+      "stack policy editor missing in drawer",
+    );
+    expectStory(!drawerText(doc).includes("更新前备份 / 回滚"), "stack auto policy drawer must stay independent");
+    await userEvent.keyboard("{Escape}");
+
+    const archiveButton = findButton(canvasElement, "归档 Stack");
+    expectStory(archiveButton, "archive stack button missing");
+    archiveButton.click();
+    const dialog = () => doc.querySelector('[role="alertdialog"]');
+    await waitForCondition(() => normalizeText(dialog()?.textContent).includes("确认归档 Stack prod？"));
+    const cancelButton = Array.from(dialog()?.querySelectorAll<HTMLButtonElement>("button") ?? []).find(
+      (button) => normalizeText(button.textContent) === "取消",
+    );
+    await userEvent.click(cancelButton!);
+  },
+};
+
+export const SettingsEvidence: Story = {
+  parameters: { dockrevApiScenario: "dashboard-demo" },
+  render: render("stack-prod", "settings"),
+};
+
+export const SettingsPolicyDisabled: Story = {
+  parameters: { dockrevApiScenario: "dashboard-demo" },
+  render: render("stack-infra", "settings"),
+  play: async ({ canvasElement }) => {
+    await waitForCondition(() => normalizeText(canvasElement.textContent).includes("自动更新结果"));
+    expectStory(normalizeText(canvasElement.textContent).includes("未启用"), "disabled stack policy state missing");
+  },
+};
+
+export const SettingsPolicySave: Story = {
+  parameters: { dockrevApiScenario: "dashboard-demo" },
+  render: render("stack-prod", "settings"),
+  play: async ({ canvasElement }) => {
+    const doc = canvasElement.ownerDocument;
+    await waitForCondition(() => normalizeText(canvasElement.textContent).includes("自动更新结果"));
+    const settingsTrigger = canvasElement.querySelector<HTMLButtonElement>(".autoPolicyResultCard .autoPolicyResultActions button");
+    expectStory(settingsTrigger, "stack settings drawer trigger missing");
+    settingsTrigger.click();
+    await waitForCondition(() => drawerText(doc).includes("自动更新策略"));
+    const beforeSave = globalThis.__DOCKREV_MOCK_DEBUG__?.stackDetailCalls ?? 0;
+    const saveButton = findButton(doc.body, "保存策略");
+    expectStory(saveButton, "stack policy save button missing");
+    await userEvent.click(saveButton);
+    await waitForCondition(() => (globalThis.__DOCKREV_MOCK_DEBUG__?.stackDetailCalls ?? 0) > beforeSave);
+    expectStory(drawerText(doc).includes("保存策略"), "stack policy drawer should remain available after save");
+  },
+};
+
+export const SettingsArchivedStack: Story = {
+  parameters: { dockrevApiScenario: "archived-stack-detail-navigation" },
+  render: render("stack-lab", "settings"),
+  play: async ({ canvasElement }) => {
+    await waitForCondition(() => normalizeText(canvasElement.textContent).includes("归档期间不参与自动更新，恢复后生效"));
+    expectStory(Boolean(findButton(canvasElement, "恢复归档")), "archived stack settings should offer restore");
+    expectStory(normalizeText(canvasElement.textContent).includes("自动更新结果"), "archived stack policy remains visible");
+  },
+};
+
+export const SettingsMissingStack: Story = {
+  parameters: { dockrevApiScenario: "missing-stack-record-workflow" },
+  render: render("stack-missing-record", "settings"),
+  play: async ({ canvasElement }) => {
+    await waitForCondition(() => normalizeText(canvasElement.textContent).includes("Stack 记录缺失"));
+    const deleteButton = findButton(canvasElement, "永久删除缺失记录");
+    expectStory(deleteButton, "missing stack settings should offer permanent delete");
+    deleteButton.click();
+    const doc = canvasElement.ownerDocument;
+    const body = within(doc.body);
+    await waitForCondition(() => Boolean(body.queryByText("永久删除缺失记录：legacy-media")));
+    await userEvent.click(body.getByRole("button", { name: "永久删除记录" }));
+    await waitForCondition(() => currentRoutePathname() === "/services");
+  },
+};
+
+export const MissingStackMonitoring: Story = {
+  parameters: { dockrevApiScenario: "missing-stack-record-workflow" },
+  render: render("stack-missing-record", "monitoring"),
+  play: async ({ canvasElement }) => {
+    await waitForCondition(() => normalizeText(canvasElement.textContent).includes("Stack 记录缺失，当前没有容器可监控。"));
+    expectStory(
+      Number(globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) === 0,
+      "missing stack should not open SSE",
+    );
+    expectStory(
+      Number(globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageHistoryCalls ?? 0) === 0,
+      "missing stack should not fetch stack resource history",
+    );
+  },
+};
+
+export const OfflineServicesSnapshot: Story = {
+  parameters: { dockrevApiScenario: "dashboard-demo", pwaStatus: { isOnline: false } },
+  render: () => <OfflineSnapshotHarness section="services" />,
+  play: async ({ canvasElement }) => {
+    await waitForCondition(() => normalizeText(canvasElement.textContent).includes("当前离线，显示已缓存的 Stack 数据。"));
+    expectStory(normalizeText(canvasElement.textContent).includes("当前 Stack 内未归档服务"), "offline services snapshot should render service list");
+    expectStory(
+      Number(globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) === 0,
+      "offline services snapshot should not open SSE",
+    );
+  },
+};
+
+export const OfflineMonitoringSnapshot: Story = {
+  parameters: { dockrevApiScenario: "dashboard-demo", pwaStatus: { isOnline: false } },
+  render: () => <OfflineSnapshotHarness section="monitoring" />,
+  play: async ({ canvasElement }) => {
+    await waitForCondition(() => normalizeText(canvasElement.textContent).includes("当前离线，显示已缓存的 Stack 数据。"));
+    await waitForCondition(() => Boolean(canvasElement.querySelector(".stackResourceChartSvg")));
+    expectStory(normalizeText(canvasElement.textContent).includes("离线缓存（只读）"), "offline monitoring snapshot should be read-only");
+    expectStory(
+      Number(globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) === 0,
+      "offline monitoring snapshot should not open SSE",
+    );
+  },
+};
+
+export const OfflineSettingsSnapshot: Story = {
+  parameters: { dockrevApiScenario: "dashboard-demo", pwaStatus: { isOnline: false } },
+  render: () => <OfflineSnapshotHarness section="settings" />,
+  play: async ({ canvasElement }) => {
+    await waitForCondition(() => normalizeText(canvasElement.textContent).includes("当前离线，显示已缓存的 Stack 数据。"));
+    expectStory(normalizeText(canvasElement.textContent).includes("自动更新结果"), "offline settings snapshot should render policy summary");
+    const archiveButton = findButton(canvasElement, "归档 Stack");
+    expectStory(Boolean(archiveButton?.disabled), "offline settings actions should be disabled");
+    expectStory(
+      Number(globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) === 0,
+      "offline settings snapshot should not open SSE",
+    );
+  },
+};
+
 export const MobileHeaderLayout: Story = {
   parameters: {
     dockrevApiScenario: "dashboard-demo",
-    viewport: { defaultViewport: "mobile1" },
   },
+  globals: { viewport: { value: "dockrevMobile", isRotated: false } },
   render: render("stack-prod"),
 };
 
 export const MobileNavigation: Story = {
   parameters: {
     dockrevApiScenario: "dashboard-demo",
-    viewport: { defaultViewport: "mobile1" },
   },
+  globals: { viewport: { value: "dockrevMobile", isRotated: false } },
   render: render("stack-prod"),
   play: async ({ canvasElement }) => {
     const doc = canvasElement.ownerDocument;
-    await waitForCondition(
-      () => canvasElement.textContent?.includes("自动更新结果") ?? false,
-    );
-    expectStory(
-      findActiveNavLink(doc, "服务"),
-      "mobile stack route should keep the Services navigation item active",
-    );
+    await waitForCondition(() => normalizeText(canvasElement.textContent).includes("当前 Stack 内未归档服务"));
+    expectStory(findActiveNavLink(doc, "服务"), "mobile stack route should keep the Services navigation item active");
     const stackActions = doc.querySelector<HTMLButtonElement>('[aria-label="Stack 操作"]');
     expectStory(stackActions, "mobile Stack page should expose the Stack actions menu");
-    stackActions.click();
-    const actionMenu = within(doc.body);
-    await waitForCondition(() => Boolean(actionMenu.queryByText("启动")));
-    expectStory(Boolean(actionMenu.queryByText("停止")), "mobile Stack menu should include stop");
-    expectStory(Boolean(actionMenu.queryByText("重启")), "mobile Stack menu should include restart");
-    expectStory(Boolean(actionMenu.queryByText("返回服务")), "mobile Stack menu should include navigation");
+    await userEvent.click(stackActions);
+    await waitForCondition(() => Boolean(doc.querySelector('[data-service-mobile-action-item="lifecycle-start"]')));
+    expectStory(Boolean(doc.querySelector('[data-service-mobile-action-item="lifecycle-stop"]')), "mobile Stack menu should include stop");
+    expectStory(Boolean(doc.querySelector('[data-service-mobile-action-item="lifecycle-restart"]')), "mobile Stack menu should include restart");
+    expectStory(Boolean(doc.querySelector('[data-service-mobile-action-item="return-services"]')), "mobile Stack menu should include navigation");
     await userEvent.keyboard("{Escape}");
-    const menuButton =
-      doc.querySelector<HTMLButtonElement>(".mobileMenuButton");
-    expectStory(
-      menuButton,
-      "mobile stack page should expose the service tree drawer trigger",
-    );
-    menuButton.click();
-    await waitForCondition(() =>
-      (doc.querySelector("#mobileDockrevMenu")?.textContent ?? "").includes(
-        "服务导航",
-      ),
-    );
+    const menuButton = doc.querySelector<HTMLButtonElement>(".mobileMenuButton");
+    expectStory(menuButton, "mobile stack page should expose the service tree drawer trigger");
+    await userEvent.click(menuButton);
+    await waitForCondition(() => {
+      const drawer = doc.querySelector("#mobileDockrevMenu");
+      return Boolean(drawer && !drawer.hasAttribute("hidden") && drawer.textContent?.includes("prod"));
+    });
 
-    const serviceLink = findLink(doc, "api");
-    expectStory(
-      serviceLink,
-      "mobile stack drawer should include stack services",
+    const serviceLink = doc.querySelector<HTMLAnchorElement>(
+      '#mobileDockrevMenu a[href*="/services/stack-prod/svc-prod-api"]',
     );
+    expectStory(serviceLink, "mobile stack drawer should include stack services");
     serviceLink.click();
-    await waitForCondition(
-      () => currentRoutePathname() === "/services/stack-prod/svc-prod-api",
+    await waitForCondition(() => currentRoutePathname() === "/services/stack-prod/svc-prod-api");
+  },
+};
+
+export const MobileServicesLayout: Story = {
+  parameters: {
+    dockrevApiScenario: "dashboard-demo",
+  },
+  globals: { viewport: { value: "dockrevMobile", isRotated: false } },
+  render: render("stack-prod"),
+  play: async ({ canvasElement }) => {
+    await waitForCondition(() => canvasElement.querySelectorAll(".stackServicesTable .stackServiceRow").length === 3);
+    expectStory(
+      getComputedStyle(canvasElement.querySelector(".stackServicesHeader")!).display === "none",
+      "mobile service list should hide the desktop table header",
+    );
+    expectStory(
+      getComputedStyle(canvasElement.querySelector(".stackServicesTable .stackServiceRow")!).display === "grid",
+      "mobile service rows should use the card grid",
+    );
+  },
+};
+
+export const MobileMonitoringLayout: Story = {
+  parameters: {
+    dockrevApiScenario: "dashboard-demo",
+  },
+  globals: { viewport: { value: "dockrevMobile", isRotated: false } },
+  render: render("stack-prod", "monitoring"),
+  play: async ({ canvasElement }) => {
+    await waitForCondition(() => Boolean(canvasElement.querySelector(".stackResourceStatGrid")));
+    await waitForCondition(() => chartFillsContainer(canvasElement));
+    expectStory(
+      getComputedStyle(canvasElement.querySelector(".stackResourceStatGrid")!).gridTemplateColumns.split(" ").length === 2,
+      "mobile monitoring summary should use a two-column grid",
+    );
+    expectStory(
+      canvasElement.querySelectorAll(".svcResourceTab").length === 5,
+      "mobile monitoring toolbar should keep all metric tabs",
     );
   },
 };
@@ -206,7 +660,10 @@ export const LifecycleRunning: Story = {
   render: render("stack-prod"),
   play: async ({ canvasElement }) => {
     const doc = canvasElement.ownerDocument;
-    await waitForCondition(() => Boolean(doc.querySelector('[data-service-split-action="Stack 生命周期"]')));
+    await waitForCondition(() => {
+      const trigger = doc.querySelector<HTMLButtonElement>('[aria-label="Stack 生命周期菜单"]');
+      return Boolean(doc.querySelector('[data-service-split-action="Stack 生命周期"]') && trigger && !trigger.disabled);
+    });
     const action = doc.querySelector('[data-service-split-action="Stack 生命周期"]')!;
     expectStory(action.textContent?.includes("停止"), "running Stack should default to stop");
     const menuTrigger = doc.querySelector<HTMLButtonElement>('[aria-label="Stack 生命周期菜单"]');
@@ -224,11 +681,10 @@ export const LifecycleRunning: Story = {
       primaryAction.getBoundingClientRect().width > menuTrigger.getBoundingClientRect().width,
       "desktop Stack lifecycle primary action should not expand the menu trigger",
     );
-    menuTrigger.click();
-    const body = within(doc.body);
-    await waitForCondition(() => Boolean(body.queryByRole("menuitem", { name: "启动" })));
-    expectStory(Boolean(body.queryByRole("menuitem", { name: "停止" })), "Stack lifecycle menu should include stop");
-    expectStory(Boolean(body.queryByRole("menuitem", { name: "重启" })), "Stack lifecycle menu should include restart");
+    await userEvent.click(menuTrigger);
+    await waitForCondition(() => Boolean(doc.querySelector('[data-service-split-item="lifecycle-stop"]')));
+    expectStory(Boolean(doc.querySelector('[data-service-split-item="lifecycle-start"]')), "Stack lifecycle menu should include start");
+    expectStory(Boolean(doc.querySelector('[data-service-split-item="lifecycle-restart"]')), "Stack lifecycle menu should include restart");
   },
 };
 
@@ -237,8 +693,9 @@ export const LifecycleStopped: Story = {
   render: render("stack-prod"),
   play: async ({ canvasElement }) => {
     const doc = canvasElement.ownerDocument;
-    await waitForCondition(() => Boolean(doc.querySelector('[data-service-split-action="Stack 生命周期"]')));
-    expectStory(doc.querySelector('[data-service-split-action="Stack 生命周期"]')?.textContent?.includes("启动"), "stopped Stack should default to start");
+    await waitForCondition(() =>
+      normalizeText(doc.querySelector('[data-service-split-action="Stack 生命周期"]')?.textContent).includes("启动"),
+    );
   },
 };
 
@@ -247,9 +704,11 @@ export const LifecycleUnavailable: Story = {
   render: render("stack-prod"),
   play: async ({ canvasElement }) => {
     const doc = canvasElement.ownerDocument;
-    await waitForCondition(() => Boolean(doc.querySelector('[data-service-split-action="Stack 生命周期"]')));
+    await waitForCondition(() =>
+      Boolean(doc.querySelector('[aria-label*="Stack 生命周期：Stack 内服务运行状态不一致"]')),
+    );
     const action = doc.querySelector('[data-service-split-action="Stack 生命周期"]')!;
-    expectStory(Boolean(action.querySelector('[aria-disabled="true"]')), "partial Stack lifecycle should be disabled");
+    expectStory(action.getAttribute("aria-disabled") === "true", "partial Stack lifecycle should be disabled");
     expectStory(Boolean(doc.querySelector('[aria-label*="Stack 生命周期：Stack 内服务运行状态不一致"]')), "partial reason should be exposed");
   },
 };
@@ -259,12 +718,14 @@ export const LifecycleActiveJob: Story = {
   render: render("stack-prod"),
   play: async ({ canvasElement }) => {
     const doc = canvasElement.ownerDocument;
-    await waitForCondition(() => Boolean(doc.querySelector('[data-service-split-action="Stack 生命周期"]')));
+    await waitForCondition(() =>
+      normalizeText(doc.querySelector('[data-service-split-action="Stack 生命周期"]')?.textContent).includes("操作进行中…"),
+    );
     const action = doc.querySelector('[data-service-split-action="Stack 生命周期"]');
-    expectStory(action?.textContent?.includes("操作进行中…"), "active Stack job should remain visible in the top action");
+    expectStory(Boolean(action), "active Stack job should remain visible in the top action");
     const primary = action?.querySelector<HTMLButtonElement>('button');
     expectStory(primary && !primary.disabled, "active Stack job should be clickable");
-    await new Promise((resolve) => setTimeout(resolve, 1400));
+    await sleep(1400);
     expectStory(doc.querySelector('[data-service-split-action="Stack 生命周期"]') === action, "active lifecycle polling should preserve the top action tree");
   },
 };
@@ -274,24 +735,33 @@ export const LifecycleStopConfirmation: Story = {
   render: render("stack-prod"),
   play: async ({ canvasElement }) => {
     const doc = canvasElement.ownerDocument;
-    await waitForCondition(() => Boolean(doc.querySelector('[data-service-split-action="Stack 生命周期"]')));
+    await waitForCondition(() => {
+      const trigger = doc.querySelector<HTMLButtonElement>('[aria-label="Stack 生命周期菜单"]');
+      return Boolean(trigger && !trigger.disabled);
+    });
     const action = doc.querySelector('[data-service-split-action="Stack 生命周期"]')!;
     const menuTrigger = action.querySelector<HTMLButtonElement>('[aria-label="Stack 生命周期菜单"]')!;
-    menuTrigger.click();
-    const body = within(doc.body);
-    await waitForCondition(() => Boolean(body.queryByRole("menuitem", { name: "停止" })));
-    await userEvent.click(body.getByRole("menuitem", { name: "停止" }));
-    await waitForCondition(() => Boolean(body.queryByText("确认停止 Stack prod？")));
-    expectStory(body.getByText("该操作会立即影响 Stack 内的 3 个服务。"), "confirmation should include Stack service count");
-    await userEvent.click(body.getByText("取消"));
-    await new Promise((resolve) => setTimeout(resolve, 80));
+    await userEvent.click(menuTrigger);
+    await waitForCondition(() => Boolean(doc.querySelector('[data-service-split-item="lifecycle-stop"]')));
+    await userEvent.click(doc.querySelector<HTMLElement>('[data-service-split-item="lifecycle-stop"]')!);
+    const dialogText = () => normalizeText(doc.querySelector('[role="alertdialog"]')?.textContent);
+    await waitForCondition(() => dialogText().includes("确认停止 Stack prod？"));
+    expectStory(dialogText().includes("该操作会立即影响 Stack 内的 3 个服务。"), "confirmation should include Stack service count");
+    const dialogButton = (label: string) =>
+      Array.from(doc.querySelector('[role="alertdialog"]')?.querySelectorAll<HTMLButtonElement>("button") ?? []).find(
+        (button) => normalizeText(button.textContent) === label,
+      );
+    await userEvent.click(dialogButton("取消")!);
+    await waitForCondition(() =>
+      !doc.querySelector('[role="alertdialog"]') && getComputedStyle(menuTrigger).pointerEvents !== "none",
+    );
     expectStory(!globalThis.__DOCKREV_MOCK_DEBUG__?.lastLifecycleRequest, "cancelled Stack stop should not submit a request");
 
-    menuTrigger.click();
-    await waitForCondition(() => Boolean(body.queryByRole("menuitem", { name: "停止" })));
-    await userEvent.click(body.getByRole("menuitem", { name: "停止" }));
-    await waitForCondition(() => Boolean(body.queryByText("确认停止 Stack prod？")));
-    await userEvent.click(body.getByRole("button", { name: "停止" }));
+    await userEvent.click(menuTrigger);
+    await waitForCondition(() => Boolean(doc.querySelector('[data-service-split-item="lifecycle-stop"]')));
+    await userEvent.click(doc.querySelector<HTMLElement>('[data-service-split-item="lifecycle-stop"]')!);
+    await waitForCondition(() => dialogText().includes("确认停止 Stack prod？"));
+    await userEvent.click(dialogButton("停止")!);
     await waitForCondition(() => globalThis.__DOCKREV_MOCK_DEBUG__?.lastLifecycleRequest?.kind === "stack");
     const request = globalThis.__DOCKREV_MOCK_DEBUG__?.lastLifecycleRequest as { kind: string; action: string } | null | undefined;
     expectStory(request?.action === "stop", "confirmed Stack stop should submit stop");

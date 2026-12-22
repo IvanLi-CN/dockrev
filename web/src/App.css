@@ -7534,10 +7534,21 @@ html[data-theme="light"] .serviceLogsTerminal {
 }
 
 .stackDetailHero {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(236px, 288px);
+  display: flex;
+  align-items: center;
   gap: 16px;
-  align-items: stretch;
+}
+
+.stackDetailHero.detailHeroCardStack {
+  padding: 12px 16px;
+}
+
+.stackDetailHeroTitleRow {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  min-width: 0;
 }
 
 .detailHeroCard {
@@ -7593,7 +7604,7 @@ html[data-theme="light"] .serviceLogsTerminal {
 }
 
 .detailHeroName {
-  font-size: 28px;
+  font-size: 24px;
 }
 
 .detailHeroDescription {
@@ -7798,6 +7809,8 @@ html[data-theme="light"] .serviceLogsTerminal {
 .svcDetailTabsList {
   width: max-content;
   min-width: 100%;
+  height: auto;
+  min-height: 2.5rem;
   justify-content: flex-start;
   gap: 4px;
   padding: 4px;
@@ -7835,12 +7848,6 @@ html[data-theme="light"] .serviceLogsTerminal {
     color-mix(in srgb, var(--color-primary) 22%, var(--borderColor) 78%);
 }
 
-@media (max-width: 1280px) {
-  .stackDetailHero {
-    grid-template-columns: 1fr;
-  }
-}
-
 @media (max-width: 760px) {
   .detailHeroShell {
     gap: 12px;
@@ -7855,6 +7862,14 @@ html[data-theme="light"] .serviceLogsTerminal {
     padding: 14px;
     border-radius: 14px;
     box-shadow: 0 10px 26px rgba(1, 8, 20, 0.26);
+  }
+
+  .stackDetailHero.detailHeroCardStack {
+    padding: 12px;
+  }
+
+  .stackDetailHeroTitleRow {
+    gap: 4px 10px;
   }
 
   .detailHeroPrimary {
@@ -18509,5 +18524,402 @@ html[data-theme="light"] .homepageDashboardGroupHeader span {
   .publicNavLoginTrigger {
     width: auto;
     padding: 0 12px;
+  }
+}
+
+/* Stack detail sections */
+.stackDetailTabsShell .svcDetailTabsList {
+  width: 100%;
+  min-width: 0;
+}
+
+.stackDetailTabsShell .svcDetailTab {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.stackDetailSectionStack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.stackServicesHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.stackServicesEmpty {
+  margin-top: 10px;
+}
+
+.stackServicesTable {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stackServicesHeader,
+.stackServicesTable .stackServiceRow {
+  display: grid;
+  grid-template-columns:
+    minmax(150px, 1.25fr)
+    minmax(120px, 1fr)
+    76px
+    minmax(150px, 1.15fr)
+    minmax(130px, 1fr)
+    112px;
+  gap: 12px;
+  align-items: center;
+}
+
+.stackServicesHeader {
+  padding: 0 16px;
+  color: var(--muted2);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.stackServicesTable .stackServiceRow {
+  position: relative;
+  padding: 12px 16px;
+  border: 1px solid color-mix(in srgb, var(--borderColor) 74%, transparent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--panel2) 24%, transparent);
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease;
+}
+
+.stackServicesTable .stackServiceRow:hover {
+  border-color: color-mix(
+    in srgb,
+    var(--color-primary) 24%,
+    var(--borderColor) 76%
+  );
+  background: color-mix(in srgb, var(--panel2) 34%, transparent);
+}
+
+.stackServiceRowLink {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: 14px;
+}
+
+.stackServiceRowLink:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-primary) 72%, transparent);
+  outline-offset: -2px;
+}
+
+.stackServiceCell {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  pointer-events: none;
+}
+
+.stackServiceTagCell,
+.stackServiceCandidateCell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.stackServiceNameCell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.stackServiceLifecycleDot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: var(--muted2);
+}
+
+.stackServiceLifecycleDot-running {
+  background: var(--color-success);
+}
+
+.stackServiceLifecycleDot-stopped {
+  background: var(--muted2);
+}
+
+.stackServiceLifecycleDot-partial {
+  background: var(--color-warning);
+}
+
+.stackServiceLifecycleDot-unknown {
+  background: color-mix(in srgb, var(--muted2) 68%, transparent);
+}
+
+.stackServiceNameBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.stackServiceName {
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.stackServiceLifecycleLabel {
+  color: var(--muted2);
+  font-size: 11px;
+}
+
+.stackServiceRawTag {
+  font-size: 11px;
+}
+
+.stackServiceMetricCell {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.stackServiceStatusCell {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.stackServiceRowReadonly .stackServiceCell {
+  pointer-events: auto;
+}
+
+.stackServicesFoot {
+  margin-top: 10px;
+  font-size: 12px;
+}
+
+.stackSettingsSection {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.stackSettingsArchiveNotice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--borderColor) 78%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--panel2) 28%, transparent);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.stackSettingsInfoGrid {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 12px 16px;
+}
+
+.stackSettingsInfoItem {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.stackSettingsInfoValue {
+  color: var(--text);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.stackSettingsFileList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stackSettingsActionsHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.stackSettingsActions {
+  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.stackSettingsReadonlyNote {
+  margin-top: 10px;
+  font-size: 12px;
+}
+
+.stackResourceStatGrid {
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+}
+
+.stackResourceChart {
+  position: relative;
+}
+
+.stackResourceChartFoot {
+  color: var(--muted2);
+  font-size: 11px;
+}
+
+.stackResourceArea {
+  fill: currentColor;
+  stroke: none;
+  opacity: 0.34;
+}
+
+.stackResourceAreaNegative {
+  opacity: 0.24;
+}
+
+.stackResourceAreaLine {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linejoin: miter;
+}
+
+.stackResourceTotalLine {
+  fill: none;
+  stroke: color-mix(in srgb, var(--text) 58%, transparent);
+  stroke-width: 1.8;
+  stroke-dasharray: 4 4;
+  stroke-linejoin: miter;
+  pointer-events: none;
+}
+
+.stackResourceZeroLine {
+  stroke: color-mix(in srgb, var(--text) 42%, transparent);
+  stroke-width: 1.5;
+}
+
+.stackResourceLegendItem {
+  appearance: none;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.stackResourceLegendItem:hover {
+  border-color: color-mix(in srgb, var(--color-primary) 28%, var(--borderColor) 72%);
+  color: var(--text);
+}
+
+.stackResourceLegendItem.isHidden {
+  opacity: 0.45;
+}
+
+.stackResourceLegendDot {
+  width: 10px;
+  height: 10px;
+  flex: 0 0 auto;
+  border-radius: 999px;
+}
+
+.stackResourceHoverService {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.stackResourceStaleFact {
+  color: var(--color-warning);
+}
+
+@media (max-width: 960px) {
+  .stackResourceStatGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .stackResourceToolbar {
+    align-items: stretch;
+  }
+}
+
+@media (max-width: 760px) {
+  .stackDetailSectionStack {
+    gap: 12px;
+    margin-top: 14px;
+  }
+
+  .stackServicesHeader {
+    display: none;
+  }
+
+  .stackServicesTable .stackServiceRow {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px 12px;
+    align-items: start;
+    padding: 12px;
+  }
+
+  .stackServiceNameCell {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .stackServiceStatusCell {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+
+  .stackServiceTagCell {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .stackServiceCpuCell {
+    grid-column: 1;
+    grid-row: 3;
+  }
+
+  .stackServiceMemoryCell {
+    grid-column: 2;
+    grid-row: 3;
+  }
+
+  .stackServiceCandidateCell {
+    grid-column: 1 / -1;
+    grid-row: 4;
+  }
+
+  .stackServiceMetricCell::before,
+  .stackServiceCandidateCell::before {
+    content: attr(data-label);
+    display: block;
+    width: 100%;
+    color: var(--muted2);
+    font-family: var(--font-sans);
+    font-size: 10px;
+  }
+}
+
+@media (max-width: 560px) {
+  .stackResourceStatGrid {
+    gap: 14px 16px;
+  }
+
+  .stackResourceChartSvg {
+    height: 260px;
   }
 }

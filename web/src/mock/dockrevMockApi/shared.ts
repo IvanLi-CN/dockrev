@@ -75,6 +75,12 @@ export type DockrevApiScenario =
   | 'stack-detail-lifecycle-partial'
   | 'stack-detail-lifecycle-unknown'
   | 'stack-detail-lifecycle-active'
+  | 'stack-detail-resource-monitor-disabled'
+  | 'stack-detail-resource-monitor-empty'
+  | 'stack-detail-resource-monitor-stream-error'
+  | 'stack-detail-resource-monitor-stale'
+  | 'stack-detail-resource-monitor-missing-service'
+  | 'stack-detail-resource-monitor-gap'
   | 'link-icon-catalog'
   | 'digest-pinned-image-display'
   | 'services-inference-pending-candidate-loading'
@@ -269,7 +275,10 @@ export class MockEventSource extends EventTarget {
     this.withCredentials = eventSourceInitDict?.withCredentials === true
     if (this.url.includes('/resource-usage/events')) {
       const debug = globalThis.__DOCKREV_MOCK_DEBUG__
-      if (debug) debug.resourceUsageEventSourceCalls += 1
+      if (debug) {
+        debug.resourceUsageEventSourceCalls += 1
+        if (this.url.includes('/api/stacks/')) debug.stackResourceUsageEventSourceCalls += 1
+      }
     }
     if (this.url.includes('/lifecycle-events/events')) {
       const debug = globalThis.__DOCKREV_MOCK_DEBUG__
@@ -294,7 +303,10 @@ export class MockEventSource extends EventTarget {
     this.readyState = MockEventSource.CLOSED
     if (!this.closeReported && this.url.includes('/resource-usage/events')) {
       const debug = globalThis.__DOCKREV_MOCK_DEBUG__
-      if (debug) debug.resourceUsageEventSourceCloseCalls += 1
+      if (debug) {
+        debug.resourceUsageEventSourceCloseCalls += 1
+        if (this.url.includes('/api/stacks/')) debug.stackResourceUsageEventSourceCloseCalls += 1
+      }
       this.closeReported = true
     }
     if (!this.closeReported && this.url.includes('/lifecycle-events/events')) {
@@ -394,6 +406,10 @@ export type MockDebug = {
   resourceUsageHistoryCalls: number
   resourceUsageEventSourceCalls: number
   resourceUsageEventSourceCloseCalls: number
+  stackResourceUsageHistoryCalls: number
+  stackResourceUsageLastWindow: string | null
+  stackResourceUsageEventSourceCalls: number
+  stackResourceUsageEventSourceCloseCalls: number
   lifecycleSnapshotCalls: number
   lifecycleSnapshotUrls: string[]
   lifecycleEventSourceCalls: number
@@ -861,6 +877,10 @@ export function makeMockDebug(): MockDebug {
     resourceUsageHistoryCalls: 0,
     resourceUsageEventSourceCalls: 0,
     resourceUsageEventSourceCloseCalls: 0,
+    stackResourceUsageHistoryCalls: 0,
+    stackResourceUsageLastWindow: null,
+    stackResourceUsageEventSourceCalls: 0,
+    stackResourceUsageEventSourceCloseCalls: 0,
     lifecycleSnapshotCalls: 0,
     lifecycleSnapshotUrls: [],
     lifecycleEventSourceCalls: 0,

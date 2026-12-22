@@ -203,7 +203,85 @@
 
 ## Visual Evidence
 
-- None
+- source_type: `storybook_canvas`
+  target_program: `mock-only`
+  capture_scope: `element`
+  requested_viewport: `1440x1000`
+  viewport_strategy: `browser-resize-fallback`
+  margin_policy: `trim_only`
+  evidence_surface: `page`
+  surface_selector: `#storybook-root`
+  target_selector: `#storybook-root`
+  sensitive_exclusion: `N/A`
+  submission_gate: `approved`
+  story_id_or_title: `Pages/StackDetailPage` / `RecentUpdateNavigationEvidence`
+  state: `desktop services tab`
+  evidence_note: `桌面端默认服务分区：紧凑 Stack hero、三 tabs、未归档服务列表（服务名、当前镜像 tag、CPU/内存、候选更新版本、状态）与最近更新记录；无重复 meta 卡。`
+![Stack 详情页服务分区（桌面）](./assets/stack-detail-services-desktop.png)
+
+- source_type: `storybook_canvas`
+  target_program: `mock-only`
+  capture_scope: `element`
+  requested_viewport: `1440x1000`
+  viewport_strategy: `browser-resize-fallback`
+  margin_policy: `trim_only`
+  evidence_surface: `page`
+  surface_selector: `#storybook-root`
+  target_selector: `#storybook-root`
+  sensitive_exclusion: `N/A`
+  submission_gate: `approved`
+  story_id_or_title: `Pages/StackDetailPage` / `MonitoringEvidence`
+  state: `desktop monitoring network bidirectional stacked chart`
+  evidence_note: `桌面端监控分区网络指标：同一张带零轴与负半轴的堆叠面积图，RX 在正半轴、TX 在负半轴，各自按 Service 堆叠；包含五项摘要、时间窗与可切换图例。`
+![Stack 详情页监控分区网络双向堆叠图（桌面）](./assets/stack-detail-monitoring-network-desktop.png)
+
+- source_type: `storybook_canvas`
+  target_program: `mock-only`
+  capture_scope: `element`
+  requested_viewport: `1440x1000`
+  viewport_strategy: `browser-resize-fallback`
+  margin_policy: `trim_only`
+  evidence_surface: `page`
+  surface_selector: `#storybook-root`
+  target_selector: `#storybook-root`
+  sensitive_exclusion: `N/A`
+  submission_gate: `approved`
+  story_id_or_title: `Pages/StackDetailPage` / `SettingsEvidence`
+  state: `desktop settings tab`
+  evidence_note: `桌面端设置分区：自动更新策略摘要卡与抽屉入口、服务策略动作明细、只读 Stack 信息卡（Stack ID、Compose 类型/文件、env file）与归档操作；生命周期动作保留在 topbar。`
+![Stack 详情页设置分区（桌面）](./assets/stack-detail-settings-desktop.png)
+
+- source_type: `storybook_canvas`
+  target_program: `mock-only`
+  capture_scope: `browser-viewport`
+  requested_viewport: `393x852`
+  viewport_strategy: `browser-resize-fallback`
+  margin_policy: `trim_only`
+  evidence_surface: `page`
+  surface_selector: `#storybook-root`
+  target_selector: `#storybook-root`
+  sensitive_exclusion: `N/A`
+  submission_gate: `approved`
+  story_id_or_title: `Pages/StackDetailPage` / `MobileMonitoringLayout`
+  state: `mobile monitoring summary`
+  evidence_note: `移动端监控分区首屏：紧凑 hero、三 tabs 单行、监控摘要两列网格（CPU/内存首行）。`
+![Stack 详情页监控分区摘要（移动端）](./assets/stack-detail-monitoring-mobile.png)
+
+- source_type: `storybook_canvas`
+  target_program: `mock-only`
+  capture_scope: `browser-viewport`
+  requested_viewport: `393x852`
+  viewport_strategy: `browser-resize-fallback`
+  margin_policy: `trim_only`
+  evidence_surface: `page`
+  surface_selector: `#storybook-root`
+  target_selector: `#storybook-root`
+  sensitive_exclusion: `N/A`
+  submission_gate: `approved`
+  story_id_or_title: `Pages/StackDetailPage` / `MobileMonitoringLayout`
+  state: `mobile monitoring chart`
+  evidence_note: `移动端监控分区图表：指标工具栏折行、时间窗与堆叠面积图、按 Service 图例。`
+![Stack 详情页监控分区图表（移动端）](./assets/stack-detail-monitoring-mobile-chart.png)
 
 ## References
 
