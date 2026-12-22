@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import type { Service, ServiceResourceSample } from '../api'
 import { resolveCandidateVersionState } from '../candidateVersionState'
 import { CurrentVersionPopover } from './CurrentVersionPopover'
@@ -54,10 +55,34 @@ export function StackServicesSection(props: {
   missing?: boolean
   monitorDisabled?: boolean
   stale?: boolean
+  staleAfterSeconds?: number
   latestByService: Record<string, ServiceResourceSample | null>
 }) {
-  const { stackId, services, missing = false, monitorDisabled = false, stale = false, latestByService } = props
+  const {
+    stackId,
+    services,
+    missing = false,
+    monitorDisabled = false,
+    stale = false,
+    staleAfterSeconds = 60,
+    latestByService,
+  } = props
   const visibleServices = services.filter((service) => !service.archived)
+  const [now, setNow] = useState(0)
+  useEffect(() => {
+    const update = () => setNow(Date.now())
+    update()
+    const timer = window.setInterval(update, 1000)
+    return () => window.clearInterval(timer)
+  }, [])
+  const staleThresholdMs = Math.max(0, staleAfterSeconds) * 1000
+  const isSampleStale = (sample: ServiceResourceSample | null): boolean => {
+    if (!sample) return false
+    const ts = Date.parse(sample.sampledAt)
+    if (!Number.isFinite(ts)) return true
+    return now - ts > staleThresholdMs
+  }
+  const anyServiceStale = visibleServices.some((service) => isSampleStale(latestByService[service.id] ?? null))
 
   if (visibleServices.length === 0) {
     return (
@@ -102,7 +127,7 @@ export function StackServicesSection(props: {
                 ? null
                 : service.autoUpdate
             const sample = latestByService[service.id] ?? null
-            const resourceUnavailable = monitorDisabled || missing || stale || !sample
+            const resourceUnavailable = monitorDisabled || missing || stale || isSampleStale(sample) || !sample
             const cpuValue = resourceUnavailable ? '--' : formatCpu(sample.cpuPercent)
             const memoryValue = resourceUnavailable ? '--' : formatMemory(sample)
             const lifecycle = service.lifecycleState ?? 'unknown'
@@ -210,7 +235,6 @@ export function StackServicesSection(props: {
                   className="stackServiceRowLink"
                   href={currentHref(nextRoute)}
                   aria-label={`查看服务 ${service.name}`}
-                  role="cell"
                   onClick={(event) => {
                     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
                     event.preventDefault()
@@ -230,6 +254,8 @@ export function StackServicesSection(props: {
             ? '资源监控已关闭，CPU / 内存列显示 --。'
             : stale
               ? '样本已过期，CPU / 内存暂不作为当前值显示。'
+              : anyServiceStale
+                ? '部分服务样本已过期，CPU / 内存暂不作为当前值显示。'
               : 'CPU 与内存为各服务最新样本；其余资源指标请查看监控分区。'}
       </div>
     </div>

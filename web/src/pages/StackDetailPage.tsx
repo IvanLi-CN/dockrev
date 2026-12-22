@@ -219,7 +219,7 @@ export function StackDetailPage(props: {
         setLoadPhase('ready-data')
         setSnapshotActive(false)
         snapshotActiveRef.current = false
-        setSnapshotAnchorFetchedAt(null)
+        setSnapshotAnchorFetchedAt(new Date().toISOString())
         return true
       } catch (reason: unknown) {
         if (stackIdRef.current === requestedStackId && coreRequestId === coreRefreshRequestIdRef.current) {
@@ -427,6 +427,10 @@ export function StackDetailPage(props: {
     setJobsLoadError(null)
     setLiveDataCommitted(false)
     setSnapshotMonitoring(null)
+    setSnapshotFetchedAt(null)
+    setSnapshotAnchorFetchedAt(null)
+    setSnapshotActive(false)
+    snapshotActiveRef.current = false
   }, [stackId])
 
   useEffect(() => {
@@ -686,6 +690,7 @@ export function StackDetailPage(props: {
               services={stack.services}
               stackId={stack.id}
               stale={resourceMonitor.summary.stale}
+              staleAfterSeconds={resourceMonitor.panel.staleAfterSeconds}
             />
             <AsyncDataRegion
               className="stackDetailJobsRegion"

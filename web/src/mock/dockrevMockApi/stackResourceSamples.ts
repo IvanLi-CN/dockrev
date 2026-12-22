@@ -220,6 +220,11 @@ export function buildStackResourceSamples(
   const pidsBase = Math.max(2, Math.round(profile.pids * (0.9 + hash01(seed + 2) * 0.2)))
 
   const out: ServiceResourceSample[] = []
+  let netRxCounter = profile.netRxBase * variant * Math.max(0, (startTimeMs - FIXED_COUNTER_ORIGIN_MS) / 1000)
+  let netTxCounter = profile.netTxBase * variant * Math.max(0, (startTimeMs - FIXED_COUNTER_ORIGIN_MS) / 1000)
+  let blockReadCounter = profile.blockReadBase * variant * Math.max(0, (startTimeMs - FIXED_COUNTER_ORIGIN_MS) / 1000)
+  let blockWriteCounter = profile.blockWriteBase * variant * Math.max(0, (startTimeMs - FIXED_COUNTER_ORIGIN_MS) / 1000)
+  let previousRates: { netRx: number; netTx: number; blockRead: number; blockWrite: number } | null = null
 
   for (let index = 0; index <= points; index += 1) {
     const timestampMs = startTimeMs + index * stepSeconds * 1000
@@ -254,11 +259,22 @@ export function buildStackResourceSamples(
       profile.blockWriteBase * variant * day * variation + burst * profile.blockWriteBurst * day,
     )
 
-    const elapsedSeconds = Math.max(0, (timestampMs - FIXED_COUNTER_ORIGIN_MS) / 1000)
-    const netRx = Math.round(profile.netRxBase * variant * elapsedSeconds)
-    const netTx = Math.round(profile.netTxBase * variant * elapsedSeconds)
-    const blockRead = Math.round(profile.blockReadBase * variant * elapsedSeconds)
-    const blockWrite = Math.round(profile.blockWriteBase * variant * elapsedSeconds)
+    if (previousRates) {
+      netRxCounter += ((previousRates.netRx + netRxRate) / 2) * stepSeconds
+      netTxCounter += ((previousRates.netTx + netTxRate) / 2) * stepSeconds
+      blockReadCounter += ((previousRates.blockRead + blockReadRate) / 2) * stepSeconds
+      blockWriteCounter += ((previousRates.blockWrite + blockWriteRate) / 2) * stepSeconds
+    }
+    previousRates = {
+      netRx: netRxRate,
+      netTx: netTxRate,
+      blockRead: blockReadRate,
+      blockWrite: blockWriteRate,
+    }
+    const netRx = Math.round(netRxCounter)
+    const netTx = Math.round(netTxCounter)
+    const blockRead = Math.round(blockReadCounter)
+    const blockWrite = Math.round(blockWriteCounter)
 
     out.push({
       sampledAt: new Date(timestampMs).toISOString(),

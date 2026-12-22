@@ -18565,6 +18565,12 @@ html[data-theme="light"] .homepageDashboardGroupHeader span {
   padding-bottom: 2px;
 }
 
+.stackServicesBody {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .stackServicesHeader,
 .stackServicesTable .stackServiceRow {
   display: grid;
@@ -18821,7 +18827,6 @@ html[data-theme="light"] .homepageDashboardGroupHeader span {
 .stackResourceLegendItem {
   appearance: none;
   cursor: pointer;
-  font: inherit;
   text-align: left;
 }
 
@@ -18911,6 +18916,7 @@ html[data-theme="light"] .homepageDashboardGroupHeader span {
     grid-row: 4;
   }
 
+  .stackServiceTagCell::before,
   .stackServiceMetricCell::before,
   .stackServiceCandidateCell::before {
     content: attr(data-label);

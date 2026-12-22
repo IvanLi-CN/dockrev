@@ -28,6 +28,10 @@ const preview: Preview = {
           name: 'Dockrev intermediate (1200x900)',
           styles: { width: '1200px', height: '900px' },
         },
+        dockrevBoundary: {
+          name: 'Dockrev boundary (960x900)',
+          styles: { width: '960px', height: '900px' },
+        },
         dockrevWide: {
           name: 'Dockrev wide (1800x960)',
           styles: { width: '1800px', height: '960px' },

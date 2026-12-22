@@ -145,37 +145,127 @@ export function mergeIncomingSamplesIntoSeries(
   windowSeconds: number,
 ): StackMonitoringServiceSeries[] {
   if (!incoming.length) return series
-  const byId = new Map<string, StackMonitoringServiceSeries>()
-  for (const item of series) {
-    byId.set(item.serviceId, { ...item, samples: [...item.samples] })
-  }
-  const order = series.map((item) => item.serviceId)
+  const cutoff = Date.now() - Math.max(0, windowSeconds) * 1000
+  const items = series.slice()
+  const indexById = new Map<string, number>()
+  items.forEach((item, index) => indexById.set(item.serviceId, index))
+
+  const groups = new Map<string, StackServiceSampleEntry[]>()
   for (const entry of incoming) {
-    let target = byId.get(entry.serviceId)
-    if (!target) {
-      target = {
-        serviceId: entry.serviceId,
-        serviceName: entry.serviceName,
-        samples: [],
-      }
-      byId.set(entry.serviceId, target)
-      order.push(entry.serviceId)
-    } else if (!target.serviceName && entry.serviceName) {
-      target.serviceName = entry.serviceName
-    }
-    const entryTs = parseTs(entry.sample.sampledAt)
-    if (entryTs == null) continue
-    const existingWithoutSameTime = target.samples.filter((sample) => parseTs(sample.sampledAt) !== entryTs)
-    const previous = [...existingWithoutSameTime]
-      .filter((sample) => (parseTs(sample.sampledAt) ?? -Infinity) < entryTs)
-      .sort((left, right) => (parseTs(left.sampledAt) ?? 0) - (parseTs(right.sampledAt) ?? 0))
-      .at(-1) ?? null
-    const nextSample = fillSampleRates(previous, entry.sample)
-    target.samples = trimStackSamples([...existingWithoutSameTime, nextSample], windowSeconds)
+    const group = groups.get(entry.serviceId)
+    if (group) group.push(entry)
+    else groups.set(entry.serviceId, [entry])
   }
-  return order
-    .map((id) => byId.get(id))
-    .filter((item): item is StackMonitoringServiceSeries => Boolean(item))
+
+  for (const [serviceId, entries] of groups) {
+    const index = indexById.get(serviceId)
+    const existing = index == null ? null : items[index]!
+    const serviceName = existing?.serviceName || entries[0]?.serviceName || serviceId
+    const incomingByTs = new Map<number, StackServiceSampleEntry>()
+    for (const entry of entries) {
+      const ts = parseTs(entry.sample.sampledAt)
+      if (ts != null) incomingByTs.set(ts, entry)
+    }
+    if (!existing && incomingByTs.size === 0) {
+      const empty: StackMonitoringServiceSeries = { serviceId, serviceName, samples: [] }
+      indexById.set(serviceId, items.length)
+      items.push(empty)
+      continue
+    }
+    if (incomingByTs.size === 0) {
+      if (existing && existing.serviceName !== serviceName) {
+        items[index!] = { ...existing, serviceName }
+      }
+      continue
+    }
+
+    const incomingSorted = Array.from(incomingByTs.entries()).sort(([left], [right]) => left - right)
+    const existingSamples = existing?.samples ?? []
+    const last = existingSamples.length ? existingSamples[existingSamples.length - 1]! : null
+    const lastTs = last ? parseTs(last.sampledAt) : null
+    const onlyIncoming = incomingSorted.length === 1 ? incomingSorted[0]! : null
+    let nextSamples: ServiceResourceSample[]
+
+    if (onlyIncoming && last && lastTs != null && onlyIncoming[0] > lastTs) {
+      const nextSample = fillSampleRates(last, onlyIncoming[1].sample)
+      nextSamples = trimFrontByCutoff(existingSamples.concat(nextSample), cutoff)
+    } else {
+      nextSamples = mergeSortedSamples(existingSamples, incomingSorted, cutoff)
+    }
+
+    if (index == null) {
+      indexById.set(serviceId, items.length)
+      items.push({ serviceId, serviceName, samples: nextSamples })
+    } else if (existing && (existing.serviceName !== serviceName || nextSamples !== existing.samples)) {
+      items[index] = { ...existing, serviceName, samples: nextSamples }
+    }
+  }
+  return items
+}
+
+function trimFrontByCutoff(
+  samples: ServiceResourceSample[],
+  cutoff: number,
+): ServiceResourceSample[] {
+  if (!samples.length) return samples
+  const firstTs = parseTs(samples[0]!.sampledAt)
+  if (firstTs == null || firstTs >= cutoff) return samples
+  let low = 0
+  let high = samples.length
+  while (low < high) {
+    const middle = (low + high) >>> 1
+    const ts = parseTs(samples[middle]!.sampledAt)
+    if (ts != null && ts < cutoff) low = middle + 1
+    else high = middle
+  }
+  return low >= samples.length ? [] : samples.slice(low)
+}
+
+function mergeSortedSamples(
+  existing: ServiceResourceSample[],
+  incoming: Array<[number, StackServiceSampleEntry]>,
+  cutoff: number,
+): ServiceResourceSample[] {
+  const out: ServiceResourceSample[] = []
+  let existingIndex = 0
+  let incomingIndex = 0
+  let previous: ServiceResourceSample | null = null
+  while (existingIndex < existing.length || incomingIndex < incoming.length) {
+    const existingTs = existingIndex < existing.length
+      ? parseTs(existing[existingIndex]!.sampledAt)
+      : null
+    const incomingTs = incomingIndex < incoming.length ? incoming[incomingIndex]![0] : null
+    if (existingIndex < existing.length && existingTs == null) {
+      existingIndex += 1
+      continue
+    }
+    if (existingTs != null && (incomingTs == null || existingTs < incomingTs)) {
+      const sample = existing[existingIndex]!
+      existingIndex += 1
+      if (existingTs < cutoff) continue
+      out.push(sample)
+      previous = sample
+      continue
+    }
+    if (incomingTs != null && (existingTs == null || incomingTs < existingTs)) {
+      const entry = incoming[incomingIndex]![1]
+      incomingIndex += 1
+      if (incomingTs < cutoff) continue
+      const nextSample = fillSampleRates(previous, entry.sample)
+      out.push(nextSample)
+      previous = nextSample
+      continue
+    }
+    if (incomingTs == null) break
+    const entry = incoming[incomingIndex]![1]
+    existingIndex += 1
+    incomingIndex += 1
+    if (incomingTs < cutoff) continue
+    const nextSample = fillSampleRates(previous, entry.sample)
+    out.push(nextSample)
+    previous = nextSample
+  }
+  return out
 }
 
 function addOptU64(target: number | null, value: number | null | undefined): number | null {
@@ -263,9 +353,14 @@ export function aggregateStackSamples(
 
 export function latestSampleByService(
   services: StackMonitoringServiceSeries[],
+  unavailableIds?: ReadonlySet<string>,
 ): Record<string, ServiceResourceSample | null> {
   const out: Record<string, ServiceResourceSample | null> = {}
   for (const service of services) {
+    if (unavailableIds?.has(service.serviceId)) {
+      out[service.serviceId] = null
+      continue
+    }
     const latest = service.samples.length ? service.samples[service.samples.length - 1] : null
     out[service.serviceId] = latest ?? null
   }

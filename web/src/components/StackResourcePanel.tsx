@@ -128,8 +128,9 @@ export function StackResourcePanel(props: {
   const isAggregatedWindow = windowKey === '7d' || windowKey === '30d'
   const latestSample = samples.length ? samples[samples.length - 1] : null
   const stale = summary.stale
-  const currentSample = stale || missing || monitorDisabled ? null : latestSample
+  const currentSample = stale || missing || monitorDisabled || !summary.aggregate ? null : latestSample
   const summaryAggregate = stale || missing || monitorDisabled ? null : summary.aggregate
+  const factsVisible = !missing && !monitorDisabled
 
   const toggleService = (serviceId: string) => {
     setHiddenServiceIds((previous) => {
@@ -274,7 +275,7 @@ export function StackResourcePanel(props: {
     <div
       className="card svcResourceCard stackResourceCard"
       data-resource-window={windowKey}
-      data-stack-resource-current-sampled-at={latestSample?.sampledAt ?? ''}
+      data-stack-resource-current-sampled-at={factsVisible ? latestSample?.sampledAt ?? '' : ''}
     >
       <div className="svcResourceHero">
         <div className="svcResourceEyebrow">Stack Observability</div>
@@ -285,7 +286,7 @@ export function StackResourcePanel(props: {
               {missing
                 ? 'Stack 记录缺失，当前没有容器可监控。'
                 : archived
-                  ? 'Stack 已归档，监控为只读展示；恢复后才会继续拉取历史并恢复实时推送。'
+                  ? 'Stack 已归档，监控为只读展示；恢复后才会恢复实时推送。'
                   : monitorDisabled
                     ? '资源监控已关闭，不建立实时连接。'
                     : effectiveReadonly
@@ -304,17 +305,19 @@ export function StackResourcePanel(props: {
           </div>
         </div>
 
-        <div className="svcResourceFacts" aria-label="Stack 监控面板概览">
-          <div className="svcResourceFact">{RESOURCE_WINDOW_META_LABELS[windowKey]}</div>
-          <div className="svcResourceFact">{historyLoading ? '加载样本中' : `${samples.length} 个${sampleUnit}`}</div>
-          <div className="svcResourceFact">最近更新 {formatSampleTime(latestSample)}</div>
-          <div className="svcResourceFact">
-            有数据 {summary.dataServiceCount} · 无数据 {summary.noDataServiceCount}
+        {factsVisible ? (
+          <div className="svcResourceFacts" aria-label="Stack 监控面板概览">
+            <div className="svcResourceFact">{RESOURCE_WINDOW_META_LABELS[windowKey]}</div>
+            <div className="svcResourceFact">{historyLoading ? '加载样本中' : `${samples.length} 个${sampleUnit}`}</div>
+            <div className="svcResourceFact">最近更新 {formatSampleTime(latestSample)}</div>
+            <div className="svcResourceFact">
+              有数据 {summary.dataServiceCount} · 无数据 {summary.noDataServiceCount}
+            </div>
+            {summary.stale ? <div className="svcResourceFact stackResourceStaleFact">样本过期</div> : null}
           </div>
-          {summary.stale ? <div className="svcResourceFact stackResourceStaleFact">样本过期</div> : null}
-        </div>
+        ) : null}
 
-        {streamError && !monitorDisabled && !effectiveReadonly ? (
+        {streamError && !monitorDisabled && !effectiveReadonly && !missing && !archived ? (
           <div className="svcResourceSubtleAlert">实时状态：{streamError}</div>
         ) : null}
         {summary.summaryError && !monitorDisabled && !effectiveReadonly && !missing && !archived ? (

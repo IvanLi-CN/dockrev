@@ -79,6 +79,7 @@ export type DockrevApiScenario =
   | 'stack-detail-resource-monitor-empty'
   | 'stack-detail-resource-monitor-stream-error'
   | 'stack-detail-resource-monitor-stale'
+  | 'stack-detail-resource-monitor-mixed-stale'
   | 'stack-detail-resource-monitor-missing-service'
   | 'stack-detail-resource-monitor-gap'
   | 'link-icon-catalog'

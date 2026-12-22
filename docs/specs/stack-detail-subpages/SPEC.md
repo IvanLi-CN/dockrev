@@ -66,7 +66,7 @@
 - 后端 MUST 提供 Stack 级历史接口 `GET /api/stacks/{stack_id}/resource-usage/history?window=...`，返回按时间对齐的 per-service 序列与 Stack 总量；`window` 合法值与现有 Service 接口一致，非法值 MUST 返回 `400`。
 - 后端 MUST 提供单条 Stack SSE `GET /api/stacks/{stack_id}/resource-usage/events`，复用现有采样 Hub 与事件名（`resource_usage_snapshot`、`resource_usage_tick`、`resource_usage_error`）；前端 MUST NOT 为同一 Stack 建立 N 条 per-service SSE。
 - 全局资源监控关闭时，Stack history 与 events MUST 返回 `409` 且 `details.reason=resource_monitor_disabled`（与现有 Service history/events 一致）；前端 MUST 显示禁用态并提供前往系统设置的入口，不得建立 SSE。
-- 前端 MUST 在页面可见、在线且监控启用时，为 `服务` 与 `监控` 分区共用唯一一条 Stack SSE；切换到 `设置` 分区或页面隐藏时 MUST 关闭连接；回到前台 MUST 以新的 snapshot 恢复；任意时刻 MUST NOT 保留两条活跃 Stack 资源流。
+- 前端 MUST 在页面可见、在线、监控启用且 Stack 未归档时，为 `服务` 与 `监控` 分区共用唯一一条 Stack SSE；切换到 `设置` 分区、页面隐藏或 Stack 归档时 MUST 关闭连接；回到前台 MUST 以新的 snapshot 恢复；任意时刻 MUST NOT 保留两条活跃 Stack 资源流。归档 Stack 仍可只读拉取历史，但 MUST NOT 建立 SSE。
 - `监控` 分区的时间窗选择 MUST 在当前页面会话内保留，刷新页面后 MUST 回到默认 `1h`。
 - 现有 per-service 资源监控接口与语义 MUST 保持不变。
 
@@ -78,7 +78,7 @@
 - 列表资源列 MUST 只展示 CPU 与内存；网络、磁盘 I/O、PIDs MUST 留在 `监控` 分区。
 - 列表顺序 MUST 保持 Stack 服务顺序（Compose 定义顺序）；首版 MUST NOT 增加排序或筛选控件。
 - 整行 MUST 作为进入对应 Service 详情的单一链接（键盘可达），不得在同一行内重复放置“详情”按钮或行内更新按钮；更新操作继续在 Service 详情或 Overview 执行。
-- 在线且监控启用时，资源列 MUST 跟随页面级 Stack SSE 实时刷新；监控关闭时 MUST 显示 `--`；离线且监控启用时 MUST 使用只读快照值。
+- 在线、监控启用且 Stack 未归档时，资源列 MUST 跟随页面级 Stack SSE 实时刷新；监控关闭时 MUST 显示 `--`；离线且监控启用时 MUST 使用只读快照值；归档 Stack 只读展示最近可用样本。
 - 已归档 Service MUST NOT 出现在主列表，也不显示数量入口；其恢复继续在 `/services` 归档区完成。
 
 ### REQ-SDS-007
@@ -100,7 +100,7 @@
 
 ### REQ-SDS-009
 
-- 归档 Stack MUST 可打开三个分区；`服务` 与 `监控` MUST 以只读方式展示；`设置` 分区 MUST 保留自动更新策略可编辑，并提示“归档期间不参与自动更新，恢复后生效”，同时提供恢复归档入口。
+- 归档 Stack MUST 可打开三个分区；`服务` 与 `监控` MUST 以只读方式展示（`监控` 可读取历史但不建立 SSE）；`设置` 分区 MUST 保留自动更新策略可编辑，并提示“归档期间不参与自动更新，恢复后生效”，同时提供恢复归档入口。
 - 缺失 Stack MUST 可打开 Stack 详情；`监控` 分区 MUST 显示缺失态（无容器、无数据）且不得建立 SSE；`服务` 分区 MUST 列出带缺失标记的服务且只读；`设置` 分区 MUST 提供 Stack 信息、归档/恢复与永久删除记录入口。
 - 归档 Stack 的生命周期动作 MUST 继续禁用；归档 Stack 或归档 Service 不得因本主题获得新的自动更新资格。
 
@@ -127,7 +127,7 @@
 
 ### VER-SDS-001
 
-- Method: Route contract tests (`parseRoute` / `href`) plus Storybook interaction test for tab clicks, deep links, refresh/back and legacy URL.
+- Method: Route contract tests (`parseRoute` / `href`) plus Storybook interaction test for tab clicks, deep links, back/forward and legacy URL.
 - covers: `REQ-SDS-001`
 - Pass condition: 默认 `服务` 分区；canonical URL 与三个分区 URL 正确解析与生成；显式 `/services` 别名落到同一分区；旧链接可用；切换不丢 Stack 上下文；服务树进入 Stack 落到默认分区。
 
@@ -175,7 +175,7 @@
 
 ### VER-SDS-009
 
-- Method: Storybook plus route/API tests for archived and missing Stacks across three tabs.
+- Method: Storybook plus route/API tests for archived and missing Stacks across three tabs, including missing-stack Services read-only rows.
 - covers: `REQ-SDS-009`
 - Pass condition: 归档 Stack 三分区可开、服务与监控只读、设置可编辑策略并提示归档期间不自动更新、提供恢复；缺失 Stack 监控无数据且不建 SSE、服务只读带缺失标记、设置含信息/归档恢复/永久删除；生命周期保持禁用。
 
@@ -187,7 +187,7 @@
 
 ### VER-SDS-011
 
-- Method: Storybook responsive assertions at 320px / 393px / 1200px, light/dark theme entries, and shared reduced-motion CSS/theme tests.
+- Method: Storybook responsive assertions at 320px / 393px / 960px / 1200px, light/dark theme entries, and shared reduced-motion CSS/theme tests.
 - covers: `REQ-SDS-011`
 - Pass condition: 三 tabs 单行无横向溢出；服务卡片行无横向滚动；监控 2 列摘要、折行工具栏、可用图例且双向图可读；浅色/深色主题入口与共享 reduced-motion 规则保持可用。
 
@@ -255,7 +255,7 @@
   target_program: `mock-only`
   capture_scope: `browser-viewport`
   requested_viewport: `393x852`
-  viewport_strategy: `browser-resize-fallback`
+  viewport_strategy: `storybook-viewport`
   margin_policy: `trim_only`
   evidence_surface: `page`
   surface_selector: `#storybook-root`
@@ -271,7 +271,7 @@
   target_program: `mock-only`
   capture_scope: `browser-viewport`
   requested_viewport: `393x852`
-  viewport_strategy: `browser-resize-fallback`
+  viewport_strategy: `storybook-viewport`
   margin_policy: `trim_only`
   evidence_surface: `page`
   surface_selector: `#storybook-root`

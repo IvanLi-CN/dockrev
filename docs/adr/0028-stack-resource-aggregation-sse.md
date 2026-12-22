@@ -10,7 +10,7 @@ Stack 详情页的监控分区需要展示 Stack 级资源摘要、按 Service �
 
 ## Decision
 
-新增 Stack 级只读资源接口：`GET /api/stacks/{stack_id}/resource-usage/history?window=3m|1h|24h|7d|30d` 返回按时间对齐的 per-service 序列与 Stack 总量；`GET /api/stacks/{stack_id}/resource-usage/events` 提供单条 Stack SSE，复用现有采样 Hub 与事件名，按成员 Service 扇出并在服务端汇总。前端在 `服务` 与 `监控` 分区共用这一条 Stack 连接，切换到 `设置` 或页面隐藏时关闭。现有 per-service 资源接口保持不变，继续作为 Service 详情页的既有合同。
+新增 Stack 级只读资源接口：`GET /api/stacks/{stack_id}/resource-usage/history?window=3m|1h|24h|7d|30d` 返回按时间对齐的 per-service 序列与 Stack 总量；`GET /api/stacks/{stack_id}/resource-usage/events` 提供单条 Stack SSE，复用现有采样 Hub 与事件名，按成员 Service 扇出并在服务端汇总。前端在 `服务` 与 `监控` 分区共用这一条 Stack 连接，切换到 `设置`、页面隐藏或 Stack 归档时关闭。现有 per-service 资源接口保持不变，继续作为 Service 详情页的既有合同。
 
 ## Considered Options
 
@@ -22,6 +22,7 @@ Stack 详情页的监控分区需要展示 Stack 级资源摘要、按 Service �
 
 - 需要新增 Stack 级 API 契约、聚合与对齐逻辑及后端测试；监控关闭时遵循现有 `409 resource_monitor_disabled` 语义。
 - Stack 图表口径依赖未归档 Service 的样本求和；缺失样本不补零，stale 阈值与现有监控一致。
+- 归档 Stack 保持只读：仍可读取历史，但不建立 Stack SSE；恢复归档后才恢复实时推送。
 - Stack 详情离线快照需要缓存默认 `1h` 窗口的 Stack 监控快照，以支持离线只读展示。
 
 ## References

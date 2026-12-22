@@ -275,18 +275,28 @@ export function buildMultiStackMixed(): Fixture {
 export function buildMissingStackRecordWorkflow(): Fixture {
   const f = baseEmpty()
   const stackId = 'stack-missing-record'
+  const missingService = {
+    id: 'svc-legacy-media',
+    name: 'media',
+    lifecycleState: 'unknown',
+    image: { ref: 'ghcr.io/acme/media:1.0.0', tag: '1.0.0', digest: `sha256:${'1'.repeat(64)}` },
+    candidate: null,
+    ignore: null,
+    settings: { autoRollback: false, backupTargets: { bindPaths: {}, volumeNames: {} }, repoUrl: null },
+    missing: true,
+  } satisfies StackDetail['services'][number]
   const detail = {
     id: stackId,
     name: 'legacy-media',
     missing: true,
     compose: { type: 'path', composeFiles: ['/srv/legacy-media/compose.yml'], envFile: null },
-    services: [],
+    services: [missingService],
   } satisfies StackDetail
   f.stacks = [{
     id: stackId,
     name: detail.name,
     status: 'unknown',
-    services: 0,
+    services: 1,
     updates: 0,
     lastCheckAt: nowIso(-86_400_000),
     missing: true,

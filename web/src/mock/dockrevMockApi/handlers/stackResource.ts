@@ -23,7 +23,7 @@ function buildStackServiceSeries(
   const stepSeconds =
     window === '7d' ? 60 : window === '30d' ? 300 : window === '24h' ? 300 : undefined
   const staleOffsetMs = scenario === 'stack-detail-resource-monitor-stale' ? -10 * 60 * 1000 : 0
-  const endTimeMs = Math.floor((Date.now() + staleOffsetMs) / 30_000) * 30_000
+  const baseEndTimeMs = Math.floor((Date.now() + staleOffsetMs) / 30_000) * 30_000
   return services.map((service, index) => {
     if (scenario === 'stack-detail-resource-monitor-empty') {
       return { serviceId: service.id, serviceName: service.name, samples: [] as ServiceResourceSample[] }
@@ -31,13 +31,17 @@ function buildStackServiceSeries(
     if (scenario === 'stack-detail-resource-monitor-missing-service' && index === services.length - 1) {
       return { serviceId: service.id, serviceName: service.name, samples: [] as ServiceResourceSample[] }
     }
+    const endTimeMs =
+      scenario === 'stack-detail-resource-monitor-mixed-stale' && index === services.length - 1
+        ? baseEndTimeMs - 10 * 60 * 1000
+        : baseEndTimeMs
     let samples = buildStackResourceSamples(service.id, service.name, windowSeconds, window, {
       stepSeconds,
       endTimeMs,
     })
     if (scenario === 'stack-detail-resource-monitor-gap' && samples.length > 6) {
       const middle = Math.floor(samples.length / 2)
-      samples = samples.filter((_, sampleIndex) => sampleIndex < middle - 2 || sampleIndex > middle + 2)
+      samples = samples.filter((_, sampleIndex) => sampleIndex < middle - 1 || sampleIndex > middle + 1)
     }
     return { serviceId: service.id, serviceName: service.name, samples }
   })
@@ -66,16 +70,24 @@ function buildLivePayload(
       if (typeof currentValue !== 'number' || typeof previousValue !== 'number') return 0
       return Math.max(0, (currentValue - previousValue) / intervalSeconds)
     }
+    const netRxRate = delta('netRxBytes')
+    const netTxRate = delta('netTxBytes')
+    const blockReadRate = delta('blockReadBytes')
+    const blockWriteRate = delta('blockWriteBytes')
     const sample: ServiceResourceSample = {
       ...latest,
       sampledAt,
       ...(tick
         ? {
             cpuPercent: Number(Math.max(0, latest.cpuPercent + (latest.cpuPercent >= 1 ? 0.2 : 0.1)).toFixed(2)),
-            netRxBytes: (latest.netRxBytes ?? 0) + Math.round(delta('netRxBytes')),
-            netTxBytes: (latest.netTxBytes ?? 0) + Math.round(delta('netTxBytes')),
-            blockReadBytes: (latest.blockReadBytes ?? 0) + Math.round(delta('blockReadBytes')),
-            blockWriteBytes: (latest.blockWriteBytes ?? 0) + Math.round(delta('blockWriteBytes')),
+            netRxBytes: (latest.netRxBytes ?? 0) + Math.round(netRxRate),
+            netTxBytes: (latest.netTxBytes ?? 0) + Math.round(netTxRate),
+            blockReadBytes: (latest.blockReadBytes ?? 0) + Math.round(blockReadRate),
+            blockWriteBytes: (latest.blockWriteBytes ?? 0) + Math.round(blockWriteRate),
+            netRxRateBps: Number(netRxRate.toFixed(2)),
+            netTxRateBps: Number(netTxRate.toFixed(2)),
+            blockReadRateBps: Number(blockReadRate.toFixed(2)),
+            blockWriteRateBps: Number(blockWriteRate.toFixed(2)),
           }
         : {}),
     }
@@ -107,6 +119,10 @@ function buildStackSseResponse(
   const services = buildStackServiceSeries(stack, 60 * 60, '1h', scenario)
   if (!services.length) {
     return sseError(stackId, 'stack_has_no_services')
+  }
+  const sseServices = scenario === 'stack-detail-resource-monitor-mixed-stale' ? services.slice(0, -1) : services
+  if (!sseServices.length) {
+    return sseError(stackId, 'runtime_stats_unavailable')
   }
   if (scenario === 'stack-detail-resource-monitor-empty') {
     const sampledAt = nowIso()
@@ -140,7 +156,7 @@ function buildStackSseResponse(
     .sort((left, right) => left - right)
     .at(-1)
   const snapshotAt = latestTimestamp != null ? new Date(latestTimestamp).toISOString() : nowIso(stale ? -10 * 60 * 1000 : 0)
-  const snapshot = buildLivePayload(stackId, services, snapshotAt, false)
+  const snapshot = buildLivePayload(stackId, sseServices, snapshotAt, false)
   if (!snapshot) return sseError(stackId, 'runtime_stats_unavailable')
   const events = [
     `id: 1\nevent: resource_usage_snapshot\ndata: ${JSON.stringify(snapshot)}\n\n`,
@@ -151,7 +167,7 @@ function buildStackSseResponse(
     )
   } else {
     const tickAt = new Date(Date.parse(snapshotAt) + 1000).toISOString()
-    const tick = buildLivePayload(stackId, services, tickAt, true)
+    const tick = buildLivePayload(stackId, sseServices, tickAt, true)
     if (tick) {
       events.push(`id: 2\nevent: resource_usage_tick\ndata: ${JSON.stringify(tick)}\n\n`)
     }

@@ -45,7 +45,7 @@
 | service-resource-monitoring-sse | active | 持续演进；当前覆盖见下方记录。 | `service-resource-monitoring-sse/SPEC.md` | - | - |
 | service-tree-context-actions | active | 持续演进；当前覆盖见下方记录。 | `service-tree-context-actions/SPEC.md` | - | - |
 | sqlite-write-pressure-batching | active | 已实现，待 101 rollout 验证。 | `sqlite-write-pressure-batching/SPEC.md` | - | - |
-| stack-detail-subpages | active | 已实现；当前覆盖见下方记录。 | `stack-detail-subpages/SPEC.md` | - | Stack 详情页三分区、Stack 级资源监控与设置边界 |
+| stack-detail-subpages | active | 已实现；实现覆盖与验证事实见 IMPLEMENTATION.md。 | `stack-detail-subpages/SPEC.md` | - | - |
 | standalone-demo-site | active | 持续演进；当前覆盖见下方记录。 | `standalone-demo-site/SPEC.md` | - | - |
 | supervisor-auto-match-and-semver-pull | active | 尚未实现（Status=待实现）：labels-first 目标识别、inspect fallback 与 best-effort semver tag 拉取均待落地。 | `supervisor-auto-match-and-semver-pull/SPEC.md` | - | legacy: `docs/plan/nxjyx:supervisor-auto-match-and-semver-pull/PLAN.md` |
 | task-result-reason-popover | active | 持续演进；当前覆盖见下方记录。 | `task-result-reason-popover/SPEC.md` | - | - |

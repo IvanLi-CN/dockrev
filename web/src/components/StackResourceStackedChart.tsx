@@ -121,10 +121,39 @@ function formatDateTime(ts: number): string {
   })
 }
 
-function downsampleSamples(samples: ServiceResourceSample[]): ServiceResourceSample[] {
-  if (samples.length <= MAX_AGGREGATED_CHART_POINTS) return samples
-  const stride = Math.ceil((samples.length - 1) / (MAX_AGGREGATED_CHART_POINTS - 1))
-  return samples.filter((_, index) => index === samples.length - 1 || index % stride === 0)
+export function downsampleStackChartServices(services: StackMonitoringServiceSeries[]): StackMonitoringServiceSeries[] {
+  const timestamps = new Set<number>()
+  for (const service of services) {
+    for (const sample of service.samples) {
+      const ts = parseSampleTs(sample)
+      if (ts != null) timestamps.add(ts)
+    }
+  }
+  const sorted = Array.from(timestamps).sort((left, right) => left - right)
+  if (sorted.length <= MAX_AGGREGATED_CHART_POINTS) return services
+  const stride = Math.ceil((sorted.length - 1) / (MAX_AGGREGATED_CHART_POINTS - 1))
+  const retained = new Set<number>()
+  for (let index = 0; index < sorted.length; index += stride) retained.add(sorted[index]!)
+  retained.add(sorted[sorted.length - 1]!)
+  for (const service of services) {
+    let first: number | null = null
+    let last: number | null = null
+    for (const sample of service.samples) {
+      const ts = parseSampleTs(sample)
+      if (ts == null) continue
+      if (first == null) first = ts
+      last = ts
+    }
+    if (first != null) retained.add(first)
+    if (last != null) retained.add(last)
+  }
+  return services.map((service) => ({
+    ...service,
+    samples: service.samples.filter((sample) => {
+      const ts = parseSampleTs(sample)
+      return ts != null && retained.has(ts)
+    }),
+  }))
 }
 
 function buildNodes(
@@ -372,7 +401,7 @@ export function StackResourceStackedChart(props: {
   const chartServices = useMemo(
     () =>
       isAggregatedWindow
-        ? services.map((service) => ({ ...service, samples: downsampleSamples(service.samples) }))
+        ? downsampleStackChartServices(services)
         : services,
     [isAggregatedWindow, services],
   )
@@ -398,11 +427,11 @@ export function StackResourceStackedChart(props: {
       ),
     [historySamples],
   )
-  const nodes = useMemo(() => buildNodes(chartServices, gaps), [chartServices, gaps])
   const visibleServices = useMemo(
     () => chartServices.filter((service) => !hiddenServiceIds.has(service.serviceId)),
     [chartServices, hiddenServiceIds],
   )
+  const nodes = useMemo(() => buildNodes(visibleServices, gaps), [visibleServices, gaps])
 
   const positiveLayers = useMemo(
     () => buildLayerPoints(nodes, visibleServices, samplesByService, metric, 'positive'),
@@ -418,7 +447,7 @@ export function StackResourceStackedChart(props: {
 
   const realNodes = useMemo(() => nodes.filter((node) => !node.isBreak), [nodes])
   const hasAnyData = realNodes.some((node) =>
-    chartServices.some((service) => {
+    visibleServices.some((service) => {
       const sample = samplesByService.get(service.serviceId)?.get(node.x)
       if (!sample) return false
       const pair = metricValuePair(sample, metric)
@@ -461,7 +490,7 @@ export function StackResourceStackedChart(props: {
     for (const node of realNodes) {
       let positive = 0
       let negative = 0
-      for (const service of chartServices) {
+      for (const service of visibleServices) {
         const sample = samplesByService.get(service.serviceId)?.get(node.x)
         if (!sample) continue
         const pair = metricValuePair(sample, metric)
@@ -479,7 +508,7 @@ export function StackResourceStackedChart(props: {
       yMin: bidirectional ? -yMax : 0,
       yMax,
     }
-  }, [bidirectional, chartServices, metric, realNodes, samplesByService])
+  }, [bidirectional, metric, realNodes, samplesByService, visibleServices])
 
   const scale = useMemo(
     () => (x: number, y: number) => ({
@@ -507,15 +536,15 @@ export function StackResourceStackedChart(props: {
   )
 
   const totalPositivePath = useMemo(
-    () => buildTotalPath(nodes, chartServices, samplesByService, metric, 'positive', scale, rounded),
-    [chartServices, metric, nodes, rounded, samplesByService, scale],
+    () => buildTotalPath(nodes, visibleServices, samplesByService, metric, 'positive', scale, rounded),
+    [metric, nodes, rounded, samplesByService, scale, visibleServices],
   )
   const totalNegativePath = useMemo(
     () =>
       bidirectional
-        ? buildTotalPath(nodes, chartServices, samplesByService, metric, 'negative', scale, rounded)
+        ? buildTotalPath(nodes, visibleServices, samplesByService, metric, 'negative', scale, rounded)
         : '',
-    [bidirectional, chartServices, metric, nodes, rounded, samplesByService, scale],
+    [bidirectional, metric, nodes, rounded, samplesByService, scale, visibleServices],
   )
 
   const gridTicks = bidirectional ? [-1, -0.5, 0, 0.5, 1] : [0, 0.25, 0.5, 0.75, 1]
@@ -562,13 +591,13 @@ export function StackResourceStackedChart(props: {
 
   const hoverRows = useMemo(() => {
     if (!hover || hover.kind !== 'sample') return []
-    return services
-      .map((service, index) => {
+    return visibleServices
+      .map((service) => {
         const sample = samplesByService.get(service.serviceId)?.get(hover.timestamp)
         const pair = sample ? metricValuePair(sample, metric) : { positive: null, negative: null }
         return {
           service,
-          colorIndex: index,
+          colorIndex: services.findIndex((item) => item.serviceId === service.serviceId),
           positive: pair.positive,
           negative: pair.negative,
         }
@@ -578,7 +607,7 @@ export function StackResourceStackedChart(props: {
         const rightValue = Math.max(right.positive ?? 0, Math.abs(right.negative ?? 0))
         return rightValue - leftValue
       })
-  }, [hover, metric, samplesByService, services])
+  }, [hover, metric, samplesByService, services, visibleServices])
 
   const hoverTotals = useMemo(() => {
     let positive = 0

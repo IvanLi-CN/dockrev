@@ -8,6 +8,7 @@ import {
   normalizeStackServiceSeries,
   trimStackSamples,
 } from '../src/pages/stackResourceMonitorHelpers'
+import { downsampleStackChartServices } from '../src/components/StackResourceStackedChart'
 
 function sample(sampledAt: string, overrides: Partial<ServiceResourceSample> = {}): ServiceResourceSample {
   return {
@@ -120,6 +121,10 @@ describe('stack resource monitor helpers', () => {
       web: null,
       worker: series[1]?.samples[0],
     })
+    expect(latestSampleByService(series, new Set(['worker']))).toEqual({
+      web: null,
+      worker: null,
+    })
   })
 
   test('computes per-series rates only from increasing counters', () => {
@@ -171,5 +176,26 @@ describe('stack resource monitor helpers', () => {
     expect(merged[0]?.samples[1]?.netRxRateBps).toBe(10)
     expect(merged[1]?.samples).toHaveLength(1)
     expect(trimStackSamples(base[0]!.samples, 1, now)).toEqual([])
+  })
+
+  test('downsamples aggregated windows on a shared timestamp grid', () => {
+    const start = Date.UTC(2026, 0, 1)
+    const fullSamples = Array.from({ length: 1000 }, (_, index) =>
+      sample(new Date(start + index * 60_000).toISOString(), { cpuPercent: index }),
+    )
+    const sparseSamples = fullSamples.filter((_, index) => index % 2 === 0)
+    const downsampled = downsampleStackChartServices([
+      { serviceId: 'full', serviceName: 'full', samples: fullSamples },
+      { serviceId: 'sparse', serviceName: 'sparse', samples: sparseSamples },
+    ])
+    expect(downsampled[0]!.samples.length).toBeLessThanOrEqual(480)
+    expect(downsampled[1]!.samples.length).toBeGreaterThan(0)
+    const fullTimes = new Set(downsampled[0]!.samples.map((item) => item.sampledAt))
+    const sparseTimes = new Set(downsampled[1]!.samples.map((item) => item.sampledAt))
+    for (const timestamp of sparseTimes) expect(fullTimes.has(timestamp)).toBe(true)
+    const sparseOriginalTimes = new Set(sparseSamples.map((item) => item.sampledAt))
+    const aligned = Array.from(fullTimes).filter((timestamp) => sparseOriginalTimes.has(timestamp))
+    expect(aligned.length).toBeGreaterThan(0)
+    for (const timestamp of aligned) expect(sparseTimes.has(timestamp)).toBe(true)
   })
 })

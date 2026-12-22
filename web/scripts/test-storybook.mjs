@@ -610,6 +610,82 @@ async function assertMobileDetailHeaderLayout({ baseUrl, browser }) {
   }
 }
 
+async function assertStackDetailResponsiveStories({ baseUrl, browser }) {
+  const base = normalizeBaseUrl(baseUrl);
+  const cases = [
+    { id: "pages-stackdetailpage--mobile-services-layout", viewport: { width: 393, height: 852 } },
+    { id: "pages-stackdetailpage--mobile-monitoring-layout", viewport: { width: 393, height: 852 } },
+    { id: "pages-stackdetailpage--mobile-navigation", viewport: { width: 393, height: 852 } },
+    { id: "pages-stackdetailpage--narrow-services-layout", viewport: { width: 320, height: 852 } },
+    { id: "pages-stackdetailpage--boundary-services-layout", viewport: { width: 960, height: 900 } },
+    { id: "pages-stackdetailpage--intermediate-services-layout", viewport: { width: 1200, height: 900 } },
+  ];
+
+  for (const testCase of cases) {
+    const page = await browser.newPage({ viewport: testCase.viewport });
+    const pageErrors = [];
+    page.on("pageerror", (error) => pageErrors.push(error));
+    await page.addInitScript(() => {
+      window.__DOCKREV_STORY_FINISHED__ = [];
+      window.__DOCKREV_PLAY_ERRORS__ = [];
+      let preview;
+      Object.defineProperty(window, "__STORYBOOK_PREVIEW__", {
+        configurable: true,
+        get: () => preview,
+        set: (value) => {
+          preview = value;
+          value?.channel?.on?.("storyFinished", (result) => {
+            window.__DOCKREV_STORY_FINISHED__.push(result);
+          });
+          value?.channel?.on?.("playFunctionThrewException", (error) => {
+            window.__DOCKREV_PLAY_ERRORS__.push(String(error?.message ?? error));
+          });
+          value?.channel?.on?.("unhandledErrorsWhilePlaying", (error) => {
+            window.__DOCKREV_PLAY_ERRORS__.push(String(error?.message ?? error?.name ?? error));
+          });
+        },
+      });
+    });
+
+    try {
+      const url = new URL("iframe.html", base);
+      url.searchParams.set("id", testCase.id);
+      url.searchParams.set("viewMode", "story");
+      await page.goto(url.toString(), { waitUntil: "domcontentloaded", timeout: 120_000 });
+      await page.waitForFunction(
+        () => {
+          const root = document.querySelector("#storybook-root, #root");
+          return Boolean(root && root.childElementCount > 0);
+        },
+        null,
+        { timeout: 60_000 },
+      );
+      const resultHandle = await page.waitForFunction(
+        (storyId) => window.__DOCKREV_STORY_FINISHED__?.find((result) => result.storyId === storyId) ?? null,
+        testCase.id,
+        { timeout: 60_000 },
+      );
+      const result = await resultHandle.jsonValue();
+      if (result.status !== "success") {
+        throw new Error(`Storybook finished with status ${result.status}: ${JSON.stringify(result)}`);
+      }
+      const playErrors = await page.evaluate(() => window.__DOCKREV_PLAY_ERRORS__ ?? []);
+      if (playErrors.length > 0) {
+        throw new Error(`Play function threw: ${playErrors.join(" | ")}`);
+      }
+      if (pageErrors.length > 0) {
+        throw new Error(String(pageErrors[0]));
+      }
+    } catch (error) {
+      throw new Error(
+        `StackDetailPage responsive story failed (${testCase.id} @ ${testCase.viewport.width}px): ${String(error?.message ?? error)}`,
+      );
+    } finally {
+      await page.close().catch(() => {});
+    }
+  }
+}
+
 async function assertServiceLogsFollowAfterNewLog({
   baseUrl,
   browser,
@@ -3630,6 +3706,8 @@ async function runInteractive({ baseUrl, browser }) {
       await page.close().catch(() => {});
     }
   }
+
+  await assertStackDetailResponsiveStories({ baseUrl, browser });
 }
 
 async function main() {

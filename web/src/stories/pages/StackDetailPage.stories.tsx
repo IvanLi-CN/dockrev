@@ -54,6 +54,17 @@ function chartFillsContainer(root: ParentNode): boolean {
   );
 }
 
+function tabsStaySingleLine(root: ParentNode): boolean {
+  const tabs = Array.from(root.querySelectorAll<HTMLElement>("[data-stack-detail-tab]"));
+  if (!tabs.length) return false;
+  const top = Math.round(tabs[0]!.getBoundingClientRect().top);
+  return tabs.every((tab) => Math.abs(tab.getBoundingClientRect().top - top) <= 1);
+}
+
+function pageHasNoHorizontalOverflow(doc: Document): boolean {
+  return doc.documentElement.scrollWidth <= doc.documentElement.clientWidth + 1;
+}
+
 function findStackTab(root: ParentNode, section: StackDetailSection): HTMLButtonElement | null {
   return root.querySelector<HTMLButtonElement>(`[data-stack-detail-tab="${section}"]`);
 }
@@ -199,6 +210,16 @@ export const ServicesTab: Story = {
         (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) -
           (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCloseCalls ?? 0) === 0,
     );
+    window.history.back();
+    await waitForCondition(() => currentRoutePathname() === "/services/stack-prod");
+    await waitForCondition(
+      () => findStackTab(canvasElement, "services")?.getAttribute("data-state") === "active",
+    );
+    window.history.forward();
+    await waitForCondition(() => currentRoutePathname() === "/services/stack-prod/settings");
+    await waitForCondition(
+      () => findStackTab(canvasElement, "settings")?.getAttribute("data-state") === "active",
+    );
   },
 };
 
@@ -222,6 +243,27 @@ export const ServicesStale: Story = {
     const memory = canvasElement.querySelector('[data-stack-service-memory="svc-prod-api"]');
     expectStory(Boolean(cpu) && normalizeText(cpu?.textContent) === "--", "stale service CPU should not be shown as current");
     expectStory(Boolean(memory) && normalizeText(memory?.textContent) === "--", "stale service memory should not be shown as current");
+  },
+};
+
+export const ServicesPerServiceStale: Story = {
+  parameters: { dockrevApiScenario: "stack-detail-resource-monitor-mixed-stale" },
+  render: render("stack-prod"),
+  play: async ({ canvasElement }) => {
+    await waitForCondition(() => {
+      const cpu = canvasElement.querySelector('[data-stack-service-cpu="svc-prod-api"]');
+      return Boolean(cpu) && normalizeText(cpu?.textContent) !== "--";
+    });
+    const staleCpu = canvasElement.querySelector('[data-stack-service-cpu="svc-prod-worker"]');
+    const staleMemory = canvasElement.querySelector('[data-stack-service-memory="svc-prod-worker"]');
+    expectStory(
+      Boolean(staleCpu) && normalizeText(staleCpu?.textContent) === "--",
+      "a stale service sample should not be shown as current while other services are fresh",
+    );
+    expectStory(
+      Boolean(staleMemory) && normalizeText(staleMemory?.textContent) === "--",
+      "a stale service memory sample should not be shown as current",
+    );
   },
 };
 
@@ -423,6 +465,16 @@ export const MonitoringDisabled: Story = {
       Number(globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) === 0,
       "disabled stack monitor should not open SSE",
     );
+    activateStackTab(canvasElement, "services");
+    await waitForCondition(() => currentRoutePathname() === "/services/stack-prod");
+    await waitForCondition(() => Boolean(canvasElement.querySelector('[data-stack-service-cpu="svc-prod-api"]')));
+    const cpu = canvasElement.querySelector('[data-stack-service-cpu="svc-prod-api"]');
+    const memory = canvasElement.querySelector('[data-stack-service-memory="svc-prod-api"]');
+    expectStory(Boolean(cpu) && normalizeText(cpu?.textContent) === "--", "disabled monitor should show -- for service CPU");
+    expectStory(Boolean(memory) && normalizeText(memory?.textContent) === "--", "disabled monitor should show -- for service memory");
+    activateStackTab(canvasElement, "monitoring");
+    await waitForCondition(() => currentRoutePathname() === "/services/stack-prod/monitoring");
+    await waitForCondition(() => normalizeText(canvasElement.textContent).includes("资源监控已关闭"));
     const link = findLink(canvasElement, "前往系统设置");
     expectStory(link, "disabled monitor should offer a system settings entry");
     link.click();
@@ -582,6 +634,31 @@ export const MissingStackMonitoring: Story = {
   },
 };
 
+export const MissingStackServices: Story = {
+  parameters: { dockrevApiScenario: "missing-stack-record-workflow" },
+  render: render("stack-missing-record", "services"),
+  play: async ({ canvasElement }) => {
+    await waitForCondition(() => normalizeText(canvasElement.textContent).includes("Stack 记录缺失，仅展示可识别的只读服务"));
+    const rows = canvasElement.querySelectorAll<HTMLElement>(".stackServicesTable .stackServiceRow");
+    expectStory(rows.length === 1, "missing stack services tab should list recorded services read-only");
+    expectStory(
+      canvasElement.querySelectorAll(".stackServiceRowLink").length === 0,
+      "missing stack service rows should not expose navigation links",
+    );
+    expectStory(normalizeText(rows[0]?.textContent).includes("missing"), "missing stack service should expose a missing marker");
+    const cpu = canvasElement.querySelector('[data-stack-service-cpu="svc-legacy-media"]');
+    expectStory(Boolean(cpu) && normalizeText(cpu?.textContent) === "--", "missing stack service CPU should be --");
+    expectStory(
+      Number(globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) === 0,
+      "missing stack services tab should not open SSE",
+    );
+    expectStory(
+      Number(globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageHistoryCalls ?? 0) === 0,
+      "missing stack services tab should not fetch resource history",
+    );
+  },
+};
+
 export const ArchivedStackMonitoring: Story = {
   parameters: { dockrevApiScenario: "archived-stack-detail-navigation" },
   render: render("stack-lab", "monitoring"),
@@ -604,6 +681,16 @@ export const OfflineServicesSnapshot: Story = {
   play: async ({ canvasElement }) => {
     await waitForCondition(() => normalizeText(canvasElement.textContent).includes("当前离线，显示已缓存的 Stack 数据。"));
     expectStory(normalizeText(canvasElement.textContent).includes("当前 Stack 内未归档服务"), "offline services snapshot should render service list");
+    const cpu = canvasElement.querySelector('[data-stack-service-cpu="svc-prod-api"]');
+    const memory = canvasElement.querySelector('[data-stack-service-memory="svc-prod-api"]');
+    expectStory(
+      Boolean(cpu) && /\d/.test(normalizeText(cpu?.textContent)) && normalizeText(cpu?.textContent) !== "--",
+      "offline services snapshot should render cached CPU values",
+    );
+    expectStory(
+      Boolean(memory) && normalizeText(memory?.textContent).includes("MiB"),
+      "offline services snapshot should render cached memory values",
+    );
     expectStory(
       Number(globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) === 0,
       "offline services snapshot should not open SSE",
@@ -703,6 +790,11 @@ export const MobileServicesLayout: Story = {
   render: render("stack-prod"),
   play: async ({ canvasElement }) => {
     await waitForCondition(() => canvasElement.querySelectorAll(".stackServicesTable .stackServiceRow").length === 3);
+    const doc = canvasElement.ownerDocument;
+    expectStory(tabsStaySingleLine(canvasElement), "mobile stack tabs should stay single-line");
+    expectStory(pageHasNoHorizontalOverflow(doc), "mobile services layout should not overflow horizontally");
+    const table = canvasElement.querySelector<HTMLElement>(".stackServicesTable");
+    expectStory(Boolean(table) && table!.scrollWidth <= table!.clientWidth + 1, "mobile service cards should not require horizontal scrolling");
     expectStory(
       getComputedStyle(canvasElement.querySelector(".stackServicesHeader")!).display === "none",
       "mobile service list should hide the desktop table header",
@@ -731,6 +823,28 @@ export const MobileMonitoringLayout: Story = {
       canvasElement.querySelectorAll(".svcResourceTab").length === 5,
       "mobile monitoring toolbar should keep all metric tabs",
     );
+    const doc = canvasElement.ownerDocument;
+    expectStory(tabsStaySingleLine(canvasElement), "mobile monitoring tabs should stay single-line");
+    expectStory(pageHasNoHorizontalOverflow(doc), "mobile monitoring layout should not overflow horizontally");
+    const toolbar = canvasElement.querySelector<HTMLElement>(".stackResourceToolbar");
+    const legend = canvasElement.querySelector<HTMLElement>(".stackResourceLegend");
+    expectStory(Boolean(toolbar) && getComputedStyle(toolbar!).flexWrap !== "nowrap", "mobile monitoring toolbar should wrap");
+    expectStory(Boolean(legend) && getComputedStyle(legend!).flexWrap === "wrap", "mobile monitoring legend should wrap");
+    const networkTab = Array.from(canvasElement.querySelectorAll<HTMLButtonElement>(".svcResourceTab")).find(
+      (button) => normalizeText(button.textContent) === "网络",
+    );
+    expectStory(networkTab, "mobile network metric tab missing");
+    await userEvent.click(networkTab!);
+    await waitForCondition(() => Boolean(canvasElement.querySelector(".stackResourceZeroLine")));
+    await waitForCondition(() => Boolean(canvasElement.querySelector(".stackResourceAreaNegative")));
+    const chart = canvasElement.querySelector<SVGSVGElement>(".stackResourceChartSvg");
+    const zeroLine = canvasElement.querySelector<SVGLineElement>(".stackResourceZeroLine");
+    const chartRect = chart?.getBoundingClientRect();
+    const zeroRect = zeroLine?.getBoundingClientRect();
+    expectStory(
+      Boolean(chartRect && zeroRect) && chartRect!.width > 0 && zeroRect!.top > chartRect!.top && zeroRect!.bottom < chartRect!.bottom,
+      "mobile bidirectional chart should keep the zero axis readable",
+    );
   },
 };
 
@@ -755,6 +869,11 @@ export const NarrowServicesLayout: Story = {
   render: render("stack-prod"),
   play: async ({ canvasElement }) => {
     await waitForCondition(() => canvasElement.querySelectorAll(".stackServicesTable .stackServiceRow").length === 3);
+    const doc = canvasElement.ownerDocument;
+    expectStory(tabsStaySingleLine(canvasElement), "narrow stack tabs should stay single-line");
+    expectStory(pageHasNoHorizontalOverflow(doc), "narrow services layout should not overflow horizontally");
+    const table = canvasElement.querySelector<HTMLElement>(".stackServicesTable");
+    expectStory(Boolean(table) && table!.scrollWidth <= table!.clientWidth + 1, "narrow service cards should not require horizontal scrolling");
     expectStory(
       getComputedStyle(canvasElement.querySelector(".stackServicesHeader")!).display === "none",
       "narrow service list should hide the desktop table header",
@@ -774,6 +893,9 @@ export const IntermediateServicesLayout: Story = {
   render: render("stack-prod"),
   play: async ({ canvasElement }) => {
     await waitForCondition(() => canvasElement.querySelectorAll(".stackServicesTable .stackServiceRow").length === 3);
+    const doc = canvasElement.ownerDocument;
+    expectStory(tabsStaySingleLine(canvasElement), "intermediate stack tabs should stay single-line");
+    expectStory(pageHasNoHorizontalOverflow(doc), "intermediate services layout should not overflow horizontally");
     expectStory(
       getComputedStyle(canvasElement.querySelector(".stackServicesHeader")!).display === "none",
       "intermediate service list should use the card layout before the grid minimum width",
@@ -781,6 +903,28 @@ export const IntermediateServicesLayout: Story = {
     expectStory(
       getComputedStyle(canvasElement.querySelector(".stackServicesTable .stackServiceRow")!).display === "grid",
       "intermediate service rows should use the card grid",
+    );
+  },
+};
+
+export const BoundaryServicesLayout: Story = {
+  parameters: {
+    dockrevApiScenario: "dashboard-demo",
+  },
+  globals: { viewport: { value: "dockrevBoundary", isRotated: false } },
+  render: render("stack-prod"),
+  play: async ({ canvasElement }) => {
+    await waitForCondition(() => canvasElement.querySelectorAll(".stackServicesTable .stackServiceRow").length === 3);
+    const doc = canvasElement.ownerDocument;
+    expectStory(tabsStaySingleLine(canvasElement), "boundary stack tabs should stay single-line");
+    expectStory(pageHasNoHorizontalOverflow(doc), "boundary services layout should not overflow horizontally");
+    expectStory(
+      getComputedStyle(canvasElement.querySelector(".stackServicesHeader")!).display === "none",
+      "960px service list should use the card layout",
+    );
+    expectStory(
+      getComputedStyle(canvasElement.querySelector(".stackServicesTable .stackServiceRow")!).display === "grid",
+      "960px service rows should use the card grid",
     );
   },
 };
