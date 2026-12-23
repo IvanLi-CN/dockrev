@@ -338,10 +338,21 @@ pub(super) async fn stack_resource_usage_events(
                                 );
                                 break;
                             }
+                            if error == "resource_usage_lagged" {
+                                continue;
+                            }
+                            let error_changed = errors
+                                .get(&service_id)
+                                .is_none_or(|existing| existing != &error);
+                            let had_sample = latest
+                                .get(&service_id)
+                                .is_some_and(|sample| sample.is_some());
                             latest.insert(service_id.clone(), None);
                             errors.insert(service_id.clone(), error);
-                            changed_ids.insert(service_id);
-                            dirty = true;
+                            if error_changed || had_sample {
+                                changed_ids.insert(service_id);
+                                dirty = true;
+                            }
                         }
                         None => break,
                     }
@@ -365,7 +376,7 @@ pub(super) async fn stack_resource_usage_events(
                         },
                     );
                     changed_ids.clear();
-                    if payload.sample.is_some() {
+                    if payload.sample.is_some() || !payload.services.is_empty() {
                         event_id = event_id.saturating_add(1);
                         if let Ok(data) = serde_json::to_string(&payload) {
                             yield Ok::<Event, Infallible>(
@@ -682,5 +693,49 @@ mod tests {
         );
         assert!(payload.services[0].sample.is_none());
         assert!(payload.sample.is_none());
+    }
+
+    #[test]
+    fn build_live_payload_keeps_per_service_errors_and_aggregates_healthy_samples() {
+        let entries = vec![
+            ("web".to_string(), "web".to_string()),
+            ("worker".to_string(), "worker".to_string()),
+        ];
+        let mut latest = BTreeMap::new();
+        latest.insert(
+            "web".to_string(),
+            Some(sample("2026-12-23T12:00:00Z", 10.0)),
+        );
+        latest.insert("worker".to_string(), None);
+        let mut errors = BTreeMap::new();
+        errors.insert(
+            "worker".to_string(),
+            "runtime_stats_unavailable".to_string(),
+        );
+        let mut emit_ids = BTreeSet::new();
+        emit_ids.insert("worker".to_string());
+
+        let payload = build_live_payload(
+            "stack",
+            "2026-12-23T12:00:02Z",
+            &entries,
+            &latest,
+            &errors,
+            LivePayloadOptions {
+                emit_ids: Some(&emit_ids),
+                restamp_samples: false,
+                stale_after_seconds: 60,
+            },
+        );
+        assert_eq!(payload.services.len(), 1);
+        assert_eq!(payload.services[0].service_id, "worker");
+        assert!(payload.services[0].sample.is_none());
+        assert_eq!(
+            payload.services[0].error.as_deref(),
+            Some("runtime_stats_unavailable")
+        );
+        let aggregate = payload.sample.as_ref().unwrap();
+        assert_eq!(aggregate.cpu_percent, 10.0);
+        assert_eq!(aggregate.container_count, 1);
     }
 }

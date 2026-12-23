@@ -55,6 +55,7 @@ export function StackServicesSection(props: {
   missing?: boolean
   monitorDisabled?: boolean
   stale?: boolean
+  staleServiceIds?: ReadonlySet<string>
   staleAfterSeconds?: number
   latestByService: Record<string, ServiceResourceSample | null>
 }) {
@@ -64,6 +65,7 @@ export function StackServicesSection(props: {
     missing = false,
     monitorDisabled = false,
     stale = false,
+    staleServiceIds = new Set<string>(),
     staleAfterSeconds = 60,
     latestByService,
   } = props
@@ -82,7 +84,12 @@ export function StackServicesSection(props: {
     if (!Number.isFinite(ts)) return true
     return now - ts > staleThresholdMs
   }
-  const anyServiceStale = visibleServices.some((service) => isSampleStale(latestByService[service.id] ?? null))
+  const anyServiceStale = visibleServices.some(
+    (service) => staleServiceIds.has(service.id) || isSampleStale(latestByService[service.id] ?? null),
+  )
+  const anyServiceNoData = visibleServices.some(
+    (service) => !staleServiceIds.has(service.id) && latestByService[service.id] == null,
+  )
 
   if (visibleServices.length === 0) {
     return (
@@ -258,7 +265,9 @@ export function StackServicesSection(props: {
               ? '样本已过期，CPU / 内存暂不作为当前值显示。'
               : anyServiceStale
                 ? '部分服务样本已过期，CPU / 内存暂不作为当前值显示。'
-              : 'CPU 与内存为各服务最新样本；其余资源指标请查看监控分区。'}
+                : anyServiceNoData
+                  ? '部分服务暂无样本，CPU / 内存暂不作为当前值显示。'
+                  : 'CPU 与内存为各服务最新样本；其余资源指标请查看监控分区。'}
       </div>
     </div>
   )

@@ -394,6 +394,8 @@ export type MockDebug = {
   lastLifecycleRequest: { kind: 'stack' | 'service'; id: string; action: string } | null
   stackDetailCalls: number
   stackDetailCallsById: Record<string, number>
+  stackSettingsPutCalls: number
+  lastStackSettingsPut: { stackId: string; settings: unknown } | null
   digestTagsSnapshotCalls: number
   digestTagsCalls: number
   lastDigestTagsSnapshotUrl: string | null
@@ -865,6 +867,8 @@ export function makeMockDebug(): MockDebug {
     lastLifecycleRequest: null,
     stackDetailCalls: 0,
     stackDetailCallsById: {},
+    stackSettingsPutCalls: 0,
+    lastStackSettingsPut: null,
     digestTagsSnapshotCalls: 0,
     digestTagsCalls: 0,
     lastDigestTagsSnapshotUrl: null,

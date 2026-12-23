@@ -14,11 +14,13 @@ import type { StackDetailSection } from '../routes'
 import { isMonitorDisabledError } from './serviceDetailMonitorHelpers'
 import { RESOURCE_WINDOW_SECONDS } from './useServiceDetailResourceMonitor'
 import {
+  aggregateLatestStackSamples,
   aggregateStackSamples,
   latestSampleByService,
   mergeIncomingSamplesIntoSeries,
   normalizeStackServiceSeries,
   trimStackSamples,
+  type StackServiceOutage,
   type StackServiceSampleEntry,
 } from './stackResourceMonitorHelpers'
 
@@ -29,6 +31,7 @@ export type StackResourceMonitorPanelState = {
   services: StackMonitoringServiceSeries[]
   samples: ServiceResourceSample[]
   historySamples: ServiceResourceSample[]
+  liveOutages: StackServiceOutage[]
   historyLoading: boolean
   historyLoaded: boolean
   historyTrigger: AsyncDataTrigger
@@ -49,6 +52,7 @@ export type StackResourceMonitorSummary = {
   aggregate: ServiceResourceSample | null
   dataServiceCount: number
   noDataServiceCount: number
+  unavailableServiceIds: ReadonlySet<string>
   staleServiceIds: ReadonlySet<string>
   staleServiceCount: number
   stale: boolean
@@ -106,6 +110,13 @@ function alignSeriesToOrder(
   })
 }
 
+function findLastOutageIndex(outages: StackServiceOutage[], serviceId: string): number {
+  for (let index = outages.length - 1; index >= 0; index -= 1) {
+    if (outages[index]!.serviceId === serviceId) return index
+  }
+  return -1
+}
+
 export function useStackDetailResourceMonitor(props: {
   stackId: string
   stack: StackDetail | null
@@ -127,6 +138,7 @@ export function useStackDetailResourceMonitor(props: {
   const [windowKey, setWindowKey] = useState<ServiceResourceUsageWindow>(initialWindow)
   const [panelServices, setPanelServices] = useState<StackMonitoringServiceSeries[]>([])
   const [historySamples, setHistorySamples] = useState<ServiceResourceSample[]>([])
+  const [liveOutages, setLiveOutages] = useState<StackServiceOutage[]>([])
   const [summaryServices, setSummaryServices] = useState<StackMonitoringServiceSeries[]>([])
   const [historyLoading, setHistoryLoading] = useState(false)
   const [historyLoaded, setHistoryLoaded] = useState(false)
@@ -169,6 +181,13 @@ export function useStackDetailResourceMonitor(props: {
   const monitorDisabledFromSnapshotRef = useRef(false)
 
   const liveSamplesRef = useRef<Record<string, ServiceResourceSample[]>>({})
+  const liveOutagesRef = useRef<StackServiceOutage[]>([])
+  const outageStartsRef = useRef<Record<string, number>>({})
+  const clearLiveOutages = useCallback(() => {
+    outageStartsRef.current = {}
+    liveOutagesRef.current = []
+    setLiveOutages([])
+  }, [])
   const windowKeyRef = useRef(windowKey)
   windowKeyRef.current = windowKey
   const panelRequestIdRef = useRef(0)
@@ -183,6 +202,7 @@ export function useStackDetailResourceMonitor(props: {
 
   useEffect(() => {
     liveSamplesRef.current = {}
+    clearLiveOutages()
     monitorDisabledFromSnapshotRef.current = false
     panelRequestIdRef.current += 1
     summaryRequestIdRef.current += 1
@@ -207,7 +227,7 @@ export function useStackDetailResourceMonitor(props: {
     }
     setStreamError(null)
     setStreamState('idle')
-  }, [stackId])
+  }, [clearLiveOutages, stackId])
 
   useEffect(() => {
     if (!initialSnapshot) return
@@ -226,6 +246,7 @@ export function useStackDetailResourceMonitor(props: {
     setPanelServices(nextServices)
     setHistorySamples(trimStackSamples(initialSnapshot.samples ?? [], RESOURCE_WINDOW_SECONDS[snapshotWindow]))
     setSummaryServices(nextSummary)
+    clearLiveOutages()
     setUnavailableServiceIds(new Set())
     setStaleServiceIds(new Set())
     setSummaryLoaded(true)
@@ -240,7 +261,7 @@ export function useStackDetailResourceMonitor(props: {
     setSummaryError(null)
     setStreamError(null)
     setStreamState('idle')
-  }, [initialSnapshot, stackId])
+  }, [clearLiveOutages, initialSnapshot, stackId])
 
   useEffect(() => {
     if (!isOnline) return
@@ -320,6 +341,7 @@ export function useStackDetailResourceMonitor(props: {
         if (cancelled || requestId !== panelRequestIdRef.current) return
         if (isMonitorDisabledError(error)) {
           liveSamplesRef.current = {}
+          clearLiveOutages()
           setPanelServices([])
           setHistorySamples([])
           setSummaryServices([])
@@ -351,9 +373,15 @@ export function useStackDetailResourceMonitor(props: {
     return () => {
       cancelled = true
     }
-  }, [canFetchHistory, historyReloadTick, isOnline, monitorDisabled, readonly, sectionActive, serviceOrderKey, stack, stackId, stackMissing, windowKey])
+  }, [canFetchHistory, clearLiveOutages, historyReloadTick, isOnline, monitorDisabled, readonly, sectionActive, serviceOrderKey, stack, stackId, stackMissing, windowKey])
 
-  const canFetchSummary = canFetchHistory && windowKey !== SUMMARY_WINDOW
+  const canFetchSummary =
+    isOnline &&
+    !readonly &&
+    Boolean(stack) &&
+    !stackMissing &&
+    !monitorDisabled &&
+    (!sectionActive || windowKey !== SUMMARY_WINDOW)
 
   useEffect(() => {
     if (!canFetchSummary) return undefined
@@ -378,6 +406,7 @@ export function useStackDetailResourceMonitor(props: {
         if (cancelled || requestId !== summaryRequestIdRef.current) return
         if (isMonitorDisabledError(error)) {
           liveSamplesRef.current = {}
+          clearLiveOutages()
           setPanelServices([])
           setHistorySamples([])
           setSummaryServices([])
@@ -405,7 +434,7 @@ export function useStackDetailResourceMonitor(props: {
     return () => {
       cancelled = true
     }
-  }, [canFetchSummary, historyReloadTick, isOnline, serviceOrderKey, stack, stackId, windowKey])
+  }, [canFetchSummary, clearLiveOutages, historyReloadTick, isOnline, serviceOrderKey, stack, stackId, windowKey])
 
   useEffect(() => {
     const order = serviceOrderRef.current
@@ -425,13 +454,22 @@ export function useStackDetailResourceMonitor(props: {
       const next = new Set(Array.from(previous).filter((serviceId) => allowed.has(serviceId)))
       return next.size === previous.size ? previous : next
     })
+    for (const serviceId of Object.keys(outageStartsRef.current)) {
+      if (!allowed.has(serviceId)) delete outageStartsRef.current[serviceId]
+    }
+    const nextOutages = liveOutagesRef.current.filter((outage) => allowed.has(outage.serviceId))
+    if (nextOutages.length !== liveOutagesRef.current.length) {
+      liveOutagesRef.current = nextOutages
+      setLiveOutages(nextOutages)
+    }
   }, [serviceOrderKey])
 
   useEffect(() => {
     if (!stackMissing && !stackArchived && !monitorDisabled) return
+    clearLiveOutages()
     setUnavailableServiceIds((previous) => (previous.size ? new Set() : previous))
     setStaleServiceIds((previous) => (previous.size ? new Set() : previous))
-  }, [monitorDisabled, stackArchived, stackMissing])
+  }, [clearLiveOutages, monitorDisabled, stackArchived, stackMissing])
 
   const canStream =
     isOnline &&
@@ -494,20 +532,57 @@ export function useStackDetailResourceMonitor(props: {
       for (const item of payloadServices) {
         if (emptyIds.has(item.serviceId)) continue
         if (!item.sample || typeof item.sample !== 'object') continue
-        const sampleSampledAt =
-          typeof item.sample.sampledAt === 'string' && item.sample.sampledAt
-            ? item.sample.sampledAt
-            : sampledAt
         entries.push({
           serviceId: item.serviceId,
           serviceName: typeof item.serviceName === 'string' ? item.serviceName : item.serviceId,
-          sample: { ...item.sample, sampledAt: sampleSampledAt },
+          sample: { ...item.sample, sampledAt },
         })
       }
+      const tickMs = Date.parse(sampledAt)
+      const outageAt = Number.isFinite(tickMs) ? tickMs : Date.now()
+      const availableIds = new Set(entries.map((entry) => entry.serviceId))
+      let nextOutages = liveOutagesRef.current
+      let outagesChanged = false
+      for (const item of payloadServices) {
+        if (emptyIds.has(item.serviceId)) {
+          if (outageStartsRef.current[item.serviceId] == null) {
+            outageStartsRef.current[item.serviceId] = outageAt
+            nextOutages = [
+              ...nextOutages,
+              { serviceId: item.serviceId, start: outageAt, end: outageAt },
+            ]
+            outagesChanged = true
+          } else {
+            const index = findLastOutageIndex(nextOutages, item.serviceId)
+            if (index >= 0 && nextOutages[index]!.end !== outageAt) {
+              nextOutages = nextOutages.slice()
+              nextOutages[index] = { ...nextOutages[index]!, end: outageAt }
+              outagesChanged = true
+            }
+          }
+        } else if (availableIds.has(item.serviceId)) {
+          if (outageStartsRef.current[item.serviceId] != null) {
+            delete outageStartsRef.current[item.serviceId]
+            const index = findLastOutageIndex(nextOutages, item.serviceId)
+            if (index >= 0) {
+              nextOutages = nextOutages.slice()
+              nextOutages[index] = { ...nextOutages[index]!, end: outageAt }
+              outagesChanged = true
+            }
+          }
+        }
+      }
+      if (outagesChanged) {
+        liveOutagesRef.current = nextOutages
+        setLiveOutages(nextOutages)
+      }
       const liveBufferSeconds =
-        windowKeyRef.current === '24h'
-          ? RESOURCE_WINDOW_SECONDS['24h']
-          : RESOURCE_WINDOW_SECONDS[SUMMARY_WINDOW]
+        windowKeyRef.current === '7d' || windowKeyRef.current === '30d'
+          ? RESOURCE_WINDOW_SECONDS[SUMMARY_WINDOW]
+          : Math.min(
+              RESOURCE_WINDOW_SECONDS[windowKeyRef.current],
+              RESOURCE_WINDOW_SECONDS[SUMMARY_WINDOW],
+            )
       const nextLive: Record<string, ServiceResourceSample[]> = {}
       for (const [serviceId, samples] of Object.entries(liveSamplesRef.current)) {
         if (orderIds.has(serviceId)) nextLive[serviceId] = samples
@@ -524,7 +599,6 @@ export function useStackDetailResourceMonitor(props: {
       liveSamplesRef.current = nextLive
 
       if (payloadServices.length > 0) {
-        const availableIds = new Set(entries.map((entry) => entry.serviceId))
         setUnavailableServiceIds((previous) => {
           let next: Set<string> | null = null
           for (const item of payloadServices) {
@@ -589,6 +663,7 @@ export function useStackDetailResourceMonitor(props: {
         const parsed = JSON.parse(data) as { error?: unknown }
         if (parsed.error === 'resource_monitor_disabled') {
           liveSamplesRef.current = {}
+          clearLiveOutages()
           setPanelServices([])
           setHistorySamples([])
           setSummaryServices([])
@@ -598,6 +673,7 @@ export function useStackDetailResourceMonitor(props: {
           setSummaryError(null)
           setStreamError('资源监控已关闭，请在系统设置中启用后重试。')
           setUnavailableServiceIds(new Set())
+          setStaleServiceIds(new Set())
           setMonitoringSnapshot(null)
           lastSnapshotCommitRef.current = 0
           if (snapshotTimerRef.current != null) {
@@ -627,6 +703,30 @@ export function useStackDetailResourceMonitor(props: {
           } else {
             const activeIds = serviceOrderRef.current.map((service) => service.id)
             if (activeIds.length > 0) {
+              const outageAt = Date.now()
+              let nextOutages = liveOutagesRef.current
+              let outagesChanged = false
+              for (const serviceId of activeIds) {
+                if (outageStartsRef.current[serviceId] == null) {
+                  outageStartsRef.current[serviceId] = outageAt
+                  nextOutages = [
+                    ...nextOutages,
+                    { serviceId, start: outageAt, end: outageAt },
+                  ]
+                  outagesChanged = true
+                } else {
+                  const index = findLastOutageIndex(nextOutages, serviceId)
+                  if (index >= 0 && nextOutages[index]!.end !== outageAt) {
+                    nextOutages = nextOutages.slice()
+                    nextOutages[index] = { ...nextOutages[index]!, end: outageAt }
+                    outagesChanged = true
+                  }
+                }
+              }
+              if (outagesChanged) {
+                liveOutagesRef.current = nextOutages
+                setLiveOutages(nextOutages)
+              }
               setUnavailableServiceIds((previous) => {
                 let next: Set<string> | null = null
                 for (const serviceId of activeIds) {
@@ -684,7 +784,7 @@ export function useStackDetailResourceMonitor(props: {
       closeSource()
       setStreamState('idle')
     }
-  }, [canStream, isOnline, isPageVisible, monitorAvailabilityKnown, monitorDisabled, readonly, sectionActive, serviceOrderKey, stackArchived, stackId, stackMissing, streamRefreshTick])
+  }, [canStream, clearLiveOutages, isOnline, isPageVisible, monitorAvailabilityKnown, monitorDisabled, readonly, sectionActive, serviceOrderKey, stackArchived, stackId, stackMissing, streamRefreshTick])
 
   const onWindowChange = useCallback((nextWindowKey: ServiceResourceUsageWindow) => {
     setHistoryTrigger('user-action')
@@ -704,6 +804,7 @@ export function useStackDetailResourceMonitor(props: {
     setSummaryError(null)
     setStreamError(null)
     setHistorySamples([])
+    clearLiveOutages()
     setUnavailableServiceIds(new Set())
     setStaleServiceIds(new Set())
     setMonitoringSnapshot(null)
@@ -714,7 +815,7 @@ export function useStackDetailResourceMonitor(props: {
     }
     setHistoryReloadTick((current) => current + 1)
     setStreamRefreshTick((current) => current + 1)
-  }, [])
+  }, [clearLiveOutages])
 
   const panelSamples = useMemo(() => aggregateStackSamples(panelServices), [panelServices])
   const summarySamples = useMemo(() => aggregateStackSamples(summaryServices), [summaryServices])
@@ -747,16 +848,23 @@ export function useStackDetailResourceMonitor(props: {
     for (const serviceId of staleServiceIds) hidden.add(serviceId)
     return latestSampleByService(summaryServices, hidden)
   }, [staleServiceIds, summaryServices, unavailableServiceIds])
+  const latestSummaryTime = useMemo(() => {
+    let latest = Number.NaN
+    for (const service of summaryServices) {
+      if (unavailableServiceIds.has(service.serviceId)) continue
+      const sample = service.samples[service.samples.length - 1]
+      if (!sample) continue
+      const ts = Date.parse(sample.sampledAt)
+      if (Number.isFinite(ts) && (!Number.isFinite(latest) || ts > latest)) latest = ts
+    }
+    return latest
+  }, [summaryServices, unavailableServiceIds])
   const summaryAggregate = useMemo(() => {
     if (!summaryServices.length) return null
-    const availableSeries = unavailableServiceIds.size
-      ? summaryServices.map((service) =>
-          unavailableServiceIds.has(service.serviceId) ? { ...service, samples: [] } : service,
-        )
-      : summaryServices
-    const samples = aggregateStackSamples(availableSeries)
-    return samples.length ? samples[samples.length - 1]! : null
-  }, [summaryServices, unavailableServiceIds])
+    const excluded = new Set<string>(unavailableServiceIds)
+    for (const serviceId of staleServiceIds) excluded.add(serviceId)
+    return aggregateLatestStackSamples(summaryServices, excluded)
+  }, [staleServiceIds, summaryServices, unavailableServiceIds])
   const { dataServiceCount, noDataServiceCount, staleServiceCount } = useMemo(() => {
     const seriesById = new Map(summaryServices.map((service) => [service.serviceId, service]))
     let data = 0
@@ -770,8 +878,6 @@ export function useStackDetailResourceMonitor(props: {
     }
     return { dataServiceCount: data, noDataServiceCount: noData, staleServiceCount: staleCount }
   }, [serviceOrder, staleServiceIds, summaryServices, unavailableServiceIds])
-  const latestSummaryTime = summaryAggregate ? Date.parse(summaryAggregate.sampledAt) : Number.NaN
-
   useEffect(() => {
     if (!Number.isFinite(latestSummaryTime)) {
       setStale(false)
@@ -792,6 +898,7 @@ export function useStackDetailResourceMonitor(props: {
       aggregate: summaryAggregate,
       dataServiceCount,
       noDataServiceCount,
+      unavailableServiceIds,
       staleServiceIds,
       staleServiceCount,
       stale,
@@ -806,6 +913,7 @@ export function useStackDetailResourceMonitor(props: {
       staleServiceIds,
       summaryAggregate,
       summaryError,
+      unavailableServiceIds,
     ],
   )
 
@@ -865,6 +973,7 @@ export function useStackDetailResourceMonitor(props: {
       services: panelServices,
       samples: panelSamples,
       historySamples,
+      liveOutages,
       historyLoading,
       historyLoaded,
       historyTrigger,
@@ -884,6 +993,7 @@ export function useStackDetailResourceMonitor(props: {
       historyLoaded,
       historyLoading,
       historySamples,
+      liveOutages,
       historyTrigger,
       isOnline,
       isPageVisible,

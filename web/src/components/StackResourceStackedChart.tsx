@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react'
 import type {
   ServiceResourceSample,
   ServiceResourceUsageWindow,
@@ -9,6 +16,7 @@ import {
   isContinuousResourceGap,
   type ResourceGapInterval,
 } from './resourceGapIntervals'
+import type { StackServiceOutage } from '../pages/stackResourceMonitorHelpers'
 
 export type StackChartMetric = 'cpu' | 'memory' | 'network' | 'disk' | 'pids'
 
@@ -26,12 +34,28 @@ type LayerPoint = {
 }
 
 type HoverState =
-  | { kind: 'sample'; x: number; timestamp: number }
-  | { kind: 'gap'; x: number; timestamp: number; gap: ResourceGapInterval }
+  | { kind: 'sample'; timestamp: number }
+  | { kind: 'gap'; timestamp: number; gap: ResourceGapInterval }
 
 type ValuePair = {
   positive: number | null
   negative: number | null
+}
+
+type SeriesLookup = {
+  timestamps: number[]
+  samples: ServiceResourceSample[]
+}
+
+type NodeValues = {
+  x: number
+  isBreak: boolean
+  positiveValues: Array<number | null>
+  negativeValues: Array<number | null>
+  completePositive: boolean
+  completeNegative: boolean
+  totalPositive: number | null
+  totalNegative: number | null
 }
 
 type StepPoint = { x: number; y: number }
@@ -97,10 +121,6 @@ function metricValuePair(sample: ServiceResourceSample, metric: StackChartMetric
     positive: sample.blockReadRateBps ?? null,
     negative: sample.blockWriteRateBps == null ? null : -Math.abs(sample.blockWriteRateBps),
   }
-}
-
-function sideValue(pair: ValuePair, side: Side): number | null {
-  return side === 'positive' ? pair.positive : pair.negative
 }
 
 function formatTime(ts: number): string {
@@ -186,23 +206,100 @@ function buildNodes(
   return nodes.sort((left, right) => left.x - right.x || Number(left.isBreak) - Number(right.isBreak))
 }
 
+function sampleAtOrBefore(
+  lookup: SeriesLookup | undefined,
+  timestamp: number,
+): ServiceResourceSample | null {
+  if (!lookup || !lookup.timestamps.length) return null
+  let low = 0
+  let high = lookup.timestamps.length - 1
+  let best = -1
+  while (low <= high) {
+    const middle = (low + high) >>> 1
+    if (lookup.timestamps[middle]! <= timestamp) {
+      best = middle
+      low = middle + 1
+    } else {
+      high = middle - 1
+    }
+  }
+  return best >= 0 ? lookup.samples[best]! : null
+}
+
+function isTimestampInGap(timestamp: number, gaps: ResourceGapInterval[]): boolean {
+  for (const gap of gaps) {
+    if (timestamp >= gap.start && timestamp < gap.end) return true
+  }
+  return false
+}
+
+function sampleForNode(
+  serviceId: string,
+  node: ChartNode,
+  seriesByService: Map<string, SeriesLookup>,
+  gaps: ResourceGapInterval[],
+): ServiceResourceSample | null {
+  if (node.isBreak || isTimestampInGap(node.x, gaps)) return null
+  return sampleAtOrBefore(seriesByService.get(serviceId), node.x)
+}
+
+function mergeResourceGaps(gaps: ResourceGapInterval[]): ResourceGapInterval[] {
+  if (!gaps.length) return gaps
+  const sorted = [...gaps].sort((left, right) => left.start - right.start || left.end - right.end)
+  const merged: ResourceGapInterval[] = []
+  for (const gap of sorted) {
+    const previous = merged[merged.length - 1]
+    if (previous && gap.start <= previous.end) {
+      merged[merged.length - 1] = {
+        start: previous.start,
+        end: Math.max(previous.end, gap.end),
+        kind: previous.kind === gap.kind ? previous.kind : 'unavailable',
+        missingSamples: Math.max(previous.missingSamples, gap.missingSamples),
+      }
+      continue
+    }
+    merged.push({ ...gap })
+  }
+  return merged
+}
+
+function findNearestNodeIndex(nodes: ChartNode[], timestamp: number): number {
+  if (!nodes.length) return -1
+  let low = 0
+  let high = nodes.length - 1
+  while (low < high) {
+    const middle = (low + high) >>> 1
+    if (nodes[middle]!.x < timestamp) low = middle + 1
+    else high = middle
+  }
+  const right = low
+  const left = right > 0 ? right - 1 : right
+  const rightDistance = Math.abs(nodes[right]!.x - timestamp)
+  const leftDistance = Math.abs(nodes[left]!.x - timestamp)
+  return leftDistance <= rightDistance ? left : right
+}
+
 function buildLayerPoints(
-  nodes: ChartNode[],
+  nodeValues: NodeValues[],
   visibleServices: StackMonitoringServiceSeries[],
-  samplesByService: Map<string, Map<number, ServiceResourceSample>>,
-  metric: StackChartMetric,
   side: Side,
 ): Map<string, LayerPoint[]> {
   const result = new Map<string, LayerPoint[]>()
   for (const service of visibleServices) result.set(service.serviceId, [])
-  for (const node of nodes) {
+  for (const node of nodeValues) {
+    const values = side === 'positive' ? node.positiveValues : node.negativeValues
+    const complete = side === 'positive' ? node.completePositive : node.completeNegative
     let prefix = 0
-    for (const service of visibleServices) {
-      const sample = node.isBreak ? undefined : samplesByService.get(service.serviceId)?.get(node.x)
-      const value = sample ? sideValue(metricValuePair(sample, metric), side) : null
-      const lower = value == null ? null : prefix
-      const upper = value == null ? null : prefix + value
-      if (value != null) prefix += value
+    for (let index = 0; index < visibleServices.length; index += 1) {
+      const service = visibleServices[index]!
+      const value = values[index]
+      if (!complete || value == null) {
+        result.get(service.serviceId)!.push({ x: node.x, upper: null, lower: null })
+        continue
+      }
+      const lower = prefix
+      const upper = prefix + value
+      prefix = upper
       result.get(service.serviceId)!.push({ x: node.x, upper, lower })
     }
   }
@@ -335,10 +432,7 @@ function buildLayerPaths(
 }
 
 function buildTotalPath(
-  nodes: ChartNode[],
-  services: StackMonitoringServiceSeries[],
-  samplesByService: Map<string, Map<number, ServiceResourceSample>>,
-  metric: StackChartMetric,
+  nodeValues: NodeValues[],
   side: Side,
   scale: (x: number, y: number) => { x: number; y: number },
   rounded: boolean,
@@ -351,21 +445,9 @@ function buildTotalPath(
     }
     current = []
   }
-  for (const node of nodes) {
-    if (node.isBreak) {
-      flush()
-      continue
-    }
-    let total = 0
-    let hasValue = false
-    for (const service of services) {
-      const sample = samplesByService.get(service.serviceId)?.get(node.x)
-      const value = sample ? sideValue(metricValuePair(sample, metric), side) : null
-      if (value == null) continue
-      total += value
-      hasValue = true
-    }
-    if (!hasValue) {
+  for (const node of nodeValues) {
+    const total = side === 'positive' ? node.totalPositive : node.totalNegative
+    if (node.isBreak || total == null) {
       flush()
       continue
     }
@@ -383,22 +465,26 @@ export function StackResourceStackedChart(props: {
   metric: StackChartMetric
   services: StackMonitoringServiceSeries[]
   historySamples: ServiceResourceSample[]
+  liveOutages?: StackServiceOutage[]
   windowKey: ServiceResourceUsageWindow
   yFormatter: (value: number) => string
   emptyText: string
   hiddenServiceIds?: ReadonlySet<string>
   staleServiceIds?: ReadonlySet<string>
+  unavailableServiceIds?: ReadonlySet<string>
   onToggleService?: (serviceId: string) => void
 }) {
   const {
     metric,
     services,
     historySamples,
+    liveOutages = [],
     windowKey,
     yFormatter,
     emptyText,
     hiddenServiceIds = new Set<string>(),
     staleServiceIds = new Set<string>(),
+    unavailableServiceIds = new Set<string>(),
     onToggleService,
   } = props
   const [hover, setHover] = useState<HoverState | null>(null)
@@ -406,8 +492,7 @@ export function StackResourceStackedChart(props: {
   const svgRef = useRef<SVGSVGElement | null>(null)
   const bidirectional = isBidirectionalMetric(metric)
   const rounded = metric !== 'pids'
-  const isAggregatedWindow = windowKey === '7d' || windowKey === '30d'
-  const gaps = useMemo(
+  const historyGaps = useMemo(
     () =>
       deriveResourceGapIntervals(
         historySamples.map((sample) => ({ sampledAt: sample.sampledAt })),
@@ -415,27 +500,46 @@ export function StackResourceStackedChart(props: {
       ),
     [historySamples],
   )
+  const liveGaps = useMemo(
+    () =>
+      mergeResourceGaps(
+        liveOutages
+          .filter((outage) => Number.isFinite(outage.start) && Number.isFinite(outage.end) && outage.end > outage.start)
+          .map((outage) => ({
+            start: outage.start,
+            end: outage.end,
+            kind: 'unavailable' as const,
+            missingSamples: 2,
+          })),
+      ),
+    [liveOutages],
+  )
+  const gaps = useMemo(
+    () => mergeResourceGaps([...historyGaps, ...liveGaps]),
+    [historyGaps, liveGaps],
+  )
   const gapBoundaries = useMemo(
     () => gaps.flatMap((gap) => [gap.start, gap.end]),
     [gaps],
   )
   const chartServices = useMemo(
-    () =>
-      isAggregatedWindow
-        ? downsampleStackChartServices(services, gapBoundaries)
-        : services,
-    [gapBoundaries, isAggregatedWindow, services],
+    () => downsampleStackChartServices(services, gapBoundaries),
+    [gapBoundaries, services],
   )
 
-  const samplesByService = useMemo(() => {
-    const map = new Map<string, Map<number, ServiceResourceSample>>()
+  const seriesByService = useMemo(() => {
+    const map = new Map<string, SeriesLookup>()
     for (const service of chartServices) {
       const byTime = new Map<number, ServiceResourceSample>()
       for (const sample of service.samples) {
         const ts = parseSampleTs(sample)
         if (ts != null) byTime.set(ts, sample)
       }
-      map.set(service.serviceId, byTime)
+      const entries = Array.from(byTime.entries()).sort(([left], [right]) => left - right)
+      map.set(service.serviceId, {
+        timestamps: entries.map(([ts]) => ts),
+        samples: entries.map(([, sample]) => sample),
+      })
     }
     return map
   }, [chartServices])
@@ -443,6 +547,16 @@ export function StackResourceStackedChart(props: {
   const visibleServices = useMemo(
     () => chartServices.filter((service) => !hiddenServiceIds.has(service.serviceId)),
     [chartServices, hiddenServiceIds],
+  )
+  const stackedServices = useMemo(
+    () =>
+      visibleServices.filter((service) =>
+        service.samples.some((sample) => {
+          const pair = metricValuePair(sample, metric)
+          return pair.positive != null || pair.negative != null
+        }),
+      ),
+    [metric, visibleServices],
   )
   const visibleRange = useMemo(() => {
     let minX = Number.POSITIVE_INFINITY
@@ -462,19 +576,54 @@ export function StackResourceStackedChart(props: {
     [chartServices, gaps, visibleRange],
   )
 
+  const nodeValues = useMemo<NodeValues[]>(() => {
+    return nodes.map((node) => {
+      const positiveValues: Array<number | null> = []
+      const negativeValues: Array<number | null> = []
+      let completePositive = !node.isBreak
+      let completeNegative = !node.isBreak
+      let totalPositive = 0
+      let totalNegative = 0
+      for (const service of stackedServices) {
+        const sample = sampleForNode(service.serviceId, node, seriesByService, gaps)
+        const pair = sample ? metricValuePair(sample, metric) : { positive: null, negative: null }
+        positiveValues.push(pair.positive)
+        negativeValues.push(pair.negative)
+        if (pair.positive == null) completePositive = false
+        else totalPositive += pair.positive
+        if (pair.negative == null) completeNegative = false
+        else totalNegative += pair.negative
+      }
+      return {
+        x: node.x,
+        isBreak: node.isBreak,
+        positiveValues,
+        negativeValues,
+        completePositive,
+        completeNegative,
+        totalPositive: completePositive ? totalPositive : null,
+        totalNegative: completeNegative ? totalNegative : null,
+      }
+    })
+  }, [gaps, metric, nodes, seriesByService, stackedServices])
+
   const positiveLayers = useMemo(
-    () => buildLayerPoints(nodes, visibleServices, samplesByService, metric, 'positive'),
-    [metric, nodes, samplesByService, visibleServices],
+    () => buildLayerPoints(nodeValues, stackedServices, 'positive'),
+    [nodeValues, stackedServices],
   )
   const negativeLayers = useMemo(
     () =>
       bidirectional
-        ? buildLayerPoints(nodes, visibleServices, samplesByService, metric, 'negative')
+        ? buildLayerPoints(nodeValues, stackedServices, 'negative')
         : new Map<string, LayerPoint[]>(),
-    [bidirectional, metric, nodes, samplesByService, visibleServices],
+    [bidirectional, nodeValues, stackedServices],
   )
 
   const realNodes = useMemo(() => nodes.filter((node) => !node.isBreak), [nodes])
+  const nodeValuesByX = useMemo(
+    () => new Map(nodeValues.filter((node) => !node.isBreak).map((node) => [node.x, node])),
+    [nodeValues],
+  )
   const hasAnyData = useMemo(
     () =>
       chartServices.some((service) =>
@@ -485,16 +634,7 @@ export function StackResourceStackedChart(props: {
       ),
     [chartServices, metric],
   )
-  const hasVisibleData = useMemo(
-    () =>
-      visibleServices.some((service) =>
-        service.samples.some((sample) => {
-          const pair = metricValuePair(sample, metric)
-          return pair.positive != null || pair.negative != null
-        }),
-      ),
-    [metric, visibleServices],
-  )
+  const hasVisibleData = stackedServices.length > 0
   const emptyMessage =
     !hasAnyData
       ? emptyText
@@ -536,18 +676,14 @@ export function StackResourceStackedChart(props: {
     const xMax = rawXMax > xMin ? rawXMax : xMin + 1000
     let maxPositive = 0
     let minNegative = 0
-    for (const node of realNodes) {
-      let positive = 0
-      let negative = 0
-      for (const service of visibleServices) {
-        const sample = samplesByService.get(service.serviceId)?.get(node.x)
-        if (!sample) continue
-        const pair = metricValuePair(sample, metric)
-        if (pair.positive != null) positive += pair.positive
-        if (pair.negative != null) negative += pair.negative
+    for (const node of nodeValues) {
+      if (node.isBreak) continue
+      if (node.totalPositive != null && node.totalPositive > maxPositive) {
+        maxPositive = node.totalPositive
       }
-      if (positive > maxPositive) maxPositive = positive
-      if (negative < minNegative) minNegative = negative
+      if (node.totalNegative != null && node.totalNegative < minNegative) {
+        minNegative = node.totalNegative
+      }
     }
     const span = Math.max(maxPositive, Math.abs(minNegative), 1)
     const yMax = span * 1.08
@@ -557,7 +693,7 @@ export function StackResourceStackedChart(props: {
       yMin: bidirectional ? -yMax : 0,
       yMax,
     }
-  }, [bidirectional, metric, realNodes, samplesByService, visibleServices])
+  }, [bidirectional, nodeValues, realNodes])
 
   const scale = useMemo(
     () => (x: number, y: number) => ({
@@ -585,19 +721,24 @@ export function StackResourceStackedChart(props: {
   )
 
   const totalPositivePath = useMemo(
-    () => buildTotalPath(nodes, visibleServices, samplesByService, metric, 'positive', scale, rounded),
-    [metric, nodes, rounded, samplesByService, scale, visibleServices],
+    () => buildTotalPath(nodeValues, 'positive', scale, rounded),
+    [nodeValues, rounded, scale],
   )
   const totalNegativePath = useMemo(
     () =>
       bidirectional
-        ? buildTotalPath(nodes, visibleServices, samplesByService, metric, 'negative', scale, rounded)
+        ? buildTotalPath(nodeValues, 'negative', scale, rounded)
         : '',
-    [bidirectional, metric, nodes, rounded, samplesByService, scale, visibleServices],
+    [bidirectional, nodeValues, rounded, scale],
   )
 
   const gridTicks = bidirectional ? [-1, -0.5, 0, 0.5, 1] : [0, 0.25, 0.5, 0.75, 1]
-  const hoverPercent = hover ? (hover.x / chartSize.width) * 100 : 50
+  const hoverX = useMemo(() => {
+    if (!hover) return null
+    const x = scale(hover.timestamp, 0).x
+    return Math.max(chartBox.left, Math.min(chartBox.left + chartBox.width, x))
+  }, [chartBox, hover, scale])
+  const hoverPercent = hoverX != null ? (hoverX / chartSize.width) * 100 : 50
   const hoverEdgeClass = hoverPercent > 78 ? ' edgeRight' : hoverPercent < 22 ? ' edgeLeft' : ''
 
   const handlePointerMove = (event: ReactPointerEvent<SVGRectElement>) => {
@@ -615,40 +756,62 @@ export function StackResourceStackedChart(props: {
       domain.xMin + ((boundedX - chartBox.left) / chartBox.width) * (domain.xMax - domain.xMin)
     const gap = gaps.find((candidate) => timestamp >= candidate.start && timestamp <= candidate.end)
     if (gap) {
-      setHover({ kind: 'gap', x: boundedX, timestamp, gap })
+      setHover({ kind: 'gap', timestamp, gap })
       return
     }
-    let nearest = realNodes[0]
-    let nearestDistance = Number.POSITIVE_INFINITY
-    for (const node of realNodes) {
-      const distance = Math.abs(node.x - timestamp)
-      if (distance < nearestDistance) {
-        nearest = node
-        nearestDistance = distance
-      }
-    }
+    const nearest = realNodes[findNearestNodeIndex(realNodes, timestamp)]
     if (!nearest) {
       setHover(null)
       return
     }
-    setHover({
-      kind: 'sample',
-      x: scale(nearest.x, 0).x,
-      timestamp: nearest.x,
-    })
+    setHover({ kind: 'sample', timestamp: nearest.x })
+  }
+
+  const moveHover = (direction: -1 | 1) => {
+    if (!realNodes.length) return
+    const currentIndex =
+      hover?.kind === 'sample' ? realNodes.findIndex((node) => node.x === hover.timestamp) : -1
+    const nextIndex =
+      currentIndex < 0
+        ? direction > 0
+          ? 0
+          : realNodes.length - 1
+        : Math.min(realNodes.length - 1, Math.max(0, currentIndex + direction))
+    const node = realNodes[nextIndex]
+    if (node) setHover({ kind: 'sample', timestamp: node.x })
+  }
+
+  const handleKeyDown = (event: ReactKeyboardEvent<SVGRectElement>) => {
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      event.preventDefault()
+      moveHover(event.key === 'ArrowRight' ? 1 : -1)
+      return
+    }
+    if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault()
+      const node = event.key === 'Home' ? realNodes[0] : realNodes[realNodes.length - 1]
+      if (node) setHover({ kind: 'sample', timestamp: node.x })
+      return
+    }
+    if (event.key === 'Escape') setHover(null)
+  }
+
+  const handleFocus = () => {
+    if (hover) return
+    const node = realNodes[realNodes.length - 1]
+    if (node) setHover({ kind: 'sample', timestamp: node.x })
   }
 
   const hoverRows = useMemo(() => {
     if (!hover || hover.kind !== 'sample') return []
-    return visibleServices
-      .map((service) => {
-        const sample = samplesByService.get(service.serviceId)?.get(hover.timestamp)
-        const pair = sample ? metricValuePair(sample, metric) : { positive: null, negative: null }
+    const node = nodeValuesByX.get(hover.timestamp)
+    return stackedServices
+      .map((service, index) => {
         return {
           service,
           colorIndex: services.findIndex((item) => item.serviceId === service.serviceId),
-          positive: pair.positive,
-          negative: pair.negative,
+          positive: node?.positiveValues[index] ?? null,
+          negative: node?.negativeValues[index] ?? null,
         }
       })
       .sort((left, right) => {
@@ -656,31 +819,32 @@ export function StackResourceStackedChart(props: {
         const rightValue = Math.max(right.positive ?? 0, Math.abs(right.negative ?? 0))
         return rightValue - leftValue
       })
-  }, [hover, metric, samplesByService, services, visibleServices])
+  }, [hover, nodeValuesByX, services, stackedServices])
 
   const hoverTotals = useMemo(() => {
-    let positive = 0
-    let negative = 0
-    let hasPositive = false
-    let hasNegative = false
-    for (const row of hoverRows) {
-      if (row.positive != null) {
-        positive += row.positive
-        hasPositive = true
-      }
-      if (row.negative != null) {
-        negative += row.negative
-        hasNegative = true
-      }
-    }
+    const node = hover?.kind === 'sample' ? nodeValuesByX.get(hover.timestamp) : undefined
     return {
-      positive: hasPositive ? positive : null,
-      negative: hasNegative ? negative : null,
+      positive: node?.completePositive ? node.totalPositive : null,
+      negative: node?.completeNegative ? node.totalNegative : null,
+      incompletePositive: Boolean(node && !node.completePositive),
+      incompleteNegative: Boolean(node && !node.completeNegative),
     }
-  }, [hoverRows])
+  }, [hover, nodeValuesByX])
 
   const zeroY = scale(domain.xMin, 0).y
   const sideLabel = metric === 'network' ? { positive: 'RX', negative: 'TX' } : { positive: 'Read', negative: 'Write' }
+  const hoverPositiveText =
+    hoverTotals.positive == null
+      ? hoverTotals.incompletePositive
+        ? '--（部分服务无数据）'
+        : '--'
+      : yFormatter(hoverTotals.positive)
+  const hoverNegativeText =
+    hoverTotals.negative == null
+      ? hoverTotals.incompleteNegative
+        ? '--（部分服务无数据）'
+        : '--'
+      : yFormatter(Math.abs(hoverTotals.negative))
 
   return (
     <div className="svcResourceChart stackResourceChart" data-stack-resource-chart={metric}>
@@ -802,8 +966,8 @@ export function StackResourceStackedChart(props: {
             {hover ? (
               <line
                 className="svcResourceHoverLine"
-                x1={hover.x}
-                x2={hover.x}
+                x1={hoverX ?? chartBox.left}
+                x2={hoverX ?? chartBox.left}
                 y1={chartBox.top}
                 y2={chartBox.top + chartBox.height}
               />
@@ -815,7 +979,10 @@ export function StackResourceStackedChart(props: {
               width={chartBox.width}
               height={chartBox.height}
               tabIndex={0}
-              aria-label="悬浮查看 Stack 资源详情"
+              aria-label="查看 Stack 资源详情；使用左右方向键浏览样本"
+              onBlur={() => setHover(null)}
+              onFocus={handleFocus}
+              onKeyDown={handleKeyDown}
               onPointerMove={handlePointerMove}
               onPointerLeave={() => setHover(null)}
             />
@@ -861,12 +1028,8 @@ export function StackResourceStackedChart(props: {
                       <span>Stack 总量</span>
                       <strong>
                         {bidirectional
-                          ? `${sideLabel.positive} ${hoverTotals.positive == null ? '--' : yFormatter(hoverTotals.positive)} · ${sideLabel.negative} ${
-                              hoverTotals.negative == null ? '--' : yFormatter(Math.abs(hoverTotals.negative))
-                            }`
-                          : hoverTotals.positive == null
-                            ? '--'
-                            : yFormatter(hoverTotals.positive)}
+                          ? `${sideLabel.positive} ${hoverPositiveText} · ${sideLabel.negative} ${hoverNegativeText}`
+                          : hoverPositiveText}
                       </strong>
                     </div>
                   </div>
@@ -923,8 +1086,9 @@ export function StackResourceStackedChart(props: {
       )}
       <div className="svcResourceLegend stackResourceLegend" aria-label="Stack 服务图例">
         {services.map((service, index) => {
+          const unavailable = unavailableServiceIds.has(service.serviceId)
           const stale = staleServiceIds.has(service.serviceId)
-          const latest = stale ? null : serviceLatestSample(service)
+          const latest = stale || unavailable ? null : serviceLatestSample(service)
           const pair = latest ? metricValuePair(latest, metric) : { positive: null, negative: null }
           const color = STACK_CHART_COLORS[index % STACK_CHART_COLORS.length]
           const hidden = hiddenServiceIds.has(service.serviceId)

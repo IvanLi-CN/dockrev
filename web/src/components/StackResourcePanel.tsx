@@ -110,6 +110,7 @@ export function StackResourcePanel(props: {
     services,
     samples,
     historySamples,
+    liveOutages,
     historyLoading,
     historyLoaded,
     historyTrigger,
@@ -126,9 +127,9 @@ export function StackResourcePanel(props: {
   const [metricTab, setMetricTab] = useState<StackChartMetric>('cpu')
   const [hiddenServiceIds, setHiddenServiceIds] = useState<Set<string>>(() => new Set())
   const isAggregatedWindow = windowKey === '7d' || windowKey === '30d'
-  const latestSample = samples.length ? samples[samples.length - 1] : null
+  const latestSample = summary.aggregate ?? (samples.length ? samples[samples.length - 1] : null)
   const stale = summary.stale
-  const currentSample = stale || missing || monitorDisabled || !summary.aggregate ? null : latestSample
+  const currentSample = stale || missing || monitorDisabled || !summary.aggregate ? null : summary.aggregate
   const summaryAggregate = stale || missing || monitorDisabled ? null : summary.aggregate
   const factsVisible = !missing && !monitorDisabled
 
@@ -460,10 +461,12 @@ export function StackResourcePanel(props: {
                 emptyText="当前窗口暂无可展示的 Stack 监控数据"
                 hiddenServiceIds={hiddenServiceIds}
                 historySamples={historySamples}
+                liveOutages={liveOutages}
                 metric={metricTab}
                 onToggleService={toggleService}
                 services={services}
                 staleServiceIds={summary.staleServiceIds}
+                unavailableServiceIds={summary.unavailableServiceIds}
                 windowKey={windowKey}
                 yFormatter={yFormatter}
               />

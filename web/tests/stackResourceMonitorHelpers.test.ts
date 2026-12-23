@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { ServiceResourceSample } from '../src/api'
 import {
+  aggregateLatestStackSamples,
   aggregateStackSamples,
   ensureSeriesRates,
   latestSampleByService,
@@ -127,6 +128,46 @@ describe('stack resource monitor helpers', () => {
     })
   })
 
+  test('aggregates latest per-service samples across staggered timestamps', () => {
+    const services = [
+      {
+        serviceId: 'web',
+        serviceName: 'web',
+        samples: [
+          sample('2026-01-01T00:00:00.000Z', {
+            cpuPercent: 70,
+            memUsedBytes: 100,
+            memLimitBytes: 0,
+            containerCount: 1,
+          }),
+        ],
+      },
+      {
+        serviceId: 'worker',
+        serviceName: 'worker',
+        samples: [
+          sample('2026-01-01T00:00:01.000Z', {
+            cpuPercent: 45,
+            memUsedBytes: 50,
+            memLimitBytes: 100,
+            containerCount: 2,
+          }),
+        ],
+      },
+    ]
+    const aggregate = aggregateLatestStackSamples(services)
+    expect(aggregate).toMatchObject({
+      sampledAt: '2026-01-01T00:00:01.000Z',
+      cpuPercent: 115,
+      memUsedBytes: 150,
+      memLimitBytes: 100,
+      containerCount: 3,
+    })
+    const webOnly = aggregateLatestStackSamples(services, new Set(['worker']))
+    expect(webOnly?.cpuPercent).toBe(70)
+    expect(webOnly?.memLimitBytes).toBeUndefined()
+  })
+
   test('computes per-series rates only from increasing counters', () => {
     const samples = ensureSeriesRates([
       sample('2026-01-01T00:00:00.000Z', { netRxBytes: 1000, netTxBytes: 2000, blockReadBytes: 300, blockWriteBytes: 400 }),
@@ -176,6 +217,34 @@ describe('stack resource monitor helpers', () => {
     expect(merged[0]?.samples[1]?.netRxRateBps).toBe(10)
     expect(merged[1]?.samples).toHaveLength(1)
     expect(trimStackSamples(base[0]!.samples, 1, now)).toEqual([])
+  })
+
+  test('computes rates from pre-cutoff samples consistently for batched and single incoming samples', () => {
+    const now = Date.now()
+    const oldAt = new Date(now - 10_000).toISOString()
+    const firstAt = new Date(now - 4_000).toISOString()
+    const secondAt = new Date(now - 3_000).toISOString()
+    const existing = [
+      {
+        serviceId: 'web',
+        serviceName: 'web',
+        samples: [sample(oldAt, { netRxBytes: 1000 })],
+      },
+    ]
+    const firstEntry = {
+      serviceId: 'web',
+      serviceName: 'web',
+      sample: sample(firstAt, { netRxBytes: 1500 }),
+    }
+    const secondEntry = {
+      serviceId: 'web',
+      serviceName: 'web',
+      sample: sample(secondAt, { netRxBytes: 1700 }),
+    }
+    const batched = mergeIncomingSamplesIntoSeries(existing, [firstEntry, secondEntry], 5)
+    const single = mergeIncomingSamplesIntoSeries(existing, [firstEntry], 5)
+    expect(batched[0]?.samples[0]?.netRxRateBps).toBeCloseTo(500 / 6, 5)
+    expect(single[0]?.samples[0]?.netRxRateBps).toBeCloseTo(500 / 6, 5)
   })
 
   test('downsamples aggregated windows on a shared timestamp grid', () => {

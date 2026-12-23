@@ -793,6 +793,9 @@ export function installDockrevMockApi(
       const body = typeof init?.body === 'string' ? init.body : ''
       const parsed = body ? (JSON.parse(body) as StackSettings) : null
       if (parsed) f.stackSettingsById[id] = parsed
+      const dbg = globalThis.__DOCKREV_MOCK_DEBUG__ ?? (globalThis.__DOCKREV_MOCK_DEBUG__ = makeMockDebug())
+      dbg.stackSettingsPutCalls += 1
+      dbg.lastStackSettingsPut = { stackId: id, settings: parsed }
       return json({ ok: true })
     }
     if (method === 'GET' && urlPath.startsWith('/api/stacks/')) {

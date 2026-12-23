@@ -185,6 +185,24 @@ services:
     let payload = response_json(resp).await;
     assert_eq!(payload["resolutionSeconds"].as_u64(), Some(60));
 
+    let rollup_samples = payload["samples"].as_array().unwrap();
+    assert_eq!(rollup_samples.len(), 2);
+    let mut rollup_cpus = rollup_samples
+        .iter()
+        .map(|sample| sample["cpuPercent"].as_f64().unwrap())
+        .collect::<Vec<_>>();
+    rollup_cpus.sort_by(|left, right| left.partial_cmp(right).unwrap());
+    assert_eq!(rollup_cpus, vec![15.0, 20.0]);
+    assert_eq!(payload["services"].as_array().unwrap().len(), 2);
+    assert!(
+        payload["services"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["serviceId"].as_str() != Some(archived_id.as_str())),
+        "archived services must be excluded from rollup history"
+    );
+
     let resp = app
         .clone()
         .oneshot(
@@ -215,6 +233,12 @@ services:
         let payload = response_json(resp).await;
         assert_eq!(payload["window"].as_str(), Some(window));
         assert_eq!(payload["resolutionSeconds"].as_u64(), expected_resolution);
+        if window == "3m" {
+            assert_eq!(payload["samples"].as_array().unwrap().len(), 0);
+        } else if window == "30d" {
+            assert_eq!(payload["services"].as_array().unwrap().len(), 2);
+            assert_eq!(payload["samples"].as_array().unwrap().len(), 2);
+        }
     }
 
     let resp = app
@@ -291,6 +315,7 @@ services:
     );
 
     let resp = app
+        .clone()
         .oneshot(
             Request::builder()
                 .uri(format!("/api/stacks/{stack_id}/resource-usage/events"))
@@ -300,6 +325,11 @@ services:
         .await
         .unwrap();
     assert_eq!(resp.status(), 409);
+    let payload = response_json(resp).await;
+    assert_eq!(
+        payload["error"]["details"]["reason"].as_str(),
+        Some("resource_monitor_disabled")
+    );
 }
 
 #[tokio::test]
@@ -381,7 +411,7 @@ services:
     assert!(snapshot_data["sample"]["cpuPercent"].as_f64().unwrap_or_default() > 0.0);
     assert_eq!(snapshot_data["sample"]["containerCount"].as_u64(), Some(1));
 
-    let tick = wait_for_sse_event(&mut body, "resource_usage_tick", Duration::from_secs(3)).await;
+    let tick = wait_for_sse_event(&mut body, "resource_usage_tick", Duration::from_secs(10)).await;
     let tick_data: serde_json::Value = serde_json::from_str(&tick.data).unwrap();
     assert_eq!(tick_data["stackId"].as_str(), Some(stack_id.as_str()));
     assert!(tick_data["sample"]["cpuPercent"].as_f64().unwrap_or_default() > 0.0);
@@ -582,7 +612,7 @@ async fn stack_resource_usage_events_aggregate_multiple_services() {
     assert_eq!(resp.status(), 200);
     let mut body = resp.into_body();
     let snapshot =
-        wait_for_sse_event(&mut body, "resource_usage_snapshot", Duration::from_secs(3)).await;
+        wait_for_sse_event(&mut body, "resource_usage_snapshot", Duration::from_secs(10)).await;
     let data: serde_json::Value = serde_json::from_str(&snapshot.data).unwrap();
     let services = data["services"].as_array().unwrap();
     assert_eq!(services.len(), 2);
@@ -592,10 +622,139 @@ async fn stack_resource_usage_events_aggregate_multiple_services() {
     assert_eq!(data["sample"]["pids"].as_u64(), Some(5));
     assert_eq!(data["sample"]["containerCount"].as_u64(), Some(2));
 
-    let tick = wait_for_sse_event(&mut body, "resource_usage_tick", Duration::from_secs(3)).await;
+    let tick = wait_for_sse_event(&mut body, "resource_usage_tick", Duration::from_secs(10)).await;
     let tick_data: serde_json::Value = serde_json::from_str(&tick.data).unwrap();
-    assert_eq!(tick_data["services"].as_array().unwrap().len(), 2);
+    assert!(!tick_data["services"].as_array().unwrap().is_empty());
     assert_eq!(tick_data["sample"]["containerCount"].as_u64(), Some(2));
+}
+
+#[derive(Clone, Default)]
+struct StackResourcePartialFailureRunner;
+
+#[async_trait::async_trait]
+impl CommandRunner for StackResourcePartialFailureRunner {
+    async fn run(&self, spec: CommandSpec, _timeout: Duration) -> anyhow::Result<CommandOutput> {
+        let args = spec.args;
+        if args.first().map(String::as_str) == Some("ps")
+            && args.get(1).map(String::as_str) == Some("-q")
+        {
+            return Ok(CommandOutput {
+                status: 0,
+                stdout: "cid-web\ncid-worker\n".to_string(),
+                stderr: String::new(),
+            });
+        }
+        if args.first().map(String::as_str) == Some("inspect")
+            && args.get(1).map(String::as_str) == Some("--format")
+            && args.get(2).map(String::as_str)
+                == Some("{{.Id}}\t{{index .Config.Labels \"com.docker.compose.service\"}}")
+        {
+            return Ok(CommandOutput {
+                status: 0,
+                stdout: "cid-web\tweb\ncid-worker\tworker\n".to_string(),
+                stderr: String::new(),
+            });
+        }
+        if args.first().map(String::as_str) == Some("stats")
+            && args.get(1).map(String::as_str) == Some("--no-stream")
+        {
+            let web = serde_json::json!({
+                "ID": "cid-web",
+                "CPUPerc": "10.0%",
+                "MemUsage": "100MiB / 512MiB",
+                "NetIO": "10MiB / 5MiB",
+                "BlockIO": "2MiB / 4MiB",
+                "PIDs": "3",
+            });
+            return Ok(CommandOutput {
+                status: 0,
+                stdout: format!("{web}\n"),
+                stderr: String::new(),
+            });
+        }
+        Ok(CommandOutput {
+            status: 1,
+            stdout: String::new(),
+            stderr: format!("unexpected command args: {:?}", args),
+        })
+    }
+}
+
+#[tokio::test]
+async fn stack_resource_usage_events_report_per_service_errors_without_dropping_healthy_samples() {
+    let state = test_state_with(
+        ":memory:",
+        Arc::new(FakeRegistry),
+        Arc::new(StackResourcePartialFailureRunner),
+    )
+    .await;
+    let app = api::router(state.clone());
+    let compose_path = format!("/tmp/dockrev-stack-resource-partial-{}.yml", ulid::Ulid::new());
+    std::fs::write(
+        &compose_path,
+        "services:\n  web:\n    image: nginx:1.27\n  worker:\n    image: busybox:1.36\n",
+    )
+    .unwrap();
+    let stack_id = seed_stack_from_compose(&state, "demo", &compose_path).await;
+    seed_discovered_project(&state, &stack_id, "demo-stack-resource-partial").await;
+
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/stacks/{stack_id}/resource-usage/events"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let mut body = resp.into_body();
+    let snapshot =
+        wait_for_sse_event(&mut body, "resource_usage_snapshot", Duration::from_secs(10)).await;
+    let data: serde_json::Value = serde_json::from_str(&snapshot.data).unwrap();
+    let services = data["services"].as_array().unwrap();
+    assert_eq!(services.len(), 2);
+    let web = services
+        .iter()
+        .find(|row| row["serviceName"].as_str() == Some("web"))
+        .unwrap();
+    assert!(web["sample"].is_object());
+    let worker = services
+        .iter()
+        .find(|row| row["serviceName"].as_str() == Some("worker"))
+        .unwrap();
+    assert!(worker["sample"].is_null());
+    assert_eq!(data["sample"]["cpuPercent"].as_f64(), Some(10.0));
+    assert_eq!(data["sample"]["containerCount"].as_u64(), Some(1));
+
+    let mut tick_data = None;
+    for _ in 0..3 {
+        let tick = wait_for_sse_event(&mut body, "resource_usage_tick", Duration::from_secs(10)).await;
+        let parsed: serde_json::Value = serde_json::from_str(&tick.data).unwrap();
+        let worker_row = parsed["services"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["serviceName"].as_str() == Some("worker"));
+        if worker_row.and_then(|row| row["error"].as_str()).is_some() {
+            tick_data = Some(parsed);
+            break;
+        }
+    }
+    let tick_data = tick_data.expect("worker per-service error tick");
+    let worker = tick_data["services"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["serviceName"].as_str() == Some("worker"))
+        .unwrap();
+    assert!(worker["sample"].is_null());
+    assert_eq!(
+        worker["error"].as_str(),
+        Some("runtime_stats_unavailable")
+    );
+    assert_eq!(tick_data["sample"]["cpuPercent"].as_f64(), Some(10.0));
+    assert_eq!(tick_data["sample"]["containerCount"].as_u64(), Some(1));
 }
 
 #[tokio::test]

@@ -65,6 +65,17 @@ function pageHasNoHorizontalOverflow(doc: Document): boolean {
   return doc.documentElement.scrollWidth <= doc.documentElement.clientWidth + 1;
 }
 
+function isVisuallyHidden(element: HTMLElement | null): boolean {
+  if (!element) return false;
+  const style = getComputedStyle(element);
+  return (
+    style.position === "absolute" &&
+    style.width === "1px" &&
+    style.height === "1px" &&
+    style.overflow === "hidden"
+  );
+}
+
 function findStackTab(root: ParentNode, section: StackDetailSection): HTMLButtonElement | null {
   return root.querySelector<HTMLButtonElement>(`[data-stack-detail-tab="${section}"]`);
 }
@@ -247,7 +258,7 @@ export const ServicesStale: Story = {
   },
 };
 
-export const ServicesPerServiceStale: Story = {
+export const ServicesPerServiceUnavailable: Story = {
   parameters: { dockrevApiScenario: "stack-detail-resource-monitor-mixed-stale" },
   render: render("stack-prod"),
   play: async ({ canvasElement }) => {
@@ -263,7 +274,11 @@ export const ServicesPerServiceStale: Story = {
     );
     expectStory(
       Boolean(staleMemory) && normalizeText(staleMemory?.textContent) === "--",
-      "a stale service memory sample should not be shown as current",
+      "a service without a current sample should not show memory as current",
+    );
+    expectStory(
+      normalizeText(canvasElement.textContent).includes("部分服务暂无样本"),
+      "mixed unavailable services should explain the missing sample in the footer",
     );
   },
 };
@@ -327,6 +342,10 @@ export const MonitoringTab: Story = {
     await waitForCondition(() => normalizeText(canvasElement.textContent).includes("资源监控"));
     await waitForCondition(() => Boolean(canvasElement.querySelector(".stackResourceChartSvg")));
     await waitForCondition(() => chartFillsContainer(canvasElement));
+    expectStory(
+      canvasElement.querySelector(".stackResourceCard")?.getAttribute("data-resource-window") === "1h",
+      "monitoring tab should default to the 1h window",
+    );
     await waitForCondition(() => (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageHistoryCalls ?? 0) > 0);
     await waitForCondition(() => (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) === 1);
     expectStory(currentRoutePathname() === "/services/stack-prod/monitoring", "monitoring route should be direct-linkable");
@@ -433,6 +452,9 @@ export const MonitoringTab: Story = {
     const beforeReenter = globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0;
     await activateStackTab(canvasElement, "monitoring");
     await waitForCondition(() => currentRoutePathname() === "/services/stack-prod/monitoring");
+    await waitForCondition(
+      () => canvasElement.querySelector(".stackResourceCard")?.getAttribute("data-resource-window") === "7d",
+    );
     await waitForCondition(() => (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) > beforeReenter);
   },
 };
@@ -529,11 +551,11 @@ export const MonitoringStale: Story = {
   },
 };
 
-export const MonitoringMixedStale: Story = {
+export const MonitoringMixedUnavailable: Story = {
   parameters: { dockrevApiScenario: "stack-detail-resource-monitor-mixed-stale" },
   render: render("stack-prod", "monitoring"),
   play: async ({ canvasElement }) => {
-    await waitForCondition(() => normalizeText(canvasElement.textContent).includes("有数据 2 · 无数据 0 · 过期 1"));
+    await waitForCondition(() => normalizeText(canvasElement.textContent).includes("有数据 2 · 无数据 1"));
     const statValues = Array.from(canvasElement.querySelectorAll(".svcResourceStatValue")).map((node) =>
       normalizeText(node.textContent),
     );
@@ -541,10 +563,10 @@ export const MonitoringMixedStale: Story = {
     const workerLegend = Array.from(canvasElement.querySelectorAll<HTMLButtonElement>(".stackResourceLegendItem")).find(
       (button) => normalizeText(button.textContent).includes("worker"),
     );
-    expectStory(Boolean(workerLegend), "stale service should remain in the legend");
+    expectStory(Boolean(workerLegend), "unavailable service should remain in the legend");
     expectStory(
       normalizeText(workerLegend?.querySelector(".svcResourceLegendValue")?.textContent) === "--",
-      "stale service legend value should not be shown as current",
+      "unavailable service legend value should not be shown as current",
     );
   },
 };
@@ -563,6 +585,15 @@ export const MonitoringGap: Story = {
   render: render("stack-prod", "monitoring"),
   play: async ({ canvasElement }) => {
     await waitForCondition(() => Boolean(canvasElement.querySelector(".svcResourceGapWarning")));
+  },
+};
+
+export const MonitoringStreamError: Story = {
+  parameters: { dockrevApiScenario: "stack-detail-resource-monitor-stream-error" },
+  render: render("stack-prod", "monitoring"),
+  play: async ({ canvasElement }) => {
+    await waitForCondition(() => normalizeText(canvasElement.textContent).includes("runtime_stats_unavailable"));
+    await waitForCondition(() => normalizeText(canvasElement.textContent).includes("有数据 0 · 无数据 3"));
   },
 };
 
@@ -633,10 +664,21 @@ export const SettingsPolicySave: Story = {
     settingsTrigger.click();
     await waitForCondition(() => drawerText(doc).includes("自动更新策略"));
     const beforeSave = globalThis.__DOCKREV_MOCK_DEBUG__?.stackDetailCalls ?? 0;
+    const beforePut = globalThis.__DOCKREV_MOCK_DEBUG__?.stackSettingsPutCalls ?? 0;
     const saveButton = findButton(doc.body, "保存策略");
     expectStory(saveButton, "stack policy save button missing");
     await userEvent.click(saveButton);
     await waitForCondition(() => (globalThis.__DOCKREV_MOCK_DEBUG__?.stackDetailCalls ?? 0) > beforeSave);
+    await waitForCondition(
+      () => (globalThis.__DOCKREV_MOCK_DEBUG__?.stackSettingsPutCalls ?? 0) > beforePut,
+    );
+    const lastPut = globalThis.__DOCKREV_MOCK_DEBUG__?.lastStackSettingsPut;
+    expectStory(lastPut?.stackId === "stack-prod", "stack policy save should target the current stack");
+    expectStory(
+      (lastPut?.settings as { autoUpdatePolicy?: { mode?: string; enabled?: boolean } } | null)?.autoUpdatePolicy
+        ?.mode === "override",
+      "stack policy save should persist the override policy",
+    );
     expectStory(drawerText(doc).includes("保存策略"), "stack policy drawer should remain available after save");
   },
 };
@@ -648,6 +690,14 @@ export const SettingsArchivedStack: Story = {
     await waitForCondition(() => normalizeText(canvasElement.textContent).includes("归档期间不参与自动更新，恢复后生效"));
     expectStory(Boolean(findButton(canvasElement, "恢复归档")), "archived stack settings should offer restore");
     expectStory(normalizeText(canvasElement.textContent).includes("自动更新结果"), "archived stack policy remains visible");
+    const trigger = canvasElement.querySelector<HTMLButtonElement>(".autoPolicyResultCard .autoPolicyResultActions button");
+    expectStory(Boolean(trigger) && !trigger!.disabled, "archived stack policy should remain editable");
+    trigger?.click();
+    const doc = canvasElement.ownerDocument;
+    await waitForCondition(() => drawerText(doc).includes("自动更新策略"));
+    const saveButton = findButton(doc.body, "保存策略");
+    expectStory(Boolean(saveButton) && !saveButton!.disabled, "archived stack policy save should be enabled");
+    await userEvent.keyboard("{Escape}");
   },
 };
 
@@ -851,8 +901,8 @@ export const MobileServicesLayout: Story = {
     const table = canvasElement.querySelector<HTMLElement>(".stackServicesTable");
     expectStory(Boolean(table) && table!.scrollWidth <= table!.clientWidth + 1, "mobile service cards should not require horizontal scrolling");
     expectStory(
-      getComputedStyle(canvasElement.querySelector(".stackServicesHeader")!).display === "none",
-      "mobile service list should hide the desktop table header",
+      isVisuallyHidden(canvasElement.querySelector<HTMLElement>(".stackServicesHeader")),
+      "mobile service list should visually hide the desktop table header",
     );
     expectStory(
       getComputedStyle(canvasElement.querySelector(".stackServicesTable .stackServiceRow")!).display === "grid",
@@ -930,8 +980,8 @@ export const NarrowServicesLayout: Story = {
     const table = canvasElement.querySelector<HTMLElement>(".stackServicesTable");
     expectStory(Boolean(table) && table!.scrollWidth <= table!.clientWidth + 1, "narrow service cards should not require horizontal scrolling");
     expectStory(
-      getComputedStyle(canvasElement.querySelector(".stackServicesHeader")!).display === "none",
-      "narrow service list should hide the desktop table header",
+      isVisuallyHidden(canvasElement.querySelector<HTMLElement>(".stackServicesHeader")),
+      "narrow service list should visually hide the desktop table header",
     );
     expectStory(
       getComputedStyle(canvasElement.querySelector(".stackServicesTable .stackServiceRow")!).display === "grid",
@@ -952,7 +1002,7 @@ export const IntermediateServicesLayout: Story = {
     expectStory(tabsStaySingleLine(canvasElement), "intermediate stack tabs should stay single-line");
     expectStory(pageHasNoHorizontalOverflow(doc), "intermediate services layout should not overflow horizontally");
     expectStory(
-      getComputedStyle(canvasElement.querySelector(".stackServicesHeader")!).display === "none",
+      isVisuallyHidden(canvasElement.querySelector<HTMLElement>(".stackServicesHeader")),
       "intermediate service list should use the card layout before the grid minimum width",
     );
     expectStory(
@@ -974,7 +1024,7 @@ export const BoundaryServicesLayout: Story = {
     expectStory(tabsStaySingleLine(canvasElement), "boundary stack tabs should stay single-line");
     expectStory(pageHasNoHorizontalOverflow(doc), "boundary services layout should not overflow horizontally");
     expectStory(
-      getComputedStyle(canvasElement.querySelector(".stackServicesHeader")!).display === "none",
+      isVisuallyHidden(canvasElement.querySelector<HTMLElement>(".stackServicesHeader")),
       "960px service list should use the card layout",
     );
     expectStory(

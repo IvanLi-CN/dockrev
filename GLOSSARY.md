@@ -56,7 +56,7 @@ _Avoid_: 资源存在、运行状态、用户归档状态
 **Stack 详情页（stack detail page）**：一个 **Stack** 的运维工作区，由**服务**、**监控**、**设置**三个分区组成，默认进入**服务**分区。
 _Avoid_: 堆栈详情页、Stack 主页
 
-**Stack 资源占用（stack resource usage）**：一个 **Stack** 内各未归档 **Service** 在某一采样时刻的容器资源样本（多副本按 `containerCount` 合并）之和；当前摘要取最近对齐样本之和；没有样本的 Service 不计为 0，已归档 Service 不计入。
+**Stack 资源占用（stack resource usage）**：一个 **Stack** 内各未归档 **Service** 的容器资源样本（多副本按 `containerCount` 合并）之和；历史序列按采样时刻对齐，当前摘要取各服务最新可用样本之和（以摘要时间对齐）；没有样本的 Service 不计为 0，已归档 Service 不计入。
 _Avoid_: 主机资源占用、节点资源占用、Stack 容量
 
 **Stack 资源堆叠图（stack resource stacked chart）**：按指标拆分的堆叠面积图，每一层是一个 **Service**，各层之和表示该 **Stack** 在该指标上的**Stack 资源占用**。

@@ -10,6 +10,12 @@ export type StackServiceSampleEntry = {
   sample: ServiceResourceSample
 }
 
+export type StackServiceOutage = {
+  serviceId: string
+  start: number
+  end: number
+}
+
 function parseTs(value: string | null | undefined): number | null {
   if (!value) return null
   const ts = Date.parse(value)
@@ -242,7 +248,10 @@ function mergeSortedSamples(
     if (existingTs != null && (incomingTs == null || existingTs < incomingTs)) {
       const sample = existing[existingIndex]!
       existingIndex += 1
-      if (existingTs < cutoff) continue
+      if (existingTs < cutoff) {
+        previous = sample
+        continue
+      }
       out.push(sample)
       previous = sample
       continue
@@ -250,7 +259,10 @@ function mergeSortedSamples(
     if (incomingTs != null && (existingTs == null || incomingTs < existingTs)) {
       const entry = incoming[incomingIndex]![1]
       incomingIndex += 1
-      if (incomingTs < cutoff) continue
+      if (incomingTs < cutoff) {
+        previous = entry.sample
+        continue
+      }
       const nextSample = fillSampleRates(previous, entry.sample)
       out.push(nextSample)
       previous = nextSample
@@ -260,7 +272,10 @@ function mergeSortedSamples(
     const entry = incoming[incomingIndex]![1]
     existingIndex += 1
     incomingIndex += 1
-    if (incomingTs < cutoff) continue
+    if (incomingTs < cutoff) {
+      previous = entry.sample
+      continue
+    }
     const nextSample = fillSampleRates(previous, entry.sample)
     out.push(nextSample)
     previous = nextSample
@@ -349,6 +364,25 @@ export function aggregateStackSamples(
   return Array.from(byTime.entries())
     .sort(([left], [right]) => left - right)
     .map(([, bucket]) => aggregateResourceSamples(bucket.sampledAt, bucket.samples))
+}
+
+export function aggregateLatestStackSamples(
+  services: StackMonitoringServiceSeries[],
+  excludedIds?: ReadonlySet<string>,
+): ServiceResourceSample | null {
+  const latestSamples: ServiceResourceSample[] = []
+  let latestTs = Number.NEGATIVE_INFINITY
+  for (const service of services) {
+    if (excludedIds?.has(service.serviceId)) continue
+    const latest = service.samples[service.samples.length - 1]
+    if (!latest) continue
+    const ts = parseTs(latest.sampledAt)
+    if (ts == null) continue
+    latestSamples.push(latest)
+    if (ts > latestTs) latestTs = ts
+  }
+  if (!latestSamples.length || !Number.isFinite(latestTs)) return null
+  return aggregateResourceSamples(new Date(latestTs).toISOString(), latestSamples)
 }
 
 export function latestSampleByService(

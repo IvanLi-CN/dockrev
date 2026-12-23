@@ -11,7 +11,7 @@
 ## Terms and Interfaces
 
 - `Stack 详情页（stack detail page）`: 一个 **Stack** 的运维工作区，由**服务**、**监控**、**设置**三个分区组成，默认进入**服务**分区。
-- `Stack 资源占用（stack resource usage）`: 一个 **Stack** 内各未归档 **Service** 在某一采样时刻的容器资源样本（多副本按 `containerCount` 合并）之和；当前摘要取最近对齐样本之和；没有样本的 Service 不计为 0，已归档 Service 不计入。
+- `Stack 资源占用（stack resource usage）`: 一个 **Stack** 内各未归档 **Service** 的容器资源样本（多副本按 `containerCount` 合并）之和；历史序列按采样时刻对齐，当前摘要取各服务最新可用样本之和（以摘要时间对齐）；没有样本的 Service 不计为 0，已归档 Service 不计入。
 - `Stack 资源堆叠图（stack resource stacked chart）`: 按指标拆分的堆叠面积图，每一层是一个 **Service**，各层之和表示该 **Stack** 在该指标上的**Stack 资源占用**；双向指标共用一张带零轴与负半轴的堆叠图。
 - `双向资源指标（bidirectional resource metric）`: 同一指标包含方向相反的两类数据：网络为 RX（下载，正向）与 TX（上传，负向）；磁盘 I/O 为 Read（正向）与 Write（负向）。
 - `候选更新版本（candidate update version）`: 一个 **Service** 当前最新可更新候选所展示的版本：有解析版本时使用解析版本，否则使用候选 tag；它与已部署镜像版本是两个不同的展示值；同 tag 新 digest 更新时两者 tag 相同，仅 digest 不同。
@@ -88,11 +88,11 @@
 - Stack 生命周期动作（启动/停止/重启）MUST 继续保留在 topbar，不得移入 `设置` 分区。
 - `/services` 现有归档、恢复与永久删除入口 MUST 保留，不得迁移或移除。
 - 本主题 MUST NOT 新增 Stack 级 `autoRollback` 或备份默认策略及其 Service 继承语义。
-- 离线或只读状态下 `设置` 分区所有写操作 MUST 禁用并说明原因。
+- 离线只读快照状态下 `设置` 分区所有写操作 MUST 禁用并说明原因；归档 Stack 的自动更新策略编辑按 REQ-SDS-009 保留。
 
 ### REQ-SDS-008
 
-- Stack 资源占用 MUST 等于该 Stack 内各未归档 Service 在某一采样时刻的容器资源样本之和；当前摘要 MUST 取最近对齐样本之和；多副本 MUST 继续由 Service 样本的 `containerCount` 合并，不得按容器重复计数。
+- Stack 资源占用 MUST 等于该 Stack 内各未归档 Service 的容器资源样本之和；历史序列 MUST 按采样时刻对齐，当前摘要 MUST 取各服务最新可用样本之和（以摘要时间对齐）；多副本 MUST 继续由 Service 样本的 `containerCount` 合并，不得按容器重复计数。
 - 无样本、已停止或采样缺失的 Service MUST NOT 按 0 计入总量，也不得伪造堆叠面积；图表对应时段 MUST 留空或断线，摘要 MUST 标注无数据服务数。
 - 样本超过 stale 阈值（`2 × 采样周期`，至少 `60s`）MUST 标记为 stale，且 MUST NOT 当作当前值展示。
 - 全局资源监控关闭时，`监控` 分区 MUST 显示禁用态与前往系统设置的入口；`服务` 分区资源列 MUST 显示 `--`；两者均 MUST NOT 建立 SSE。

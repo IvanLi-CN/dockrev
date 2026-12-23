@@ -24,6 +24,48 @@ const STORIES_REQUIRING_PLAY_SUCCESS = [
   "components-notificationcenter--ghcr-read-before-navigation",
   "pages-cleanuppage--confirm-dialog-scrollable-latest-scan",
   "pages-servicespage--missing-stack-record-workflow",
+  "pages-stackdetailpage--services-tab",
+  "pages-stackdetailpage--services-no-update",
+  "pages-stackdetailpage--services-stale",
+  "pages-stackdetailpage--services-per-service-unavailable",
+  "pages-stackdetailpage--services-archived-excluded",
+  "pages-stackdetailpage--service-row-navigation",
+  "pages-stackdetailpage--recent-update-navigation",
+  "pages-stackdetailpage--monitoring-tab",
+  "pages-stackdetailpage--monitoring-evidence",
+  "pages-stackdetailpage--monitoring-visibility-lifecycle",
+  "pages-stackdetailpage--monitoring-disabled",
+  "pages-stackdetailpage--monitoring-empty",
+  "pages-stackdetailpage--monitoring-stale",
+  "pages-stackdetailpage--monitoring-mixed-unavailable",
+  "pages-stackdetailpage--monitoring-missing-service",
+  "pages-stackdetailpage--monitoring-gap",
+  "pages-stackdetailpage--monitoring-stream-error",
+  "pages-stackdetailpage--settings-policy-enabled",
+  "pages-stackdetailpage--settings-policy-disabled",
+  "pages-stackdetailpage--settings-policy-save",
+  "pages-stackdetailpage--settings-archived-stack",
+  "pages-stackdetailpage--settings-missing-stack",
+  "pages-stackdetailpage--missing-stack-monitoring",
+  "pages-stackdetailpage--missing-stack-services",
+  "pages-stackdetailpage--archived-stack-monitoring",
+  "pages-stackdetailpage--offline-services-snapshot",
+  "pages-stackdetailpage--offline-monitoring-snapshot",
+  "pages-stackdetailpage--offline-settings-snapshot",
+  "pages-stackdetailpage--offline-legacy-snapshot-ignored",
+  "pages-stackdetailpage--mobile-navigation",
+  "pages-stackdetailpage--mobile-services-layout",
+  "pages-stackdetailpage--mobile-monitoring-layout",
+  "pages-stackdetailpage--mobile-settings-layout",
+  "pages-stackdetailpage--narrow-services-layout",
+  "pages-stackdetailpage--intermediate-services-layout",
+  "pages-stackdetailpage--boundary-services-layout",
+  "pages-stackdetailpage--light-theme-monitoring",
+  "pages-stackdetailpage--lifecycle-running",
+  "pages-stackdetailpage--lifecycle-stopped",
+  "pages-stackdetailpage--lifecycle-unavailable",
+  "pages-stackdetailpage--lifecycle-active-job",
+  "pages-stackdetailpage--lifecycle-stop-confirmation",
 ];
 
 // Their play functions throw today, verified through the same channel. They were
@@ -615,6 +657,7 @@ async function assertStackDetailResponsiveStories({ baseUrl, browser }) {
   const cases = [
     { id: "pages-stackdetailpage--mobile-services-layout", viewport: { width: 393, height: 852 } },
     { id: "pages-stackdetailpage--mobile-monitoring-layout", viewport: { width: 393, height: 852 }, expectsChart: true },
+    { id: "pages-stackdetailpage--mobile-settings-layout", viewport: { width: 393, height: 852 } },
     { id: "pages-stackdetailpage--mobile-navigation", viewport: { width: 393, height: 852 } },
     { id: "pages-stackdetailpage--narrow-services-layout", viewport: { width: 320, height: 852 } },
     { id: "pages-stackdetailpage--boundary-services-layout", viewport: { width: 960, height: 900 } },
@@ -641,7 +684,10 @@ async function assertStackDetailResponsiveStories({ baseUrl, browser }) {
             window.__DOCKREV_PLAY_ERRORS__.push(String(error?.message ?? error));
           });
           value?.channel?.on?.("unhandledErrorsWhilePlaying", (error) => {
-            window.__DOCKREV_PLAY_ERRORS__.push(String(error?.message ?? error?.name ?? error));
+            const message = Array.isArray(error)
+              ? error.map((item) => item?.message ?? item?.name ?? String(item)).join(" | ")
+              : String(error?.message ?? error?.name ?? error);
+            window.__DOCKREV_PLAY_ERRORS__.push(message);
           });
         },
       });
@@ -676,13 +722,35 @@ async function assertStackDetailResponsiveStories({ baseUrl, browser }) {
       if (pageErrors.length > 0) {
         throw new Error(String(pageErrors[0]));
       }
+      const hasPlay = await page.evaluate(async (storyId) => {
+        const store = window.__STORYBOOK_PREVIEW__?.storyStore;
+        if (!store?.loadStory) return null;
+        try {
+          const loaded = await store.loadStory({ storyId });
+          return typeof loaded?.playFunction === "function";
+        } catch {
+          return null;
+        }
+      }, testCase.id);
+      if (hasPlay !== true) {
+        throw new Error("responsive story exposes no play function");
+      }
       const layout = await page.evaluate(() => {
         const doc = document.documentElement;
         const tabs = Array.from(document.querySelectorAll("[data-stack-detail-tab]"));
-        const firstTabTop = tabs[0]?.getBoundingClientRect().top ?? 0;
-        const tabsSingleLine = tabs.length > 0 && tabs.every((tab) =>
-          Math.abs(tab.getBoundingClientRect().top - firstTabTop) <= 1,
-        );
+        const tabRects = tabs.map((tab) => {
+          const rect = tab.getBoundingClientRect();
+          return { top: rect.top, width: rect.width, height: rect.height };
+        });
+        const firstTabTop = tabRects[0]?.top ?? 0;
+        const tabsSingleLine =
+          tabRects.length === 3 &&
+          tabRects.every(
+            (rect) =>
+              rect.width > 0 &&
+              rect.height > 0 &&
+              Math.abs(rect.top - firstTabTop) <= 1,
+          );
         const svg = document.querySelector(".stackResourceChartSvg");
         const wrap = document.querySelector(".stackResourceChart");
         let chartFillsContainer = null;
@@ -704,6 +772,9 @@ async function assertStackDetailResponsiveStories({ baseUrl, browser }) {
       });
       if (layout.documentOverflow > 1) {
         throw new Error(`Stack detail introduced horizontal overflow: ${JSON.stringify(layout)}`);
+      }
+      if (layout.tabsCount !== 3) {
+        throw new Error(`Stack detail should expose three tabs: ${JSON.stringify(layout)}`);
       }
       if (!layout.tabsSingleLine) {
         throw new Error(`Stack detail tabs wrapped onto multiple lines: ${JSON.stringify(layout)}`);
@@ -1118,7 +1189,10 @@ async function runSmoke({ baseUrl, storyIds, browser }) {
               window.__DOCKREV_PLAY_ERRORS__.push(String(error?.message ?? error));
             });
             value?.channel?.on?.("unhandledErrorsWhilePlaying", (error) => {
-              window.__DOCKREV_PLAY_ERRORS__.push(String(error?.message ?? error?.name ?? error));
+              const message = Array.isArray(error)
+                ? error.map((item) => item?.message ?? item?.name ?? String(item)).join(" | ")
+                : String(error?.message ?? error?.name ?? error);
+              window.__DOCKREV_PLAY_ERRORS__.push(message);
             });
           },
         });

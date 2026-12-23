@@ -47,6 +47,7 @@ function hasPolicyAction(policy: StackDetail['services'][number]['autoUpdate']):
 }
 
 const lifecycleReasonLabels: Record<string, string> = {
+  offline: '离线时无法读取运行状态',
   lifecycle_status_loading: '正在读取实时状态',
   lifecycle_status_unavailable: '暂时无法读取运行状态，请刷新后重试',
   partial_replicas_running: '仅部分服务正在运行，请先处理运行态异常',
@@ -126,6 +127,8 @@ export function StackDetailPage(props: {
     sectionRef.current = section
   }, [section])
   const { isOnline } = usePwaStatus()
+  const isOnlineRef = useRef(isOnline)
+  isOnlineRef.current = isOnline
   const deployCheckReport = useDeployCheckReport()
   const confirm = useConfirm()
   const snapshotKey = buildReadonlySnapshotKey('stack-detail', stackId)
@@ -439,6 +442,7 @@ export function StackDetailPage(props: {
 
   useEffect(() => {
     if (!isOnline) {
+      lifecycleStatusRequestIdRef.current += 1
       setLifecycleStatus({
         state: 'unknown',
         unavailableReason: 'offline',
@@ -447,6 +451,7 @@ export function StackDetailPage(props: {
       return
     }
     void refreshLifecycleStatus().catch(() => {
+      if (!isOnlineRef.current) return
       setLifecycleStatus((previous) => ({
         state: 'unknown',
         unavailableReason: 'lifecycle_status_unavailable',
@@ -468,6 +473,8 @@ export function StackDetailPage(props: {
 
   useEffect(() => {
     if (!stack || !liveDataCommitted || !settings) return
+    const monitoring = resourceMonitor.monitoringSnapshot ?? snapshotMonitoring
+    if (!monitoring && !resourceMonitor.panel.monitorDisabled && !stack.missing) return
     void writeReadonlySnapshot(
       snapshotKey,
       {
@@ -477,7 +484,7 @@ export function StackDetailPage(props: {
         stack,
         jobs,
         settings,
-        monitoring: resourceMonitor.monitoringSnapshot ?? snapshotMonitoring,
+        monitoring,
       },
       {
         staleAfterMs: STACK_DETAIL_SNAPSHOT_STALE_MS,
@@ -487,6 +494,7 @@ export function StackDetailPage(props: {
   }, [
     jobs,
     liveDataCommitted,
+    resourceMonitor.panel.monitorDisabled,
     resourceMonitor.monitoringSnapshot,
     settings,
     snapshotAnchorFetchedAt,
@@ -697,6 +705,7 @@ export function StackDetailPage(props: {
               services={stack.services}
               stackId={stack.id}
               stale={resourceMonitor.summary.stale}
+              staleServiceIds={resourceMonitor.summary.staleServiceIds}
               staleAfterSeconds={resourceMonitor.panel.staleAfterSeconds}
             />
             <AsyncDataRegion
