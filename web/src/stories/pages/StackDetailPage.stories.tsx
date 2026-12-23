@@ -276,6 +276,9 @@ export const ServicesPerServiceUnavailable: Story = {
       Boolean(staleMemory) && normalizeText(staleMemory?.textContent) === "--",
       "a service without a current sample should not show memory as current",
     );
+    await waitForCondition(() =>
+      normalizeText(canvasElement.textContent).includes("部分服务暂无样本"),
+    );
     expectStory(
       normalizeText(canvasElement.textContent).includes("部分服务暂无样本"),
       "mixed unavailable services should explain the missing sample in the footer",
