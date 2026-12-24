@@ -211,12 +211,62 @@ describe('stack resource monitor helpers', () => {
         },
       ],
       3600,
+      now,
     )
     expect(merged.map((item) => item.serviceId)).toEqual(['web', 'worker'])
     expect(merged[0]?.samples.map((item) => item.cpuPercent)).toEqual([12, 20])
     expect(merged[0]?.samples[1]?.netRxRateBps).toBe(10)
     expect(merged[1]?.samples).toHaveLength(1)
     expect(trimStackSamples(base[0]!.samples, 1, now)).toEqual([])
+
+    const trimmed = mergeIncomingSamplesIntoSeries(
+      [
+        {
+          serviceId: 'web',
+          serviceName: 'web',
+          samples: [
+            sample(new Date(now - 120_000).toISOString(), { cpuPercent: 1 }),
+            sample(new Date(now - 60_000).toISOString(), { cpuPercent: 2 }),
+          ],
+        },
+      ],
+      [
+        {
+          serviceId: 'web',
+          serviceName: 'web',
+          sample: sample(new Date(now - 30_000).toISOString(), { cpuPercent: 3 }),
+        },
+      ],
+      90,
+      now,
+    )
+    expect(trimmed[0]?.samples.map((item) => item.cpuPercent)).toEqual([2, 3])
+    const boundary = mergeIncomingSamplesIntoSeries(
+      [
+        {
+          serviceId: 'web',
+          serviceName: 'web',
+          samples: [sample(new Date(now - 90_000).toISOString(), { cpuPercent: 4 })],
+        },
+      ],
+      [],
+      90,
+      now,
+    )
+    expect(boundary[0]?.samples).toHaveLength(1)
+    const oldIncoming = mergeIncomingSamplesIntoSeries(
+      [],
+      [
+        {
+          serviceId: 'web',
+          serviceName: 'web',
+          sample: sample(new Date(now - 120_000).toISOString(), { cpuPercent: 5 }),
+        },
+      ],
+      90,
+      now,
+    )
+    expect(oldIncoming[0]?.samples).toEqual([])
   })
 
   test('computes rates from pre-cutoff samples consistently for batched and single incoming samples', () => {
@@ -241,10 +291,36 @@ describe('stack resource monitor helpers', () => {
       serviceName: 'web',
       sample: sample(secondAt, { netRxBytes: 1700 }),
     }
-    const batched = mergeIncomingSamplesIntoSeries(existing, [firstEntry, secondEntry], 5)
-    const single = mergeIncomingSamplesIntoSeries(existing, [firstEntry], 5)
+    const batched = mergeIncomingSamplesIntoSeries(existing, [firstEntry, secondEntry], 5, now)
+    const single = mergeIncomingSamplesIntoSeries(existing, [firstEntry], 5, now)
     expect(batched[0]?.samples[0]?.netRxRateBps).toBeCloseTo(500 / 6, 5)
     expect(single[0]?.samples[0]?.netRxRateBps).toBeCloseTo(500 / 6, 5)
+  })
+
+  test('fills rates on retained existing samples when an earlier sample is inserted', () => {
+    const now = Date.UTC(2026, 0, 1, 0, 0, 0)
+    const earlier = new Date(now - 60_000).toISOString()
+    const later = new Date(now - 30_000).toISOString()
+    const merged = mergeIncomingSamplesIntoSeries(
+      [
+        {
+          serviceId: 'web',
+          serviceName: 'web',
+          samples: [sample(later, { netRxBytes: 1600 })],
+        },
+      ],
+      [
+        {
+          serviceId: 'web',
+          serviceName: 'web',
+          sample: sample(earlier, { netRxBytes: 1000 }),
+        },
+      ],
+      3600,
+      now,
+    )
+    expect(merged[0]?.samples).toHaveLength(2)
+    expect(merged[0]?.samples[1]?.netRxRateBps).toBe(20)
   })
 
   test('downsamples aggregated windows on a shared timestamp grid', () => {

@@ -49,6 +49,7 @@ const STORIES_REQUIRING_PLAY_SUCCESS = [
   "pages-stackdetailpage--missing-stack-monitoring",
   "pages-stackdetailpage--missing-stack-services",
   "pages-stackdetailpage--archived-stack-monitoring",
+  "pages-stackdetailpage--archived-stack-services",
   "pages-stackdetailpage--offline-services-snapshot",
   "pages-stackdetailpage--offline-monitoring-snapshot",
   "pages-stackdetailpage--offline-settings-snapshot",
@@ -3866,6 +3867,7 @@ async function main() {
             storyIds: selectedStoryIds,
             browser,
           });
+          if (smokeOnly) await assertStackDetailResponsiveStories({ baseUrl: targetUrl, browser });
         }
         if (interactiveOnly || splitActionHoverOnly) {
           await writeSmokeCoverage({ baselineStoryIds: storyIds, selectedStoryIds: [], mode: "global" });
@@ -3929,6 +3931,7 @@ async function main() {
             storyIds: selectedStoryIds,
             browser,
           });
+          if (smokeOnly) await assertStackDetailResponsiveStories({ baseUrl: localUrl, browser });
         }
         if (interactiveOnly || splitActionHoverOnly) {
           await writeSmokeCoverage({ baselineStoryIds: storyIds, selectedStoryIds: [], mode: "global" });

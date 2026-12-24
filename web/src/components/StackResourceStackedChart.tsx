@@ -12,6 +12,7 @@ import type {
   StackMonitoringServiceSeries,
 } from '../api'
 import {
+  computeSampleCadence,
   deriveResourceGapIntervals,
   isContinuousResourceGap,
   type ResourceGapInterval,
@@ -145,12 +146,25 @@ export function downsampleStackChartServices(
   services: StackMonitoringServiceSeries[],
   boundaryTimestamps?: Iterable<number>,
 ): StackMonitoringServiceSeries[] {
-  const timestamps = new Set<number>()
-  for (const service of services) {
-    for (const sample of service.samples) {
+  const totalSamples = services.reduce((total, service) => total + service.samples.length, 0)
+  if (totalSamples <= MAX_AGGREGATED_CHART_POINTS) return services
+
+  const parsedServices = services.map((service) => {
+    let first: number | null = null
+    let last: number | null = null
+    const parsed = service.samples.map((sample) => {
       const ts = parseSampleTs(sample)
-      if (ts != null) timestamps.add(ts)
-    }
+      if (ts != null) {
+        if (first == null) first = ts
+        last = ts
+      }
+      return { sample, ts }
+    })
+    return { service, parsed, first, last }
+  })
+  const timestamps = new Set<number>()
+  for (const { parsed } of parsedServices) {
+    for (const { ts } of parsed) if (ts != null) timestamps.add(ts)
   }
   const sorted = Array.from(timestamps).sort((left, right) => left - right)
   if (sorted.length <= MAX_AGGREGATED_CHART_POINTS) return services
@@ -161,24 +175,15 @@ export function downsampleStackChartServices(
   if (boundaryTimestamps) {
     for (const timestamp of boundaryTimestamps) retained.add(timestamp)
   }
-  for (const service of services) {
-    let first: number | null = null
-    let last: number | null = null
-    for (const sample of service.samples) {
-      const ts = parseSampleTs(sample)
-      if (ts == null) continue
-      if (first == null) first = ts
-      last = ts
-    }
+  for (const { first, last } of parsedServices) {
     if (first != null) retained.add(first)
     if (last != null) retained.add(last)
   }
-  return services.map((service) => ({
+  return parsedServices.map(({ service, parsed }) => ({
     ...service,
-    samples: service.samples.filter((sample) => {
-      const ts = parseSampleTs(sample)
-      return ts != null && retained.has(ts)
-    }),
+    samples: parsed
+      .filter(({ ts }) => ts != null && retained.has(ts))
+      .map(({ sample }) => sample),
   }))
 }
 
@@ -200,7 +205,10 @@ function buildNodes(
   const maxX = range?.maxX ?? sorted[sorted.length - 1]
   if (minX != null && maxX != null) {
     for (const gap of gaps) {
-      if (gap.start >= minX && gap.start <= maxX) nodes.push({ x: gap.start, isBreak: true })
+      const start = Math.max(gap.start, minX)
+      const end = Math.min(gap.end, maxX)
+      if (end <= start) continue
+      nodes.push({ x: start + (end - start) / 2, isBreak: true })
     }
   }
   return nodes.sort((left, right) => left.x - right.x || Number(left.isBreak) - Number(right.isBreak))
@@ -228,7 +236,7 @@ function sampleAtOrBefore(
 
 function isTimestampInGap(timestamp: number, gaps: ResourceGapInterval[]): boolean {
   for (const gap of gaps) {
-    if (timestamp >= gap.start && timestamp < gap.end) return true
+    if (timestamp > gap.start && timestamp < gap.end) return true
   }
   return false
 }
@@ -466,6 +474,7 @@ export function StackResourceStackedChart(props: {
   services: StackMonitoringServiceSeries[]
   historySamples: ServiceResourceSample[]
   liveOutages?: StackServiceOutage[]
+  staleAfterSeconds?: number
   windowKey: ServiceResourceUsageWindow
   yFormatter: (value: number) => string
   emptyText: string
@@ -479,6 +488,7 @@ export function StackResourceStackedChart(props: {
     services,
     historySamples,
     liveOutages = [],
+    staleAfterSeconds = 60,
     windowKey,
     yFormatter,
     emptyText,
@@ -514,9 +524,77 @@ export function StackResourceStackedChart(props: {
       ),
     [liveOutages],
   )
+  const baseCadence = useMemo(() => {
+    const historyCadence = computeSampleCadence(historySamples)
+    if (historyCadence != null) return historyCadence
+    return computeSampleCadence(services.flatMap((service) => service.samples))
+  }, [historySamples, services])
+  const visibleFullServices = useMemo(
+    () => services.filter((service) => !hiddenServiceIds.has(service.serviceId)),
+    [hiddenServiceIds, services],
+  )
+  const stackedFullServices = useMemo(
+    () =>
+      visibleFullServices.filter((service) =>
+        service.samples.some((sample) => {
+          const pair = metricValuePair(sample, metric)
+          return pair.positive != null || pair.negative != null
+        }),
+      ),
+    [metric, visibleFullServices],
+  )
+  const visibleRange = useMemo(() => {
+    let minX = Number.POSITIVE_INFINITY
+    let maxX = Number.NEGATIVE_INFINITY
+    for (const service of visibleFullServices) {
+      for (const sample of service.samples) {
+        const ts = parseSampleTs(sample)
+        if (ts == null) continue
+        if (ts < minX) minX = ts
+        if (ts > maxX) maxX = ts
+      }
+    }
+    return Number.isFinite(minX) && Number.isFinite(maxX) ? { minX, maxX } : null
+  }, [visibleFullServices])
+  const serviceGapsByService = useMemo(() => {
+    const map = new Map<string, ResourceGapInterval[]>()
+    const maxX = visibleRange?.maxX ?? null
+    const staleMs = Math.max(0, staleAfterSeconds) * 1000
+    for (const service of stackedFullServices) {
+      const serviceGaps: ResourceGapInterval[] = []
+      serviceGaps.push(...deriveResourceGapIntervals(service.samples, null, baseCadence ?? undefined))
+      for (const outage of liveOutages) {
+        if (outage.serviceId !== service.serviceId) continue
+        if (!Number.isFinite(outage.start) || !Number.isFinite(outage.end) || outage.end <= outage.start) continue
+        serviceGaps.push({ start: outage.start, end: outage.end, kind: 'unavailable', missingSamples: 2 })
+      }
+      if (maxX != null && service.samples.length) {
+        const lastTs = parseSampleTs(service.samples[service.samples.length - 1]!)
+        if (lastTs != null) {
+          const threshold = staleServiceIds.has(service.serviceId)
+            ? 0
+            : Math.max((baseCadence ?? 0) * 1.5, staleMs)
+          const tailStart = lastTs + threshold
+          if (tailStart < maxX) {
+            const missingSamples =
+              baseCadence && baseCadence > 0
+                ? Math.max(1, Math.round((maxX - lastTs) / baseCadence) - 1)
+                : 1
+            serviceGaps.push({ start: tailStart, end: maxX, kind: 'unavailable', missingSamples })
+          }
+        }
+      }
+      map.set(service.serviceId, mergeResourceGaps(serviceGaps))
+    }
+    return map
+  }, [baseCadence, liveOutages, stackedFullServices, staleAfterSeconds, staleServiceIds, visibleRange])
+  const allServiceGaps = useMemo(
+    () => Array.from(serviceGapsByService.values()).flat(),
+    [serviceGapsByService],
+  )
   const gaps = useMemo(
-    () => mergeResourceGaps([...historyGaps, ...liveGaps]),
-    [historyGaps, liveGaps],
+    () => mergeResourceGaps([...historyGaps, ...liveGaps, ...allServiceGaps]),
+    [allServiceGaps, historyGaps, liveGaps],
   )
   const gapBoundaries = useMemo(
     () => gaps.flatMap((gap) => [gap.start, gap.end]),
@@ -548,29 +626,14 @@ export function StackResourceStackedChart(props: {
     () => chartServices.filter((service) => !hiddenServiceIds.has(service.serviceId)),
     [chartServices, hiddenServiceIds],
   )
-  const stackedServices = useMemo(
-    () =>
-      visibleServices.filter((service) =>
-        service.samples.some((sample) => {
-          const pair = metricValuePair(sample, metric)
-          return pair.positive != null || pair.negative != null
-        }),
-      ),
-    [metric, visibleServices],
+  const stackedServiceIds = useMemo(
+    () => new Set(stackedFullServices.map((service) => service.serviceId)),
+    [stackedFullServices],
   )
-  const visibleRange = useMemo(() => {
-    let minX = Number.POSITIVE_INFINITY
-    let maxX = Number.NEGATIVE_INFINITY
-    for (const service of visibleServices) {
-      for (const sample of service.samples) {
-        const ts = parseSampleTs(sample)
-        if (ts == null) continue
-        if (ts < minX) minX = ts
-        if (ts > maxX) maxX = ts
-      }
-    }
-    return Number.isFinite(minX) && Number.isFinite(maxX) ? { minX, maxX } : null
-  }, [visibleServices])
+  const stackedServices = useMemo(
+    () => visibleServices.filter((service) => stackedServiceIds.has(service.serviceId)),
+    [stackedServiceIds, visibleServices],
+  )
   const nodes = useMemo(
     () => (visibleRange ? buildNodes(chartServices, gaps, visibleRange) : []),
     [chartServices, gaps, visibleRange],

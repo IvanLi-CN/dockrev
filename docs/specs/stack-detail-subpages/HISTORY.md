@@ -16,7 +16,7 @@
 
 ## Related Changes
 
-- None
+- PR #483：实现 Stack 详情三分区、Stack 级资源监控与设置边界；视觉证据见 `./assets/`。
 
 ## References
 

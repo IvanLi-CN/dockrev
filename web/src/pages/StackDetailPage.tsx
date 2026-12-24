@@ -699,6 +699,7 @@ export function StackDetailPage(props: {
         {section === 'services' ? (
           <div className="stackDetailSectionStack" data-stack-detail-section="services">
             <StackServicesSection
+              archived={stackArchived}
               latestByService={resourceMonitor.summary.latestByService}
               missing={stack.missing}
               monitorDisabled={resourceMonitor.panel.monitorDisabled}

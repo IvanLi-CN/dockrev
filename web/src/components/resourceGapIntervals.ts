@@ -38,10 +38,14 @@ function downtimeIntervals(lifecycle: ServiceLifecycleProjection | null | undefi
 export function deriveResourceGapIntervals(
   samples: Array<Pick<ServiceResourceSample, 'sampledAt'>>,
   lifecycle: ServiceLifecycleProjection | null | undefined,
+  cadenceOverride?: number | null,
 ): ResourceGapInterval[] {
   const times = sampleTimes(samples)
   if (times.length < 2) return []
-  const cadence = median(times.slice(1).map((time, index) => time - times[index]!))
+  const cadence =
+    cadenceOverride === undefined
+      ? median(times.slice(1).map((time, index) => time - times[index]!))
+      : cadenceOverride
   if (cadence == null || cadence <= 0) return []
   const downtime = downtimeIntervals(lifecycle)
   const gaps: ResourceGapInterval[] = []
@@ -57,6 +61,15 @@ export function deriveResourceGapIntervals(
     gaps.push({ start, end, kind, missingSamples })
   }
   return gaps
+}
+
+export function computeSampleCadence(
+  samples: Array<Pick<ServiceResourceSample, 'sampledAt'>>,
+): number | null {
+  const times = sampleTimes(samples)
+  if (times.length < 2) return null
+  const cadence = median(times.slice(1).map((time, index) => time - times[index]!))
+  return cadence != null && cadence > 0 ? cadence : null
 }
 
 export function isContinuousResourceGap(gap: ResourceGapInterval): boolean {

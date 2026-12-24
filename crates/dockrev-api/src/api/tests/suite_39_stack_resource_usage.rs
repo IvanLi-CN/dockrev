@@ -49,8 +49,9 @@ services:
         .await
         .unwrap();
 
-    let sampled_at_1 = test_offset_from_now_rfc3339(time::Duration::minutes(-20));
-    let sampled_at_2 = test_offset_from_now_rfc3339(time::Duration::minutes(-5));
+    let now = time::OffsetDateTime::now_utc();
+    let sampled_at_1 = format_test_rfc3339(now - time::Duration::minutes(20));
+    let sampled_at_2 = format_test_rfc3339(now - time::Duration::minutes(5));
     state
         .metrics
         .insert_samples(&[

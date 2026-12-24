@@ -53,7 +53,7 @@ function buildLivePayload(
   sampledAt: string,
   tick: boolean,
   unavailableServiceIds?: ReadonlySet<string>,
-): StackResourceLivePayload | null {
+): StackResourceLivePayload {
   const liveServices = services.map((service) => {
     if (unavailableServiceIds?.has(service.serviceId)) {
       return { serviceId: service.serviceId, serviceName: service.serviceName, sample: null }
@@ -100,11 +100,10 @@ function buildLivePayload(
   const present = liveServices
     .map((service) => service.sample)
     .filter((sample): sample is ServiceResourceSample => Boolean(sample))
-  if (!present.length) return null
   return {
     stackId,
     sampledAt,
-    sample: aggregateResourceSamples(sampledAt, present),
+    sample: present.length ? aggregateResourceSamples(sampledAt, present) : null,
     services: liveServices,
   }
 }
@@ -161,7 +160,6 @@ function buildStackSseResponse(
     .at(-1)
   const snapshotAt = latestTimestamp != null ? new Date(latestTimestamp).toISOString() : nowIso(stale ? -10 * 60 * 1000 : 0)
   const snapshot = buildLivePayload(stackId, services, snapshotAt, false, unavailableServiceIds)
-  if (!snapshot) return sseError(stackId, 'runtime_stats_unavailable')
   const events = [
     `id: 1\nevent: resource_usage_snapshot\ndata: ${JSON.stringify(snapshot)}\n\n`,
   ]
@@ -172,9 +170,7 @@ function buildStackSseResponse(
   } else {
     const tickAt = new Date(Date.parse(snapshotAt) + 1000).toISOString()
     const tick = buildLivePayload(stackId, services, tickAt, true, unavailableServiceIds)
-    if (tick) {
-      events.push(`id: 2\nevent: resource_usage_tick\ndata: ${JSON.stringify(tick)}\n\n`)
-    }
+    events.push(`id: 2\nevent: resource_usage_tick\ndata: ${JSON.stringify(tick)}\n\n`)
   }
   return new Response(events.join(''), {
     status: 200,
@@ -213,6 +209,8 @@ export function handleStackResourceRoutes(args: {
   const eventsMatch = urlPath.match(/^\/api\/stacks\/([^/]+)\/resource-usage\/events$/)
   if (method !== 'GET' || (!historyMatch && !eventsMatch)) return null
   const stackId = decodeURIComponent((historyMatch?.[1] ?? eventsMatch?.[1]) ?? '')
+  const debug = globalThis.__DOCKREV_MOCK_DEBUG__
+  if (!eventsMatch && debug) debug.stackResourceUsageHistoryCalls += 1
   if (!fixture.settings.resourceMonitor.enabled) {
     return json(
       {
@@ -233,8 +231,6 @@ export function handleStackResourceRoutes(args: {
     return buildStackSseResponse(stack, scenario, stackId)
   }
 
-  const debug = globalThis.__DOCKREV_MOCK_DEBUG__
-  if (debug) debug.stackResourceUsageHistoryCalls += 1
   const windowRaw = url?.searchParams.get('window')?.trim() ?? null
   if (windowRaw != null && !['3m', '1h', '24h', '7d', '30d'].includes(windowRaw)) {
     return json(

@@ -121,6 +121,7 @@ export function StackResourcePanel(props: {
     isPageVisible,
     readonly: effectiveReadonly,
     isOnline,
+    staleAfterSeconds,
     onWindowChange,
     onRetry,
   } = monitor
@@ -466,6 +467,7 @@ export function StackResourcePanel(props: {
                 onToggleService={toggleService}
                 services={services}
                 staleServiceIds={summary.staleServiceIds}
+                staleAfterSeconds={staleAfterSeconds}
                 unavailableServiceIds={summary.unavailableServiceIds}
                 windowKey={windowKey}
                 yFormatter={yFormatter}

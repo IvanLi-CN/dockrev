@@ -170,7 +170,7 @@ function smoothNoise(seed: number, position: number): number {
 
 function dayFactor(timestampMs: number): number {
   const date = new Date(timestampMs)
-  const hour = date.getHours() + date.getMinutes() / 60
+  const hour = date.getUTCHours() + date.getUTCMinutes() / 60
   const daylight = Math.max(0, Math.sin(((hour - 6) / 24) * Math.PI * 2))
   return 0.68 + 0.32 * daylight
 }
@@ -192,6 +192,194 @@ function burstIntensity(seed: number, timestampMs: number, profile: StackService
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
+}
+
+type CounterRates = {
+  netRx: number
+  netTx: number
+  blockRead: number
+  blockWrite: number
+}
+
+const ZERO_COUNTER_RATES: CounterRates = { netRx: 0, netTx: 0, blockRead: 0, blockWrite: 0 }
+const DAY_MS = 24 * 60 * 60 * 1000
+const COUNTER_DAY_STEP_MS = 5 * 60 * 1000
+const COUNTER_DAY_GRID_MS = 30 * 1000
+const COUNTER_DAY_GRID_COUNT = Math.floor(DAY_MS / COUNTER_DAY_GRID_MS)
+const COUNTER_REMAINDER_STEP_MS = 5 * 1000
+
+function addRates(left: CounterRates, right: CounterRates): CounterRates {
+  return {
+    netRx: left.netRx + right.netRx,
+    netTx: left.netTx + right.netTx,
+    blockRead: left.blockRead + right.blockRead,
+    blockWrite: left.blockWrite + right.blockWrite,
+  }
+}
+
+function sampleFactorsAt(
+  timestampMs: number,
+  seed: number,
+  profile: StackServiceProfile,
+  variant: number,
+) {
+  const day = dayFactor(timestampMs)
+  const variation = 0.85 + 0.3 * smoothNoise(seed + 11, timestampMs / 300_000)
+  const burst = burstIntensity(seed + 23, timestampMs, profile)
+  return {
+    day,
+    variation,
+    burst,
+    rates: {
+      netRx: Math.max(
+        0,
+        profile.netRxBase * variant * day * variation + burst * profile.netRxBurst * day,
+      ),
+      netTx: Math.max(
+        0,
+        profile.netTxBase * variant * day * variation + burst * profile.netTxBurst * day,
+      ),
+      blockRead: Math.max(
+        0,
+        profile.blockReadBase * variant * day * variation + burst * profile.blockReadBurst * day,
+      ),
+      blockWrite: Math.max(
+        0,
+        profile.blockWriteBase * variant * day * variation + burst * profile.blockWriteBurst * day,
+      ),
+    },
+  }
+}
+
+function ratesAt(
+  timestampMs: number,
+  seed: number,
+  profile: StackServiceProfile,
+  variant: number,
+): CounterRates {
+  return sampleFactorsAt(timestampMs, seed, profile, variant).rates
+}
+
+function integrateRates(
+  startMs: number,
+  endMs: number,
+  seed: number,
+  profile: StackServiceProfile,
+  variant: number,
+  stepMs: number,
+): CounterRates {
+  if (endMs <= startMs) return { ...ZERO_COUNTER_RATES }
+  let cursor = startMs
+  let previous = ratesAt(cursor, seed, profile, variant)
+  let total = { ...ZERO_COUNTER_RATES }
+  while (cursor < endMs) {
+    const next = Math.min(endMs, cursor + stepMs)
+    const current = ratesAt(next, seed, profile, variant)
+    const seconds = (next - cursor) / 1000
+    total = {
+      netRx: total.netRx + ((previous.netRx + current.netRx) / 2) * seconds,
+      netTx: total.netTx + ((previous.netTx + current.netTx) / 2) * seconds,
+      blockRead: total.blockRead + ((previous.blockRead + current.blockRead) / 2) * seconds,
+      blockWrite: total.blockWrite + ((previous.blockWrite + current.blockWrite) / 2) * seconds,
+    }
+    previous = current
+    cursor = next
+  }
+  return total
+}
+
+type CounterDayCache = {
+  dayCheckpoints: CounterRates[]
+  dayPrefixes: Map<number, CounterRates[]>
+}
+
+const counterCacheByService = new Map<string, CounterDayCache>()
+
+function getCounterCache(serviceId: string, serviceName: string): CounterDayCache {
+  const key = `${serviceId}:${serviceName}`
+  let cache = counterCacheByService.get(key)
+  if (!cache) {
+    cache = { dayCheckpoints: [{ ...ZERO_COUNTER_RATES }], dayPrefixes: new Map() }
+    counterCacheByService.set(key, cache)
+  }
+  return cache
+}
+
+function ensureDayCheckpoints(
+  cache: CounterDayCache,
+  dayIndex: number,
+  seed: number,
+  profile: StackServiceProfile,
+  variant: number,
+) {
+  while (cache.dayCheckpoints.length <= dayIndex) {
+    const day = cache.dayCheckpoints.length - 1
+    const dayStart = FIXED_COUNTER_ORIGIN_MS + day * DAY_MS
+    const integral = integrateRates(
+      dayStart,
+      dayStart + DAY_MS,
+      seed,
+      profile,
+      variant,
+      COUNTER_DAY_STEP_MS,
+    )
+    const previous = cache.dayCheckpoints[day]!
+    cache.dayCheckpoints.push(addRates(previous, integral))
+  }
+}
+
+function getDayPrefix(
+  cache: CounterDayCache,
+  dayIndex: number,
+  seed: number,
+  profile: StackServiceProfile,
+  variant: number,
+): CounterRates[] {
+  const cached = cache.dayPrefixes.get(dayIndex)
+  if (cached) return cached
+  const dayStart = FIXED_COUNTER_ORIGIN_MS + dayIndex * DAY_MS
+  const series: CounterRates[] = new Array(COUNTER_DAY_GRID_COUNT + 1)
+  let cumulative = { ...ZERO_COUNTER_RATES }
+  series[0] = cumulative
+  let previous = ratesAt(dayStart, seed, profile, variant)
+  for (let index = 1; index <= COUNTER_DAY_GRID_COUNT; index += 1) {
+    const nextTime = dayStart + index * COUNTER_DAY_GRID_MS
+    const current = ratesAt(nextTime, seed, profile, variant)
+    const seconds = COUNTER_DAY_GRID_MS / 1000
+    cumulative = {
+      netRx: cumulative.netRx + ((previous.netRx + current.netRx) / 2) * seconds,
+      netTx: cumulative.netTx + ((previous.netTx + current.netTx) / 2) * seconds,
+      blockRead: cumulative.blockRead + ((previous.blockRead + current.blockRead) / 2) * seconds,
+      blockWrite: cumulative.blockWrite + ((previous.blockWrite + current.blockWrite) / 2) * seconds,
+    }
+    series[index] = cumulative
+    previous = current
+  }
+  cache.dayPrefixes.set(dayIndex, series)
+  return series
+}
+
+function counterAt(
+  timestampMs: number,
+  cache: CounterDayCache,
+  seed: number,
+  profile: StackServiceProfile,
+  variant: number,
+): CounterRates {
+  if (timestampMs <= FIXED_COUNTER_ORIGIN_MS) return { ...ZERO_COUNTER_RATES }
+  const dayIndex = Math.floor((timestampMs - FIXED_COUNTER_ORIGIN_MS) / DAY_MS)
+  ensureDayCheckpoints(cache, dayIndex, seed, profile, variant)
+  const dayStart = FIXED_COUNTER_ORIGIN_MS + dayIndex * DAY_MS
+  const offset = timestampMs - dayStart
+  const gridIndex = Math.min(COUNTER_DAY_GRID_COUNT, Math.floor(offset / COUNTER_DAY_GRID_MS))
+  const gridTime = dayStart + gridIndex * COUNTER_DAY_GRID_MS
+  const remainder =
+    timestampMs > gridTime
+      ? integrateRates(gridTime, timestampMs, seed, profile, variant, COUNTER_REMAINDER_STEP_MS)
+      : { ...ZERO_COUNTER_RATES }
+  const prefix = getDayPrefix(cache, dayIndex, seed, profile, variant)[gridIndex]!
+  const base = cache.dayCheckpoints[dayIndex]!
+  return addRates(addRates(base, prefix), remainder)
 }
 
 /**
@@ -220,17 +408,11 @@ export function buildStackResourceSamples(
   const pidsBase = Math.max(2, Math.round(profile.pids * (0.9 + hash01(seed + 2) * 0.2)))
 
   const out: ServiceResourceSample[] = []
-  let netRxCounter = profile.netRxBase * variant * Math.max(0, (startTimeMs - FIXED_COUNTER_ORIGIN_MS) / 1000)
-  let netTxCounter = profile.netTxBase * variant * Math.max(0, (startTimeMs - FIXED_COUNTER_ORIGIN_MS) / 1000)
-  let blockReadCounter = profile.blockReadBase * variant * Math.max(0, (startTimeMs - FIXED_COUNTER_ORIGIN_MS) / 1000)
-  let blockWriteCounter = profile.blockWriteBase * variant * Math.max(0, (startTimeMs - FIXED_COUNTER_ORIGIN_MS) / 1000)
-  let previousRates: { netRx: number; netTx: number; blockRead: number; blockWrite: number } | null = null
+  const counterCache = getCounterCache(serviceId, serviceName)
 
   for (let index = 0; index <= points; index += 1) {
     const timestampMs = startTimeMs + index * stepSeconds * 1000
-    const day = dayFactor(timestampMs)
-    const variation = 0.85 + 0.3 * smoothNoise(seed + 11, timestampMs / 300_000)
-    const burst = burstIntensity(seed + 23, timestampMs, profile)
+    const { day, variation, burst, rates } = sampleFactorsAt(timestampMs, seed, profile, variant)
     const cpu = clamp(profile.cpuBase * variant * day * variation + burst * profile.cpuBurst * day, 0, 100)
     const memUsed = Math.max(
       32 * MiB,
@@ -241,40 +423,11 @@ export function buildStackResourceSamples(
       ),
     )
     const pids = pidsBase + (burst > 0.35 ? 1 : 0)
-
-    const netRxRate = Math.max(
-      0,
-      profile.netRxBase * variant * day * variation + burst * profile.netRxBurst * day,
-    )
-    const netTxRate = Math.max(
-      0,
-      profile.netTxBase * variant * day * variation + burst * profile.netTxBurst * day,
-    )
-    const blockReadRate = Math.max(
-      0,
-      profile.blockReadBase * variant * day * variation + burst * profile.blockReadBurst * day,
-    )
-    const blockWriteRate = Math.max(
-      0,
-      profile.blockWriteBase * variant * day * variation + burst * profile.blockWriteBurst * day,
-    )
-
-    if (previousRates) {
-      netRxCounter += ((previousRates.netRx + netRxRate) / 2) * stepSeconds
-      netTxCounter += ((previousRates.netTx + netTxRate) / 2) * stepSeconds
-      blockReadCounter += ((previousRates.blockRead + blockReadRate) / 2) * stepSeconds
-      blockWriteCounter += ((previousRates.blockWrite + blockWriteRate) / 2) * stepSeconds
-    }
-    previousRates = {
-      netRx: netRxRate,
-      netTx: netTxRate,
-      blockRead: blockReadRate,
-      blockWrite: blockWriteRate,
-    }
-    const netRx = Math.round(netRxCounter)
-    const netTx = Math.round(netTxCounter)
-    const blockRead = Math.round(blockReadCounter)
-    const blockWrite = Math.round(blockWriteCounter)
+    const counter = counterAt(timestampMs, counterCache, seed, profile, variant)
+    const netRx = Math.round(counter.netRx)
+    const netTx = Math.round(counter.netTx)
+    const blockRead = Math.round(counter.blockRead)
+    const blockWrite = Math.round(counter.blockWrite)
 
     out.push({
       sampledAt: new Date(timestampMs).toISOString(),
@@ -283,12 +436,12 @@ export function buildStackResourceSamples(
       memLimitBytes: memLimit,
       netRxBytes: netRx,
       netTxBytes: netTx,
-      netRxRateBps: Number(netRxRate.toFixed(2)),
-      netTxRateBps: Number(netTxRate.toFixed(2)),
+      netRxRateBps: Number(rates.netRx.toFixed(2)),
+      netTxRateBps: Number(rates.netTx.toFixed(2)),
       blockReadBytes: blockRead,
       blockWriteBytes: blockWrite,
-      blockReadRateBps: Number(blockReadRate.toFixed(2)),
-      blockWriteRateBps: Number(blockWriteRate.toFixed(2)),
+      blockReadRateBps: Number(rates.blockRead.toFixed(2)),
+      blockWriteRateBps: Number(rates.blockWrite.toFixed(2)),
       pids,
       containerCount: 1,
     })

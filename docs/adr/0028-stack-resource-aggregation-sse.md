@@ -22,6 +22,7 @@ Stack 详情页的监控分区需要展示 Stack 级资源摘要、按 Service �
 
 - 需要新增 Stack 级 API 契约、聚合与对齐逻辑及后端测试；监控关闭时遵循现有 `409 resource_monitor_disabled` 语义。
 - Stack 图表口径依赖未归档 Service 的样本求和；缺失样本不补零，stale 阈值与现有监控一致。
+- 单条 Stack SSE 仍在服务端为每个未归档 Service 建立 Hub subscription 与 forwarding task，并在连接建立时逐 Service 调用 `sample_once`；并发查看者会放大该 fan-out 成本。订阅 lag 当前静默忽略，不向客户端发送 per-service error。前端仍对 live/summary 做跨 Service 聚合，服务端 `samples` 主要用于历史缺口与总量对齐。
 - 归档 Stack 的资源监控保持只读：前端仍可读取历史但不建立 Stack SSE；events 端点发送 `resource_usage_error`（`stack_archived`）后结束；恢复归档后才恢复实时推送。缺失 Stack 的 history 返回 `200`、`missing: true` 与空序列，events 发送 `resource_usage_error`（`stack_missing`）；无未归档服务的 Stack events 发送 `stack_has_no_services`；运行中关闭监控发送 `resource_monitor_disabled` 后结束。
 - Stack 详情离线快照需要缓存默认 `1h` 窗口的 Stack 监控快照，以支持离线只读展示。
 

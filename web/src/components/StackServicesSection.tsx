@@ -53,6 +53,7 @@ export function StackServicesSection(props: {
   stackId: string
   services: Service[]
   missing?: boolean
+  archived?: boolean
   monitorDisabled?: boolean
   stale?: boolean
   staleServiceIds?: ReadonlySet<string>
@@ -63,6 +64,7 @@ export function StackServicesSection(props: {
     stackId,
     services,
     missing = false,
+    archived = false,
     monitorDisabled = false,
     stale = false,
     staleServiceIds = new Set<string>(),
@@ -85,7 +87,9 @@ export function StackServicesSection(props: {
     return now - ts > staleThresholdMs
   }
   const anyServiceStale = visibleServices.some(
-    (service) => staleServiceIds.has(service.id) || isSampleStale(latestByService[service.id] ?? null),
+    (service) =>
+      !archived &&
+      (staleServiceIds.has(service.id) || isSampleStale(latestByService[service.id] ?? null)),
   )
   const anyServiceNoData = visibleServices.some(
     (service) => !staleServiceIds.has(service.id) && latestByService[service.id] == null,
@@ -130,11 +134,15 @@ export function StackServicesSection(props: {
             const versionState = resolveCandidateVersionState(service)
             const status = serviceRowStatus(service)
             const policyProjection =
-              status === 'blocked' || status === 'archMismatch' || !hasPolicyAction(service.autoUpdate)
+              status === 'blocked' ||
+              status === 'archMismatch' ||
+              !service.candidate ||
+              !hasPolicyAction(service.autoUpdate)
                 ? null
                 : service.autoUpdate
             const sample = latestByService[service.id] ?? null
-            const resourceUnavailable = monitorDisabled || missing || stale || isSampleStale(sample) || !sample
+            const resourceUnavailable =
+              monitorDisabled || missing || !sample || (!archived && (stale || isSampleStale(sample)))
             const cpuValue = resourceUnavailable ? '--' : formatCpu(sample.cpuPercent)
             const memoryValue = resourceUnavailable ? '--' : formatMemory(sample)
             const lifecycle = service.lifecycleState ?? 'unknown'
@@ -261,6 +269,8 @@ export function StackServicesSection(props: {
           ? 'Stack 记录缺失，CPU / 内存暂不可用。'
           : monitorDisabled
             ? '资源监控已关闭，CPU / 内存列显示 --。'
+            : archived
+              ? '归档 Stack 仅展示最近可用样本（只读）。'
             : stale
               ? '样本已过期，CPU / 内存暂不作为当前值显示。'
               : anyServiceStale

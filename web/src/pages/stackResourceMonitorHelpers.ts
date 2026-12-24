@@ -149,10 +149,11 @@ export function mergeIncomingSamplesIntoSeries(
   series: StackMonitoringServiceSeries[],
   incoming: StackServiceSampleEntry[],
   windowSeconds: number,
+  now = Date.now(),
 ): StackMonitoringServiceSeries[] {
-  if (!incoming.length) return series
-  const cutoff = Date.now() - Math.max(0, windowSeconds) * 1000
+  const cutoff = now - Math.max(0, windowSeconds) * 1000
   const items = series.slice()
+  let changed = false
   const indexById = new Map<string, number>()
   items.forEach((item, index) => indexById.set(item.serviceId, index))
 
@@ -176,11 +177,13 @@ export function mergeIncomingSamplesIntoSeries(
       const empty: StackMonitoringServiceSeries = { serviceId, serviceName, samples: [] }
       indexById.set(serviceId, items.length)
       items.push(empty)
+      changed = true
       continue
     }
     if (incomingByTs.size === 0) {
       if (existing && existing.serviceName !== serviceName) {
         items[index!] = { ...existing, serviceName }
+        changed = true
       }
       continue
     }
@@ -202,11 +205,19 @@ export function mergeIncomingSamplesIntoSeries(
     if (index == null) {
       indexById.set(serviceId, items.length)
       items.push({ serviceId, serviceName, samples: nextSamples })
+      changed = true
     } else if (existing && (existing.serviceName !== serviceName || nextSamples !== existing.samples)) {
       items[index] = { ...existing, serviceName, samples: nextSamples }
+      changed = true
     }
   }
-  return items
+  const trimmed = items.map((item) => {
+    const samples = trimFrontByCutoff(item.samples, cutoff)
+    if (samples === item.samples) return item
+    changed = true
+    return { ...item, samples }
+  })
+  return changed ? trimmed : series
 }
 
 function trimFrontByCutoff(
@@ -252,8 +263,9 @@ function mergeSortedSamples(
         previous = sample
         continue
       }
-      out.push(sample)
-      previous = sample
+      const nextSample = fillSampleRates(previous, sample)
+      out.push(nextSample)
+      previous = nextSample
       continue
     }
     if (incomingTs != null && (existingTs == null || incomingTs < existingTs)) {

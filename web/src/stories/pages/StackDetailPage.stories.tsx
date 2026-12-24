@@ -6,7 +6,7 @@ import { currentRoutePathname, type StackDetailSection } from "../../routes";
 import { PageHarness } from "../../mock/PageHarness";
 import { withDockrevMockApi } from "../../mock/withDockrevMockApi";
 import { buildDashboardDemo } from "../../mock/dockrevMockApi/fixturesBase";
-import { buildReadonlySnapshotKey, writeReadonlySnapshot } from "../../readonlySnapshotCache";
+import { buildReadonlySnapshotKey, deleteReadonlySnapshot, writeReadonlySnapshot } from "../../readonlySnapshotCache";
 import { aggregateStackSamples } from "../../pages/stackResourceMonitorHelpers";
 import { assertRecentUpdateClickNavigation } from "./recentUpdateStoryAssertions";
 import { expectStory, findButton, findLink, normalizeText, waitForCondition } from "./storyAssertions";
@@ -101,9 +101,10 @@ function render(stackId: string, section: StackDetailSection = "services"): Stor
 }
 
 function OfflineSnapshotHarness(props: { section: StackDetailSection; legacyVersion?: boolean }) {
-  const [ready, setReady] = useState(false);
+  const [ready, setReady] = useState(false)
   useEffect(() => {
-    let cancelled = false;
+    let cancelled = false
+    const snapshotKey = buildReadonlySnapshotKey("stack-detail", "stack-prod")
     void (async () => {
       const fixture = buildDashboardDemo();
       const stack = fixture.stackById["stack-prod"];
@@ -134,7 +135,7 @@ function OfflineSnapshotHarness(props: { section: StackDetailSection; legacyVers
           })),
         }));
       await writeReadonlySnapshot(
-        buildReadonlySnapshotKey("stack-detail", "stack-prod"),
+        snapshotKey,
         {
           version: props.legacyVersion ? 2 : 3,
           readiness: { stack: true, jobs: true, settings: true },
@@ -156,7 +157,8 @@ function OfflineSnapshotHarness(props: { section: StackDetailSection; legacyVers
       if (!cancelled) setReady(true);
     })();
     return () => {
-      cancelled = true;
+      cancelled = true
+      void deleteReadonlySnapshot(snapshotKey)
     };
   }, [props.legacyVersion]);
   if (!ready) return <div data-offline-snapshot-loading="true" />;
@@ -486,26 +488,35 @@ export const MonitoringVisibilityLifecycle: Story = {
   render: render("stack-prod", "monitoring"),
   play: async ({ canvasElement }) => {
     const doc = canvasElement.ownerDocument;
-    await waitForCondition(() => (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageHistoryCalls ?? 0) > 0);
-    await waitForCondition(() => (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) === 1);
-    const beforeHidden = globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0;
-    Object.defineProperty(doc, "visibilityState", { configurable: true, get: () => "hidden" });
-    doc.dispatchEvent(new Event("visibilitychange"));
-    await waitForCondition(
-      () =>
-        (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) -
-          (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCloseCalls ?? 0) === 0,
-    );
-    Object.defineProperty(doc, "visibilityState", { configurable: true, get: () => "visible" });
-    doc.dispatchEvent(new Event("visibilitychange"));
-    await waitForCondition(
-      () => (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) > beforeHidden,
-    );
-    expectStory(
-      Number(globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) -
-        Number(globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCloseCalls ?? 0) === 1,
-      "returning to the foreground should restore exactly one stack resource stream",
-    );
+    const originalDescriptor = Object.getOwnPropertyDescriptor(doc, "visibilityState");
+    const setVisibility = (value: "hidden" | "visible") => {
+      Object.defineProperty(doc, "visibilityState", { configurable: true, get: () => value });
+      doc.dispatchEvent(new Event("visibilitychange"));
+    };
+    try {
+      await waitForCondition(() => (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageHistoryCalls ?? 0) > 0);
+      await waitForCondition(() => (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) === 1);
+      const beforeHidden = globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0;
+      setVisibility("hidden");
+      await waitForCondition(
+        () =>
+          (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) -
+            (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCloseCalls ?? 0) === 0,
+      );
+      setVisibility("visible");
+      await waitForCondition(
+        () => (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) > beforeHidden,
+      );
+      expectStory(
+        Number(globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) -
+          Number(globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCloseCalls ?? 0) === 1,
+        "returning to the foreground should restore exactly one stack resource stream",
+      );
+    } finally {
+      if (originalDescriptor) Object.defineProperty(doc, "visibilityState", originalDescriptor);
+      else Reflect.deleteProperty(doc, "visibilityState");
+      doc.dispatchEvent(new Event("visibilitychange"));
+    }
   },
 };
 
@@ -540,7 +551,10 @@ export const MonitoringEmpty: Story = {
   render: render("stack-prod", "monitoring"),
   play: async ({ canvasElement }) => {
     await waitForCondition(() => normalizeText(canvasElement.textContent).includes("当前窗口暂无可展示的 Stack 监控数据"));
+    await waitForCondition(() => (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageHistoryCalls ?? 0) > 0);
+    await waitForCondition(() => (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) > 0);
     expectStory(normalizeText(canvasElement.textContent).includes("有数据 0 · 无数据 3"), "empty stack monitor should report no-data services");
+    expectStory(Boolean(canvasElement.querySelector(".svcResourceChartEmpty")), "empty stack monitor should render an empty chart state");
   },
 };
 
@@ -549,6 +563,7 @@ export const MonitoringStale: Story = {
   render: render("stack-prod", "monitoring"),
   play: async ({ canvasElement }) => {
     await waitForCondition(() => normalizeText(canvasElement.textContent).includes("样本过期"));
+    await waitForCondition(() => (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) > 0);
     const statValues = Array.from(canvasElement.querySelectorAll(".svcResourceStatValue")).map((node) => normalizeText(node.textContent));
     expectStory(statValues.length === 5 && statValues.every((value) => !/\d/.test(value)), "stale summary values should not be shown as current");
   },
@@ -588,6 +603,13 @@ export const MonitoringGap: Story = {
   render: render("stack-prod", "monitoring"),
   play: async ({ canvasElement }) => {
     await waitForCondition(() => Boolean(canvasElement.querySelector(".svcResourceGapWarning")));
+    const warning = canvasElement.querySelector<SVGRectElement>(".svcResourceGapWarning");
+    expectStory(
+      warning?.getAttribute("data-gap-kind") === "unavailable" &&
+        warning?.getAttribute("data-missing-samples") === "3" &&
+        Number(warning?.getAttribute("width")) > 0,
+      "gap warning should match the seeded three-sample history gap",
+    );
   },
 };
 
@@ -628,10 +650,11 @@ export const SettingsPolicyEnabled: Story = {
     );
     expectStory(!drawerText(doc).includes("更新前备份 / 回滚"), "stack auto policy drawer must stay independent");
     await userEvent.keyboard("{Escape}");
+    await waitForCondition(() => !doc.querySelector(".settingsDrawerContent"));
 
     const archiveButton = findButton(canvasElement, "归档 Stack");
     expectStory(archiveButton, "archive stack button missing");
-    archiveButton.click();
+    await userEvent.click(archiveButton!);
     const dialog = () => doc.querySelector('[role="alertdialog"]');
     await waitForCondition(() => normalizeText(dialog()?.textContent).includes("确认归档 Stack prod？"));
     const cancelButton = Array.from(dialog()?.querySelectorAll<HTMLButtonElement>("button") ?? []).find(
@@ -783,6 +806,22 @@ export const ArchivedStackMonitoring: Story = {
   },
 };
 
+export const ArchivedStackServices: Story = {
+  parameters: { dockrevApiScenario: "archived-stack-detail-navigation" },
+  render: render("stack-lab", "services"),
+  play: async ({ canvasElement }) => {
+    await waitForCondition(() =>
+      normalizeText(canvasElement.textContent).includes("归档 Stack 仅展示最近可用样本（只读）"),
+    );
+    await waitForCondition(() => {
+      const cpu = canvasElement.querySelector('[data-stack-service-cpu="svc-lab-ok"]');
+      return Boolean(cpu) && normalizeText(cpu?.textContent) !== "--";
+    });
+    const cpu = canvasElement.querySelector('[data-stack-service-cpu="svc-lab-ok"]');
+    expectStory(/\d/.test(normalizeText(cpu?.textContent)), "archived stack services should show latest read-only CPU sample");
+  },
+};
+
 export const OfflineServicesSnapshot: Story = {
   parameters: { dockrevApiScenario: "dashboard-demo", pwaStatus: { isOnline: false } },
   render: () => <OfflineSnapshotHarness section="services" />,
@@ -843,6 +882,10 @@ export const OfflineLegacySnapshotIgnored: Story = {
     expectStory(
       Number(globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) === 0,
       "legacy stack snapshot should not open SSE",
+    );
+    expectStory(
+      Number(globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageHistoryCalls ?? 0) === 0,
+      "legacy stack snapshot should not fetch resource history",
     );
   },
 };
@@ -966,6 +1009,14 @@ export const MobileSettingsLayout: Story = {
     await waitForCondition(() => normalizeText(canvasElement.textContent).includes("自动更新结果"));
     expectStory(normalizeText(canvasElement.textContent).includes("Stack 信息"), "mobile settings should render stack info");
     expectStory(Boolean(findButton(canvasElement, "归档 Stack")), "mobile settings should keep stack actions reachable");
+    const doc = canvasElement.ownerDocument;
+    expectStory(tabsStaySingleLine(canvasElement), "mobile settings tabs should stay single-line");
+    expectStory(pageHasNoHorizontalOverflow(doc), "mobile settings layout should not overflow horizontally");
+    const infoGrid = canvasElement.querySelector<HTMLElement>(".stackSettingsInfoGrid");
+    expectStory(
+      Boolean(infoGrid) && infoGrid!.scrollWidth <= infoGrid!.clientWidth + 1,
+      "mobile settings info grid should not require horizontal scrolling",
+    );
   },
 };
 
