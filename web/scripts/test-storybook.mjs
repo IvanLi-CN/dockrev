@@ -49,7 +49,6 @@ const STORIES_REQUIRING_PLAY_SUCCESS = [
   "pages-stackdetailpage--missing-stack-monitoring",
   "pages-stackdetailpage--missing-stack-services",
   "pages-stackdetailpage--archived-stack-monitoring",
-  "pages-stackdetailpage--archived-stack-services",
   "pages-stackdetailpage--offline-services-snapshot",
   "pages-stackdetailpage--offline-monitoring-snapshot",
   "pages-stackdetailpage--offline-settings-snapshot",

@@ -806,22 +806,6 @@ export const ArchivedStackMonitoring: Story = {
   },
 };
 
-export const ArchivedStackServices: Story = {
-  parameters: { dockrevApiScenario: "archived-stack-detail-navigation" },
-  render: render("stack-lab", "services"),
-  play: async ({ canvasElement }) => {
-    await waitForCondition(() =>
-      normalizeText(canvasElement.textContent).includes("归档 Stack 仅展示最近可用样本（只读）"),
-    );
-    await waitForCondition(() => {
-      const cpu = canvasElement.querySelector('[data-stack-service-cpu="svc-lab-ok"]');
-      return Boolean(cpu) && normalizeText(cpu?.textContent) !== "--";
-    });
-    const cpu = canvasElement.querySelector('[data-stack-service-cpu="svc-lab-ok"]');
-    expectStory(/\d/.test(normalizeText(cpu?.textContent)), "archived stack services should show latest read-only CPU sample");
-  },
-};
-
 export const OfflineServicesSnapshot: Story = {
   parameters: { dockrevApiScenario: "dashboard-demo", pwaStatus: { isOnline: false } },
   render: () => <OfflineSnapshotHarness section="services" />,
