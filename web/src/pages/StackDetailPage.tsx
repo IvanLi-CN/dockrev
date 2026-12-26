@@ -712,6 +712,7 @@ export function StackDetailPage(props: {
               stackId={stack.id}
               stale={resourceMonitor.summary.stale}
               staleServiceIds={resourceMonitor.summary.staleServiceIds}
+              staleAfterSeconds={resourceMonitor.panel.staleAfterSeconds}
             />
             <AsyncDataRegion
               className="stackDetailJobsRegion"

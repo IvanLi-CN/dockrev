@@ -56,6 +56,7 @@ export function StackServicesSection(props: {
   monitorDisabled?: boolean
   stale?: boolean
   staleServiceIds?: ReadonlySet<string>
+  staleAfterSeconds?: number
   latestByService: Record<string, ServiceResourceSample | null>
 }) {
   const {
@@ -66,13 +67,21 @@ export function StackServicesSection(props: {
     monitorDisabled = false,
     stale = false,
     staleServiceIds = new Set<string>(),
+    staleAfterSeconds = 60,
     latestByService,
   } = props
   const visibleServices = services.filter((service) => !service.archived)
+  const staleThresholdMs = Math.max(0, staleAfterSeconds) * 1000
+  const isSampleStale = (sample: ServiceResourceSample | null): boolean => {
+    if (!sample) return false
+    const ts = Date.parse(sample.sampledAt)
+    if (!Number.isFinite(ts)) return true
+    return Date.now() - ts > staleThresholdMs
+  }
   const anyServiceStale = visibleServices.some(
     (service) =>
       !archived &&
-      staleServiceIds.has(service.id),
+      (staleServiceIds.has(service.id) || isSampleStale(latestByService[service.id] ?? null)),
   )
   const anyServiceNoData = visibleServices.some(
     (service) => !staleServiceIds.has(service.id) && latestByService[service.id] == null,
@@ -125,7 +134,7 @@ export function StackServicesSection(props: {
                 : service.autoUpdate
             const sample = latestByService[service.id] ?? null
             const resourceUnavailable =
-              monitorDisabled || missing || !sample || (!archived && stale)
+              monitorDisabled || missing || !sample || (!archived && (stale || isSampleStale(sample)))
             const cpuValue = resourceUnavailable ? '--' : formatCpu(sample.cpuPercent)
             const memoryValue = resourceUnavailable ? '--' : formatMemory(sample)
             const lifecycle = service.lifecycleState ?? 'unknown'
