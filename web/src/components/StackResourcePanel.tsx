@@ -108,9 +108,11 @@ export function StackResourcePanel(props: {
   const {
     windowKey,
     services,
-    samples,
+    sampleCount,
+    latestSample,
     historySamples,
     liveOutages,
+    streamEligible,
     historyLoading,
     historyLoaded,
     historyTrigger,
@@ -128,7 +130,7 @@ export function StackResourcePanel(props: {
   const [metricTab, setMetricTab] = useState<StackChartMetric>('cpu')
   const [hiddenServiceIds, setHiddenServiceIds] = useState<Set<string>>(() => new Set())
   const isAggregatedWindow = windowKey === '7d' || windowKey === '30d'
-  const latestSample = summary.aggregate ?? (samples.length ? samples[samples.length - 1] : null)
+  const displayLatestSample = summary.aggregate ?? latestSample
   const stale = summary.stale
   const currentSample = stale || missing || monitorDisabled || !summary.aggregate ? null : summary.aggregate
   const summaryAggregate = stale || missing || monitorDisabled ? null : summary.aggregate
@@ -216,7 +218,7 @@ export function StackResourcePanel(props: {
         ? '历史样本'
         : '样本（含实时点）'
   const historyPhase: AsyncDataPhase =
-    !isOnline && samples.length === 0 && !monitorDisabled
+    !isOnline && sampleCount === 0 && !monitorDisabled
       ? 'offline'
       : historyError
         ? 'error'
@@ -226,15 +228,15 @@ export function StackResourcePanel(props: {
             : 'initial-loading'
           : !historyLoaded && !monitorDisabled && !missing
             ? 'initial-loading'
-          : samples.length === 0
+          : sampleCount === 0
             ? 'ready-empty'
             : 'ready-data'
   const chartContext = historyLoading
     ? `${RESOURCE_WINDOW_META_LABELS[windowKey]} · 正在加载历史样本`
     : stale
       ? `${RESOURCE_WINDOW_META_LABELS[windowKey]} · 样本过期，不作为当前值`
-    : samples.length > 0
-      ? `${RESOURCE_WINDOW_META_LABELS[windowKey]} · ${samples.length} 个${sampleUnit}`
+    : sampleCount > 0
+      ? `${RESOURCE_WINDOW_META_LABELS[windowKey]} · ${sampleCount} 个${sampleUnit}`
       : `${RESOURCE_WINDOW_META_LABELS[windowKey]} · 暂无${effectiveReadonly ? '缓存' : '历史或实时'}样本`
 
   const statCards = [
@@ -291,7 +293,9 @@ export function StackResourcePanel(props: {
     <div
       className="card svcResourceCard stackResourceCard"
       data-resource-window={windowKey}
-      data-stack-resource-current-sampled-at={factsVisible ? latestSample?.sampledAt ?? '' : ''}
+      data-stack-resource-current-sampled-at={factsVisible ? displayLatestSample?.sampledAt ?? '' : ''}
+      data-stack-resource-stream-eligible={streamEligible ? 'true' : 'false'}
+      data-stack-resource-stream-state={streamState}
     >
       <div className="svcResourceHero">
         <div className="svcResourceEyebrow">Stack Observability</div>
@@ -324,8 +328,8 @@ export function StackResourcePanel(props: {
         {factsVisible ? (
           <div className="svcResourceFacts" aria-label="Stack 监控面板概览">
             <div className="svcResourceFact">{RESOURCE_WINDOW_META_LABELS[windowKey]}</div>
-            <div className="svcResourceFact">{historyLoading ? '加载样本中' : `${samples.length} 个${sampleUnit}`}</div>
-            <div className="svcResourceFact">最近更新 {formatSampleTime(latestSample)}</div>
+            <div className="svcResourceFact">{historyLoading ? '加载样本中' : `${sampleCount} 个${sampleUnit}`}</div>
+            <div className="svcResourceFact">最近更新 {formatSampleTime(displayLatestSample)}</div>
             <div className="svcResourceFact">
               有数据 {summary.dataServiceCount} · 无数据 {summary.noDataServiceCount}
               {summary.staleServiceCount > 0 ? ` · 过期 ${summary.staleServiceCount}` : ''}

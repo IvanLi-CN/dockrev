@@ -16,9 +16,11 @@ import { RESOURCE_WINDOW_SECONDS } from './useServiceDetailResourceMonitor'
 import {
   aggregateLatestStackSamples,
   aggregateStackSamples,
+  findLastOutageIndex,
   latestSampleByService,
   mergeIncomingSamplesIntoSeries,
   normalizeStackServiceSeries,
+  pruneLiveOutages,
   trimStackSamples,
   type StackServiceOutage,
   type StackServiceSampleEntry,
@@ -29,9 +31,11 @@ export type StackResourceStreamState = 'idle' | 'connecting' | 'live' | 'reconne
 export type StackResourceMonitorPanelState = {
   windowKey: ServiceResourceUsageWindow
   services: StackMonitoringServiceSeries[]
-  samples: ServiceResourceSample[]
+  sampleCount: number
+  latestSample: ServiceResourceSample | null
   historySamples: ServiceResourceSample[]
   liveOutages: StackServiceOutage[]
+  streamEligible: boolean
   historyLoading: boolean
   historyLoaded: boolean
   historyTrigger: AsyncDataTrigger
@@ -73,15 +77,14 @@ const TERMINAL_STACK_STREAM_ERRORS: Record<string, true> = {
   stack_archived: true,
   stack_has_no_services: true,
 }
-
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
-
 function mergeLiveRefIntoSeries(
   series: StackMonitoringServiceSeries[],
   live: Record<string, ServiceResourceSample[]>,
   windowSeconds: number,
+  now: number,
 ): StackMonitoringServiceSeries[] {
   const incoming: StackServiceSampleEntry[] = []
   for (const item of series) {
@@ -95,7 +98,7 @@ function mergeLiveRefIntoSeries(
       })
     }
   }
-  return mergeIncomingSamplesIntoSeries(series, incoming, windowSeconds)
+  return mergeIncomingSamplesIntoSeries(series, incoming, windowSeconds, now)
 }
 
 function alignSeriesToOrder(
@@ -108,13 +111,6 @@ function alignSeriesToOrder(
     serviceName: service.name,
     samples: [],
   })
-}
-
-function findLastOutageIndex(outages: StackServiceOutage[], serviceId: string): number {
-  for (let index = outages.length - 1; index >= 0; index -= 1) {
-    if (outages[index]!.serviceId === serviceId) return index
-  }
-  return -1
 }
 
 export function useStackDetailResourceMonitor(props: {
@@ -179,6 +175,18 @@ export function useStackDetailResourceMonitor(props: {
   const isOnlineRef = useRef(isOnline)
   isOnlineRef.current = isOnline
   const monitorDisabledFromSnapshotRef = useRef(false)
+  const monitorDisabledRef = useRef(monitorDisabled)
+  monitorDisabledRef.current = monitorDisabled
+  const summaryServicesRef = useRef(summaryServices)
+  summaryServicesRef.current = summaryServices
+  const summaryLoadedRef = useRef(summaryLoaded)
+  summaryLoadedRef.current = summaryLoaded
+  const staleAfterSecondsRef = useRef(staleAfterSeconds)
+  staleAfterSecondsRef.current = staleAfterSeconds
+  const summaryAttemptSettledRef = useRef(false)
+  const summaryFromLiveRef = useRef(false)
+  const appliedInitialSnapshotRef = useRef(false)
+  const summaryAggregateRef = useRef<ServiceResourceSample | null>(null)
 
   const liveSamplesRef = useRef<Record<string, ServiceResourceSample[]>>({})
   const liveOutagesRef = useRef<StackServiceOutage[]>([])
@@ -192,22 +200,18 @@ export function useStackDetailResourceMonitor(props: {
   const clearServiceErrors = useCallback(() => {
     serviceErrorsRef.current = {}
   }, [])
-  const windowKeyRef = useRef(windowKey)
-  windowKeyRef.current = windowKey
-  const panelRequestIdRef = useRef(0)
-  const summaryRequestIdRef = useRef(0)
-  const stackIdRef = useRef(stackId)
-  stackIdRef.current = stackId
-  const previousPageVisibilityRef = useRef(isPageVisible)
-  const previousSectionActiveRef = useRef(sectionActive)
-  const snapshotCandidateRef = useRef<StackMonitoringSnapshot | null>(null)
-  const snapshotTimerRef = useRef<number | null>(null)
-  const lastSnapshotCommitRef = useRef(0)
-
-  useEffect(() => {
+  const resetMonitoringData = useCallback(() => {
     liveSamplesRef.current = {}
     clearLiveOutages()
+    clearServiceErrors()
     monitorDisabledFromSnapshotRef.current = false
+    monitorDisabledRef.current = false
+    summaryAttemptSettledRef.current = false
+    summaryFromLiveRef.current = false
+    summaryLoadedRef.current = false
+    summaryServicesRef.current = []
+    summaryAggregateRef.current = null
+    appliedInitialSnapshotRef.current = false
     panelRequestIdRef.current += 1
     summaryRequestIdRef.current += 1
     setWindowKey(SUMMARY_WINDOW)
@@ -215,6 +219,8 @@ export function useStackDetailResourceMonitor(props: {
     setHistorySamples([])
     setSummaryServices([])
     setSummaryLoaded(false)
+    setStaleAfterSeconds(60)
+    staleAfterSecondsRef.current = 60
     setHistoryLoaded(false)
     setHistoryLoading(false)
     setHistoryError(null)
@@ -230,49 +236,79 @@ export function useStackDetailResourceMonitor(props: {
       snapshotTimerRef.current = null
     }
     setStreamError(null)
-    clearServiceErrors()
     setStreamState('idle')
-  }, [clearLiveOutages, clearServiceErrors, stackId])
+  }, [clearLiveOutages, clearServiceErrors])
+  const windowKeyRef = useRef(windowKey)
+  windowKeyRef.current = windowKey
+  const panelRequestIdRef = useRef(0)
+  const summaryRequestIdRef = useRef(0)
+  const stackIdRef = useRef(stackId)
+  stackIdRef.current = stackId
+  const previousPageVisibilityRef = useRef(isPageVisible)
+  const previousSectionActiveRef = useRef(sectionActive)
+  const snapshotTimerRef = useRef<number | null>(null)
+  const lastSnapshotCommitRef = useRef(0)
 
   useEffect(() => {
-    if (!initialSnapshot) return
+    resetMonitoringData()
+  }, [resetMonitoringData, stackId])
+
+  useEffect(() => {
+    if (!initialSnapshot) {
+      if (appliedInitialSnapshotRef.current) resetMonitoringData()
+      return
+    }
     const snapshotWindow = initialSnapshot.windowKey
+    const snapshotFetchedAt = initialSnapshot.fetchedAt ? Date.parse(initialSnapshot.fetchedAt) : Number.NaN
+    const snapshotNow = Number.isFinite(snapshotFetchedAt) ? snapshotFetchedAt : Date.now()
     const nextServices = normalizeStackServiceSeries(
       initialSnapshot.services ?? [],
       serviceOrderRef.current,
       RESOURCE_WINDOW_SECONDS[snapshotWindow],
+      snapshotNow,
     )
     const nextSummary = normalizeStackServiceSeries(
       initialSnapshot.services ?? [],
       serviceOrderRef.current,
       RESOURCE_WINDOW_SECONDS[SUMMARY_WINDOW],
+      snapshotNow,
     )
     setWindowKey(snapshotWindow)
     setPanelServices(nextServices)
-    setHistorySamples(trimStackSamples(initialSnapshot.samples ?? [], RESOURCE_WINDOW_SECONDS[snapshotWindow]))
+    setHistorySamples(trimStackSamples(initialSnapshot.samples ?? [], RESOURCE_WINDOW_SECONDS[snapshotWindow], snapshotNow))
     setSummaryServices(nextSummary)
+    summaryServicesRef.current = nextSummary
     clearLiveOutages()
     clearServiceErrors()
     setUnavailableServiceIds(new Set())
     setStaleServiceIds(new Set())
-    setSummaryLoaded(true)
+    const snapshotLoaded = !isOnlineRef.current
+    setSummaryLoaded(snapshotLoaded)
+    summaryLoadedRef.current = snapshotLoaded
+    summaryAttemptSettledRef.current = snapshotLoaded
+    summaryFromLiveRef.current = false
     setHistoryLoaded(nextServices.length > 0 || initialSnapshot.monitorDisabled === true)
     setHistoryLoading(false)
     const snapshotDisabled = initialSnapshot.monitorDisabled === true
     monitorDisabledFromSnapshotRef.current = snapshotDisabled
-    setMonitorDisabled(isOnlineRef.current ? false : snapshotDisabled)
+    const nextDisabled = isOnlineRef.current ? false : snapshotDisabled
+    monitorDisabledRef.current = nextDisabled
+    setMonitorDisabled(nextDisabled)
     setMonitorAvailabilityKnown(false)
     setStaleAfterSeconds(initialSnapshot.staleAfterSeconds ?? 60)
+    staleAfterSecondsRef.current = initialSnapshot.staleAfterSeconds ?? 60
     setHistoryError(null)
     setSummaryError(null)
     setStreamError(null)
     setStreamState('idle')
-  }, [clearLiveOutages, clearServiceErrors, initialSnapshot, stackId])
+    appliedInitialSnapshotRef.current = true
+  }, [clearLiveOutages, clearServiceErrors, initialSnapshot, resetMonitoringData, stackId])
 
   useEffect(() => {
     if (!isOnline) return
     if (monitorDisabledFromSnapshotRef.current) {
       monitorDisabledFromSnapshotRef.current = false
+      monitorDisabledRef.current = false
       setMonitorDisabled(false)
     }
     setMonitorAvailabilityKnown(false)
@@ -305,9 +341,7 @@ export function useStackDetailResourceMonitor(props: {
 
   useEffect(() => {
     if (!canFetchHistory) {
-      if (readonly || !isOnline || !stack || stackMissing || !sectionActive || monitorDisabled) {
-        setHistoryLoading(false)
-      }
+      setHistoryLoading(false)
       return undefined
     }
 
@@ -322,25 +356,35 @@ export function useStackDetailResourceMonitor(props: {
       try {
         const response = await getStackResourceUsageHistory(requestedStackId, requestedWindow)
         if (cancelled || requestId !== panelRequestIdRef.current || stackIdRef.current !== requestedStackId) return
+        if (monitorDisabledRef.current) return
         const windowSeconds = RESOURCE_WINDOW_SECONDS[requestedWindow]
+        const generatedAt = Date.parse(response.generatedAt)
+        const now = Number.isFinite(generatedAt) ? generatedAt : Date.now()
         const normalized = normalizeStackServiceSeries(
           response.services ?? [],
           serviceOrderRef.current,
           windowSeconds,
+          now,
         )
         const withLive =
           requestedWindow === '7d' || requestedWindow === '30d'
             ? normalized
-            : mergeLiveRefIntoSeries(normalized, liveSamplesRef.current, windowSeconds)
+            : mergeLiveRefIntoSeries(normalized, liveSamplesRef.current, windowSeconds, now)
         setPanelServices(withLive)
-        setHistorySamples(trimStackSamples(response.samples ?? [], windowSeconds))
+        setHistorySamples(trimStackSamples(response.samples ?? [], windowSeconds, now))
         setStaleAfterSeconds(response.staleAfterSeconds || 60)
+        staleAfterSecondsRef.current = response.staleAfterSeconds || 60
+        monitorDisabledRef.current = false
         setMonitorDisabled(false)
         setMonitorAvailabilityKnown(true)
         setHistoryLoaded(true)
         if (requestedWindow === SUMMARY_WINDOW) {
           setSummaryServices(withLive)
+          summaryServicesRef.current = withLive
+          summaryFromLiveRef.current = true
           setSummaryLoaded(true)
+          summaryLoadedRef.current = true
+          summaryAttemptSettledRef.current = true
           setSummaryError(null)
         }
       } catch (error: unknown) {
@@ -352,7 +396,10 @@ export function useStackDetailResourceMonitor(props: {
           setPanelServices([])
           setHistorySamples([])
           setSummaryServices([])
+          summaryServicesRef.current = []
+          summaryFromLiveRef.current = false
           setSummaryLoaded(true)
+          summaryLoadedRef.current = true
           setHistoryLoaded(false)
           setHistoryError(null)
           setSummaryError(null)
@@ -366,12 +413,23 @@ export function useStackDetailResourceMonitor(props: {
             snapshotTimerRef.current = null
           }
           monitorDisabledFromSnapshotRef.current = false
+          monitorDisabledRef.current = true
           setMonitorDisabled(true)
           setMonitorAvailabilityKnown(true)
+          panelRequestIdRef.current += 1
+          summaryRequestIdRef.current += 1
+          setHistoryLoading(false)
           return
         }
         setHistoryError(errorMessage(error))
         setMonitorAvailabilityKnown(true)
+        if (requestedWindow === SUMMARY_WINDOW) {
+          summaryAttemptSettledRef.current = true
+          if (summaryFromLiveRef.current && summaryServicesRef.current.length > 0) {
+            summaryLoadedRef.current = true
+            setSummaryLoaded(true)
+          }
+        }
       } finally {
         if (!cancelled && requestId === panelRequestIdRef.current) setHistoryLoading(false)
       }
@@ -380,7 +438,7 @@ export function useStackDetailResourceMonitor(props: {
     return () => {
       cancelled = true
     }
-  }, [canFetchHistory, clearLiveOutages, clearServiceErrors, historyReloadTick, isOnline, monitorDisabled, readonly, sectionActive, serviceOrderKey, stack, stackId, stackMissing, windowKey])
+  }, [canFetchHistory, clearLiveOutages, clearServiceErrors, historyReloadTick, isOnline, monitorDisabled, readonly, sectionActive, serviceOrderKey, stackId, stackMissing, windowKey])
 
   const canFetchSummary =
     isOnline &&
@@ -399,15 +457,25 @@ export function useStackDetailResourceMonitor(props: {
       try {
         const response = await getStackResourceUsageHistory(requestedStackId, SUMMARY_WINDOW)
         if (cancelled || requestId !== summaryRequestIdRef.current || stackIdRef.current !== requestedStackId) return
+        if (monitorDisabledRef.current) return
         const windowSeconds = RESOURCE_WINDOW_SECONDS[SUMMARY_WINDOW]
+        const generatedAt = Date.parse(response.generatedAt)
+        const now = Number.isFinite(generatedAt) ? generatedAt : Date.now()
         const normalized = normalizeStackServiceSeries(
           response.services ?? [],
           serviceOrderRef.current,
           windowSeconds,
+          now,
         )
-        setSummaryServices(mergeLiveRefIntoSeries(normalized, liveSamplesRef.current, windowSeconds))
+        const nextSummary = mergeLiveRefIntoSeries(normalized, liveSamplesRef.current, windowSeconds, now)
+        setSummaryServices(nextSummary)
+        summaryServicesRef.current = nextSummary
+        summaryFromLiveRef.current = true
         setStaleAfterSeconds(response.staleAfterSeconds || 60)
+        staleAfterSecondsRef.current = response.staleAfterSeconds || 60
         setSummaryLoaded(true)
+        summaryLoadedRef.current = true
+        summaryAttemptSettledRef.current = true
         setSummaryError(null)
       } catch (error: unknown) {
         if (cancelled || requestId !== summaryRequestIdRef.current) return
@@ -418,7 +486,10 @@ export function useStackDetailResourceMonitor(props: {
           setPanelServices([])
           setHistorySamples([])
           setSummaryServices([])
+          summaryServicesRef.current = []
+          summaryFromLiveRef.current = false
           setSummaryLoaded(true)
+          summaryLoadedRef.current = true
           setHistoryLoaded(false)
           setHistoryError(null)
           setSummaryError(null)
@@ -432,17 +503,26 @@ export function useStackDetailResourceMonitor(props: {
             snapshotTimerRef.current = null
           }
           monitorDisabledFromSnapshotRef.current = false
+          monitorDisabledRef.current = true
           setMonitorDisabled(true)
           setMonitorAvailabilityKnown(true)
+          panelRequestIdRef.current += 1
+          summaryRequestIdRef.current += 1
+          setHistoryLoading(false)
           return
         }
         setSummaryError(errorMessage(error))
+        summaryAttemptSettledRef.current = true
+        if (summaryFromLiveRef.current && summaryServicesRef.current.length > 0) {
+          summaryLoadedRef.current = true
+          setSummaryLoaded(true)
+        }
       }
     })()
     return () => {
       cancelled = true
     }
-  }, [canFetchSummary, clearLiveOutages, clearServiceErrors, historyReloadTick, isOnline, serviceOrderKey, stack, stackId, windowKey])
+  }, [canFetchSummary, clearLiveOutages, clearServiceErrors, historyReloadTick, isOnline, serviceOrderKey, stackId, windowKey])
 
   useEffect(() => {
     const order = serviceOrderRef.current
@@ -451,7 +531,12 @@ export function useStackDetailResourceMonitor(props: {
       Object.entries(liveSamplesRef.current).filter(([serviceId]) => allowed.has(serviceId)),
     )
     setPanelServices((previous) => (previous.length ? alignSeriesToOrder(previous, order) : previous))
-    setSummaryServices((previous) => (previous.length ? alignSeriesToOrder(previous, order) : previous))
+    setSummaryServices((previous) => {
+      if (!previous.length) return previous
+      const next = alignSeriesToOrder(previous, order)
+      summaryServicesRef.current = next
+      return next
+    })
     setUnavailableServiceIds((previous) => {
       if (!previous.size) return previous
       const next = new Set(Array.from(previous).filter((serviceId) => allowed.has(serviceId)))
@@ -546,6 +631,13 @@ export function useStackDetailResourceMonitor(props: {
       }
       const tickMs = Date.parse(sampledAt)
       const outageAt = Number.isFinite(tickMs) ? tickMs : Date.now()
+      const liveWindowSeconds =
+        windowKeyRef.current === '7d' || windowKeyRef.current === '30d'
+          ? RESOURCE_WINDOW_SECONDS[SUMMARY_WINDOW]
+          : Math.min(
+              RESOURCE_WINDOW_SECONDS[windowKeyRef.current],
+              RESOURCE_WINDOW_SECONDS[SUMMARY_WINDOW],
+            )
       const availableIds = new Set(entries.map((entry) => entry.serviceId))
       let nextOutages = liveOutagesRef.current
       let outagesChanged = false
@@ -581,17 +673,19 @@ export function useStackDetailResourceMonitor(props: {
           }
         }
       }
+      const prunedOutages = pruneLiveOutages(
+        nextOutages,
+        outageAt - liveWindowSeconds * 1000,
+        outageStartsRef.current,
+      )
+      if (prunedOutages !== nextOutages) {
+        nextOutages = prunedOutages
+        outagesChanged = true
+      }
       if (outagesChanged) {
         liveOutagesRef.current = nextOutages
         setLiveOutages(nextOutages)
       }
-      const liveBufferSeconds =
-        windowKeyRef.current === '7d' || windowKeyRef.current === '30d'
-          ? RESOURCE_WINDOW_SECONDS[SUMMARY_WINDOW]
-          : Math.min(
-              RESOURCE_WINDOW_SECONDS[windowKeyRef.current],
-              RESOURCE_WINDOW_SECONDS[SUMMARY_WINDOW],
-            )
       const nextLive: Record<string, ServiceResourceSample[]> = {}
       for (const [serviceId, samples] of Object.entries(liveSamplesRef.current)) {
         if (orderIds.has(serviceId)) nextLive[serviceId] = samples
@@ -601,7 +695,8 @@ export function useStackDetailResourceMonitor(props: {
         const next = mergeIncomingSamplesIntoSeries(
           [{ serviceId: entry.serviceId, serviceName: entry.serviceName, samples: previous }],
           [entry],
-          liveBufferSeconds,
+          liveWindowSeconds,
+          outageAt,
         )[0]?.samples ?? []
         nextLive[entry.serviceId] = next
       }
@@ -633,16 +728,23 @@ export function useStackDetailResourceMonitor(props: {
               alignSeriesToOrder(previous, order),
               entries,
               windowSeconds,
+              outageAt,
             ),
           )
         }
-        setSummaryServices((previous) =>
-          mergeIncomingSamplesIntoSeries(
-            alignSeriesToOrder(previous, order),
-            entries,
-            RESOURCE_WINDOW_SECONDS[SUMMARY_WINDOW],
-          ),
+        const nextSummary = mergeIncomingSamplesIntoSeries(
+          alignSeriesToOrder(summaryServicesRef.current, order),
+          entries,
+          RESOURCE_WINDOW_SECONDS[SUMMARY_WINDOW],
+          outageAt,
         )
+        summaryServicesRef.current = nextSummary
+        summaryFromLiveRef.current = true
+        setSummaryServices(nextSummary)
+        if (summaryAttemptSettledRef.current && !summaryLoadedRef.current) {
+          summaryLoadedRef.current = true
+          setSummaryLoaded(true)
+        }
       }
       const topError = typeof payload.error === 'string' && payload.error ? payload.error : null
       if (topError) {
@@ -678,7 +780,10 @@ export function useStackDetailResourceMonitor(props: {
           setPanelServices([])
           setHistorySamples([])
           setSummaryServices([])
+          summaryServicesRef.current = []
+          summaryFromLiveRef.current = false
           setSummaryLoaded(true)
+          summaryLoadedRef.current = true
           setHistoryLoaded(false)
           setHistoryError(null)
           setSummaryError(null)
@@ -692,6 +797,7 @@ export function useStackDetailResourceMonitor(props: {
             snapshotTimerRef.current = null
           }
           monitorDisabledFromSnapshotRef.current = false
+          monitorDisabledRef.current = true
           setMonitorDisabled(true)
           setMonitorAvailabilityKnown(true)
           closeSource()
@@ -734,6 +840,22 @@ export function useStackDetailResourceMonitor(props: {
                     outagesChanged = true
                   }
                 }
+              }
+              const liveWindowSeconds =
+                windowKeyRef.current === '7d' || windowKeyRef.current === '30d'
+                  ? RESOURCE_WINDOW_SECONDS[SUMMARY_WINDOW]
+                  : Math.min(
+                      RESOURCE_WINDOW_SECONDS[windowKeyRef.current],
+                      RESOURCE_WINDOW_SECONDS[SUMMARY_WINDOW],
+                    )
+              const prunedOutages = pruneLiveOutages(
+                nextOutages,
+                outageAt - liveWindowSeconds * 1000,
+                outageStartsRef.current,
+              )
+              if (prunedOutages !== nextOutages) {
+                nextOutages = prunedOutages
+                outagesChanged = true
               }
               if (outagesChanged) {
                 liveOutagesRef.current = nextOutages
@@ -817,8 +939,12 @@ export function useStackDetailResourceMonitor(props: {
 
   const onRetry = useCallback(() => {
     setHistoryTrigger('user-action')
+    monitorDisabledRef.current = false
     setMonitorDisabled(false)
     setMonitorAvailabilityKnown(false)
+    summaryLoadedRef.current = false
+    summaryAttemptSettledRef.current = false
+    summaryFromLiveRef.current = false
     setSummaryLoaded(false)
     setHistoryLoaded(false)
     setHistoryError(null)
@@ -839,8 +965,22 @@ export function useStackDetailResourceMonitor(props: {
     setStreamRefreshTick((current) => current + 1)
   }, [clearLiveOutages, clearServiceErrors])
 
-  const panelSamples = useMemo(() => aggregateStackSamples(panelServices), [panelServices])
-  const summarySamples = useMemo(() => aggregateStackSamples(summaryServices), [summaryServices])
+  const panelSampleStats = useMemo(() => {
+    let count = 0
+    let latestSample: ServiceResourceSample | null = null
+    let latestTs = Number.NEGATIVE_INFINITY
+    for (const service of panelServices) {
+      count += service.samples.length
+      const last = service.samples[service.samples.length - 1]
+      if (!last) continue
+      const ts = Date.parse(last.sampledAt)
+      if (Number.isFinite(ts) && ts > latestTs) {
+        latestTs = ts
+        latestSample = last
+      }
+    }
+    return { count, latestSample }
+  }, [panelServices])
   useEffect(() => {
     if (stackArchived) {
       setStaleServiceIds((previous) => (previous.size ? new Set() : previous))
@@ -891,6 +1031,7 @@ export function useStackDetailResourceMonitor(props: {
     for (const serviceId of staleServiceIds) excluded.add(serviceId)
     return aggregateLatestStackSamples(summaryServices, excluded)
   }, [staleServiceIds, summaryServices, unavailableServiceIds])
+  summaryAggregateRef.current = summaryAggregate
   const { dataServiceCount, noDataServiceCount, staleServiceCount } = useMemo(() => {
     const seriesById = new Map(summaryServices.map((service) => [service.serviceId, service]))
     let data = 0
@@ -947,39 +1088,42 @@ export function useStackDetailResourceMonitor(props: {
     ],
   )
 
-  const snapshotCandidate = useMemo<StackMonitoringSnapshot | null>(() => {
-    if (!summaryLoaded && !monitorDisabled) return null
-    return {
-      fetchedAt: summaryAggregate?.sampledAt ?? null,
-      windowKey: SUMMARY_WINDOW,
-      samples: summarySamples,
-      services: summaryServices,
-      monitorDisabled,
-      staleAfterSeconds,
-    }
-  }, [monitorDisabled, staleAfterSeconds, summaryAggregate?.sampledAt, summaryLoaded, summarySamples, summaryServices])
-  snapshotCandidateRef.current = snapshotCandidate
-
   const commitMonitoringSnapshot = useCallback(() => {
     if (snapshotTimerRef.current != null) {
       window.clearTimeout(snapshotTimerRef.current)
       snapshotTimerRef.current = null
     }
-    const candidate = snapshotCandidateRef.current
-    if (!candidate) return
+    if (!summaryLoadedRef.current && !monitorDisabledRef.current) return
+    const services = summaryServicesRef.current
+    const candidate: StackMonitoringSnapshot = {
+      fetchedAt: summaryAggregateRef.current?.sampledAt ?? null,
+      windowKey: SUMMARY_WINDOW,
+      samples: aggregateStackSamples(services),
+      services,
+      monitorDisabled: monitorDisabledRef.current,
+      staleAfterSeconds: staleAfterSecondsRef.current,
+    }
     lastSnapshotCommitRef.current = Date.now()
     setMonitoringSnapshot(candidate)
   }, [])
 
   useEffect(() => {
-    if (!snapshotCandidate) return
-    if (monitoringSnapshot === snapshotCandidate) return
+    if (!summaryLoaded && !monitorDisabled) return
+    if (
+      monitoringSnapshot &&
+      monitoringSnapshot.services === summaryServices &&
+      monitoringSnapshot.monitorDisabled === monitorDisabled &&
+      monitoringSnapshot.staleAfterSeconds === staleAfterSeconds &&
+      monitoringSnapshot.fetchedAt === (summaryAggregate?.sampledAt ?? null)
+    ) {
+      return
+    }
     const last = monitoringSnapshot
     const immediate =
       lastSnapshotCommitRef.current === 0 ||
       last === null ||
-      last.monitorDisabled !== snapshotCandidate.monitorDisabled ||
-      last.staleAfterSeconds !== snapshotCandidate.staleAfterSeconds
+      last.monitorDisabled !== monitorDisabled ||
+      last.staleAfterSeconds !== staleAfterSeconds
     if (immediate) {
       commitMonitoringSnapshot()
       return
@@ -988,7 +1132,15 @@ export function useStackDetailResourceMonitor(props: {
     const elapsed = Date.now() - lastSnapshotCommitRef.current
     const delay = Math.max(0, MONITORING_SNAPSHOT_THROTTLE_MS - elapsed)
     snapshotTimerRef.current = window.setTimeout(commitMonitoringSnapshot, delay)
-  }, [commitMonitoringSnapshot, monitoringSnapshot, snapshotCandidate])
+  }, [
+    commitMonitoringSnapshot,
+    monitorDisabled,
+    monitoringSnapshot,
+    staleAfterSeconds,
+    summaryAggregate?.sampledAt,
+    summaryLoaded,
+    summaryServices,
+  ])
 
   useEffect(() => () => {
     if (snapshotTimerRef.current != null) {
@@ -1001,9 +1153,11 @@ export function useStackDetailResourceMonitor(props: {
     () => ({
       windowKey,
       services: panelServices,
-      samples: panelSamples,
+      sampleCount: panelSampleStats.count,
+      latestSample: panelSampleStats.latestSample,
       historySamples,
       liveOutages,
+      streamEligible: canStream,
       historyLoading,
       historyLoaded,
       historyTrigger,
@@ -1030,10 +1184,12 @@ export function useStackDetailResourceMonitor(props: {
       monitorDisabled,
       onRetry,
       onWindowChange,
-      panelSamples,
+      panelSampleStats.count,
+      panelSampleStats.latestSample,
       panelServices,
       readonly,
       staleAfterSeconds,
+      canStream,
       streamError,
       streamState,
       windowKey,

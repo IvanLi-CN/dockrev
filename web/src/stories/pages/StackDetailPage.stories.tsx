@@ -10,6 +10,18 @@ import { buildReadonlySnapshotKey, deleteReadonlySnapshot, writeReadonlySnapshot
 import { aggregateStackSamples } from "../../pages/stackResourceMonitorHelpers";
 import { assertRecentUpdateClickNavigation } from "./recentUpdateStoryAssertions";
 import { expectStory, findButton, findLink, normalizeText, waitForCondition } from "./storyAssertions";
+import {
+  activateStackTab,
+  chartFillsContainer,
+  drawerText,
+  findActiveNavLink,
+  findStackTab,
+  isVisuallyHidden,
+  pageHasNoHorizontalOverflow,
+  render,
+  sleep,
+  tabsStaySingleLine,
+} from "./stackDetailStoryHelpers";
 
 const meta: Meta<typeof StackDetailPage> = {
   title: "Pages/StackDetailPage",
@@ -21,84 +33,6 @@ const meta: Meta<typeof StackDetailPage> = {
 
 export default meta;
 type Story = StoryObj<typeof StackDetailPage>;
-
-function findActiveNavLink(root: ParentNode, text: string): HTMLAnchorElement | null {
-  return (
-    Array.from(
-      root.querySelectorAll<HTMLAnchorElement>(".navItemActive, .mobileBottomNavItemActive"),
-    ).find((link) => (link.textContent?.replace(/\s+/g, " ").trim() ?? "").includes(text)) ?? null
-  );
-}
-
-function drawerText(doc: Document): string {
-  return normalizeText(doc.querySelector(".settingsDrawerContent")?.textContent);
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-function chartFillsContainer(root: ParentNode): boolean {
-  const svg = root.querySelector<SVGSVGElement>(".stackResourceChartSvg");
-  const wrap = root.querySelector<HTMLElement>(".stackResourceChart");
-  if (!svg || !wrap) return false;
-  const svgRect = svg.getBoundingClientRect();
-  const wrapRect = wrap.getBoundingClientRect();
-  const viewBox = svg.viewBox.baseVal;
-  return (
-    Math.abs(svgRect.width - wrapRect.width) <= 1 &&
-    Math.abs(viewBox.width - svgRect.width) <= 1 &&
-    Math.abs(viewBox.height - svgRect.height) <= 1
-  );
-}
-
-function tabsStaySingleLine(root: ParentNode): boolean {
-  const tabs = Array.from(root.querySelectorAll<HTMLElement>("[data-stack-detail-tab]"));
-  if (!tabs.length) return false;
-  const top = Math.round(tabs[0]!.getBoundingClientRect().top);
-  return tabs.every((tab) => Math.abs(tab.getBoundingClientRect().top - top) <= 1);
-}
-
-function pageHasNoHorizontalOverflow(doc: Document): boolean {
-  return doc.documentElement.scrollWidth <= doc.documentElement.clientWidth + 1;
-}
-
-function isVisuallyHidden(element: HTMLElement | null): boolean {
-  if (!element) return false;
-  const style = getComputedStyle(element);
-  return (
-    style.position === "absolute" &&
-    style.width === "1px" &&
-    style.height === "1px" &&
-    style.overflow === "hidden"
-  );
-}
-
-function findStackTab(root: ParentNode, section: StackDetailSection): HTMLButtonElement | null {
-  return root.querySelector<HTMLButtonElement>(`[data-stack-detail-tab="${section}"]`);
-}
-
-async function activateStackTab(root: ParentNode, section: StackDetailSection): Promise<void> {
-  const tab = findStackTab(root, section);
-  if (tab) await userEvent.click(tab);
-}
-
-function render(stackId: string, section: StackDetailSection = "services"): Story["render"] {
-  return () => (
-    <PageHarness route={{ name: "stack", stackId, section }}>
-      {({ route, onTopActions, onLastScanHint }) => (
-        <StackDetailPage
-          stackId={stackId}
-          section={route.name === "stack" ? (route.section ?? section) : section}
-          onLastScanHint={onLastScanHint}
-          onTopActions={onTopActions}
-        />
-      )}
-    </PageHarness>
-  );
-}
 
 function OfflineSnapshotHarness(props: { section: StackDetailSection; legacyVersion?: boolean }) {
   const [ready, setReady] = useState(false)
@@ -301,7 +235,11 @@ export const ServicesArchivedExcluded: Story = {
     await waitForCondition(
       () => (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageHistoryCalls ?? 0) > 0,
     );
-    await sleep(60);
+    await waitForCondition(
+      () =>
+        canvasElement.querySelector('[data-stack-resource-history-loaded="true"]') != null &&
+        canvasElement.querySelector('[data-stack-resource-stream-eligible="false"]') != null,
+    );
     expectStory(
       Number(globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) === 0,
       "archived stack should not open a live stack resource stream",
@@ -316,7 +254,12 @@ export const ServiceRowNavigation: Story = {
     await waitForCondition(() => canvasElement.querySelectorAll(".stackServiceRowLink").length === 3);
     const rowLink = canvasElement.querySelector<HTMLAnchorElement>('.stackServiceRowLink[href*="/svc-prod-api"]');
     expectStory(rowLink, "service row link missing");
-    rowLink.click();
+    rowLink.focus();
+    expectStory(
+      canvasElement.ownerDocument.activeElement === rowLink,
+      "service row link should be keyboard focusable",
+    );
+    await userEvent.keyboard("{Enter}");
     await waitForCondition(() => currentRoutePathname() === "/services/stack-prod/svc-prod-api");
   },
 };
@@ -657,10 +600,26 @@ export const SettingsPolicyEnabled: Story = {
     await userEvent.click(archiveButton!);
     const dialog = () => doc.querySelector('[role="alertdialog"]');
     await waitForCondition(() => normalizeText(dialog()?.textContent).includes("确认归档 Stack prod？"));
-    const cancelButton = Array.from(dialog()?.querySelectorAll<HTMLButtonElement>("button") ?? []).find(
-      (button) => normalizeText(button.textContent) === "取消",
+    const confirmArchiveButton = Array.from(dialog()?.querySelectorAll<HTMLButtonElement>("button") ?? []).find(
+      (button) => normalizeText(button.textContent) === "归档",
     );
-    await userEvent.click(cancelButton!);
+    expectStory(confirmArchiveButton, "archive confirmation button missing");
+    await userEvent.click(confirmArchiveButton!);
+    await waitForCondition(() => Boolean(findButton(canvasElement, "恢复归档")));
+    expectStory(
+      normalizeText(canvasElement.textContent).includes("归档期间不参与自动更新"),
+      "archived settings should show the archived notice",
+    );
+    const restoreButton = findButton(canvasElement, "恢复归档");
+    expectStory(restoreButton, "restore button should appear after archiving");
+    await userEvent.click(restoreButton!);
+    await waitForCondition(() => normalizeText(dialog()?.textContent).includes("确认恢复归档 Stack prod？"));
+    const confirmRestoreButton = Array.from(dialog()?.querySelectorAll<HTMLButtonElement>("button") ?? []).find(
+      (button) => normalizeText(button.textContent) === "恢复归档",
+    );
+    expectStory(confirmRestoreButton, "restore confirmation button missing");
+    await userEvent.click(confirmRestoreButton!);
+    await waitForCondition(() => Boolean(findButton(canvasElement, "归档 Stack")));
   },
 };
 
@@ -724,6 +683,18 @@ export const SettingsArchivedStack: Story = {
     const saveButton = findButton(doc.body, "保存策略");
     expectStory(Boolean(saveButton) && !saveButton!.disabled, "archived stack policy save should be enabled");
     await userEvent.keyboard("{Escape}");
+    await waitForCondition(() => !doc.querySelector(".settingsDrawerContent"));
+    const restoreButton = findButton(canvasElement, "恢复归档");
+    expectStory(restoreButton, "restore button missing in archived story");
+    await userEvent.click(restoreButton!);
+    const dialog = () => doc.querySelector('[role="alertdialog"]');
+    await waitForCondition(() => normalizeText(dialog()?.textContent).includes("确认恢复归档 Stack home-lab？"));
+    const confirmRestoreButton = Array.from(dialog()?.querySelectorAll<HTMLButtonElement>("button") ?? []).find(
+      (button) => normalizeText(button.textContent) === "恢复归档",
+    );
+    expectStory(confirmRestoreButton, "restore confirmation button missing");
+    await userEvent.click(confirmRestoreButton!);
+    await waitForCondition(() => Boolean(findButton(canvasElement, "归档 Stack")));
   },
 };
 
@@ -796,9 +767,10 @@ export const ArchivedStackMonitoring: Story = {
     await waitForCondition(
       () =>
         (globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageHistoryCalls ?? 0) > 0 &&
-        Boolean(canvasElement.querySelector(".stackResourceChartSvg, .svcResourceChartEmpty")),
+        Boolean(canvasElement.querySelector(".stackResourceChartSvg, .svcResourceChartEmpty")) &&
+        canvasElement.querySelector('[data-stack-resource-history-loaded="true"]') != null &&
+        canvasElement.querySelector('[data-stack-resource-stream-eligible="false"]') != null,
     );
-    await sleep(60);
     expectStory(
       Number(globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) === 0,
       "archived stack monitoring should not open SSE",
@@ -836,6 +808,24 @@ export const OfflineMonitoringSnapshot: Story = {
     await waitForCondition(() => normalizeText(canvasElement.textContent).includes("当前离线，显示已缓存的 Stack 数据。"));
     await waitForCondition(() => Boolean(canvasElement.querySelector(".stackResourceChartSvg")));
     expectStory(normalizeText(canvasElement.textContent).includes("离线缓存（只读）"), "offline monitoring snapshot should be read-only");
+    const statValues = Array.from(canvasElement.querySelectorAll(".svcResourceStatValue")).map((node) =>
+      normalizeText(node.textContent),
+    );
+    expectStory(
+      statValues.length >= 2 && statValues[0]!.includes("%") && statValues[0] !== "--",
+      "offline monitoring snapshot should render cached CPU value",
+    );
+    expectStory(
+      statValues[1]!.includes("MiB"),
+      "offline monitoring snapshot should render cached memory value",
+    );
+    const currentValue = normalizeText(canvasElement.querySelector(".svcResourceChartCurrentValue")?.textContent);
+    expectStory(currentValue !== "--" && /\d/.test(currentValue), "offline monitoring snapshot should render cached chart value");
+    const windowSwitch = canvasElement.querySelector(".svcResourceWindowSwitch");
+    expectStory(
+      Boolean(windowSwitch?.querySelector('[aria-disabled="true"]')) && !windowSwitch?.querySelector("button"),
+      "offline monitoring window control should be read-only",
+    );
     expectStory(
       Number(globalThis.__DOCKREV_MOCK_DEBUG__?.stackResourceUsageEventSourceCalls ?? 0) === 0,
       "offline monitoring snapshot should not open SSE",

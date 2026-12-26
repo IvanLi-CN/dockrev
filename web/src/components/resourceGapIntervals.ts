@@ -20,7 +20,23 @@ function median(values: number[]): number | null {
 }
 
 function sampleTimes(samples: Array<Pick<ServiceResourceSample, 'sampledAt'>>): number[] {
-  return [...new Set(samples.map((sample) => Date.parse(sample.sampledAt)).filter(Number.isFinite))].sort((a, b) => a - b)
+  const times = new Set<number>()
+  for (const sample of samples) {
+    const ts = timestampOf(sample)
+    if (ts != null) times.add(ts)
+  }
+  return Array.from(times).sort((a, b) => a - b)
+}
+
+const timestampCache = new WeakMap<object, number>()
+
+function timestampOf(sample: Pick<ServiceResourceSample, 'sampledAt'>): number | null {
+  const cached = timestampCache.get(sample)
+  if (cached != null) return cached
+  const ts = Date.parse(sample.sampledAt)
+  if (!Number.isFinite(ts)) return null
+  timestampCache.set(sample, ts)
+  return ts
 }
 
 function downtimeIntervals(lifecycle: ServiceLifecycleProjection | null | undefined): Array<{ start: number; end: number }> {

@@ -98,13 +98,13 @@ pub(super) async fn get_stack_resource_usage_history(
         .format(&time::format_description::well_known::Rfc3339)
         .map_err(|err| map_internal(err.into()))?;
     let resolution_seconds = match window.as_str() {
-        "7d" => Some(crate::metrics_store::MINUTE_RESOLUTION_SECONDS),
+        "24h" | "7d" => Some(crate::metrics_store::MINUTE_RESOLUTION_SECONDS),
         "30d" => Some(crate::metrics_store::FIVE_MINUTE_RESOLUTION_SECONDS),
         _ => None,
     };
 
     let mut services_out = Vec::new();
-    let mut aligned = BTreeMap::<String, Vec<ServiceResourceSample>>::new();
+    let mut aligned = BTreeMap::<String, (ServiceResourceSample, Option<u64>)>::new();
     for service in stack
         .services
         .into_iter()
@@ -134,7 +134,10 @@ pub(super) async fn get_stack_resource_usage_history(
 
     let samples = aligned
         .into_iter()
-        .map(|(sampled_at, group)| aggregate_samples(&sampled_at, &group))
+        .map(|(_, (mut aggregate, mem_limit))| {
+            aggregate.mem_limit_bytes = mem_limit;
+            aggregate
+        })
         .collect();
 
     Ok(Json(StackResourceHistoryResponse {
@@ -438,16 +441,14 @@ fn build_live_payload(
     let mut present = Vec::new();
     for (service_id, service_name) in service_entries {
         let sample = latest.get(service_id).and_then(|sample| {
-            sample.clone().and_then(|mut sample| {
-                if restamp_samples {
-                    sample.sampled_at = sampled_at.to_string();
-                }
-                if sample_is_fresh(&sample, sampled_at, stale_after_seconds) {
-                    Some(sample)
-                } else {
-                    None
-                }
-            })
+            let mut sample = sample.clone()?;
+            if !sample_is_fresh(&sample, sampled_at, stale_after_seconds) {
+                return None;
+            }
+            if restamp_samples {
+                sample.sampled_at = sampled_at.to_string();
+            }
+            Some(sample)
         });
         if let Some(sample) = &sample {
             present.push(sample.clone());
@@ -558,8 +559,8 @@ fn add_opt_f64(target: &mut Option<f64>, value: Option<f64>) {
     }
 }
 
-fn aggregate_samples(sampled_at: &str, samples: &[ServiceResourceSample]) -> ServiceResourceSample {
-    let mut aggregate = ServiceResourceSample {
+fn empty_aggregate_sample(sampled_at: &str) -> ServiceResourceSample {
+    ServiceResourceSample {
         sampled_at: sampled_at.to_string(),
         cpu_percent: 0.0,
         mem_used_bytes: None,
@@ -574,34 +575,46 @@ fn aggregate_samples(sampled_at: &str, samples: &[ServiceResourceSample]) -> Ser
         block_write_rate_bps: None,
         pids: None,
         container_count: 0,
-    };
+    }
+}
+
+fn accumulate_aggregate_sample(
+    aggregate: &mut ServiceResourceSample,
+    mem_limit: &mut Option<u64>,
+    sample: &ServiceResourceSample,
+) {
+    aggregate.cpu_percent += sample.cpu_percent;
+    aggregate.container_count = aggregate
+        .container_count
+        .saturating_add(sample.container_count);
+    add_opt_u64(&mut aggregate.mem_used_bytes, sample.mem_used_bytes);
+    if let Some(limit) = sample.mem_limit_bytes
+        && limit > 0
+    {
+        add_opt_u64(mem_limit, Some(limit));
+    }
+    add_opt_u64(&mut aggregate.net_rx_bytes, sample.net_rx_bytes);
+    add_opt_u64(&mut aggregate.net_tx_bytes, sample.net_tx_bytes);
+    add_opt_f64(&mut aggregate.net_rx_rate_bps, sample.net_rx_rate_bps);
+    add_opt_f64(&mut aggregate.net_tx_rate_bps, sample.net_tx_rate_bps);
+    add_opt_u64(&mut aggregate.block_read_bytes, sample.block_read_bytes);
+    add_opt_u64(&mut aggregate.block_write_bytes, sample.block_write_bytes);
+    add_opt_f64(
+        &mut aggregate.block_read_rate_bps,
+        sample.block_read_rate_bps,
+    );
+    add_opt_f64(
+        &mut aggregate.block_write_rate_bps,
+        sample.block_write_rate_bps,
+    );
+    add_opt_u64(&mut aggregate.pids, sample.pids);
+}
+
+fn aggregate_samples(sampled_at: &str, samples: &[ServiceResourceSample]) -> ServiceResourceSample {
+    let mut aggregate = empty_aggregate_sample(sampled_at);
     let mut mem_limit = None;
     for sample in samples {
-        aggregate.cpu_percent += sample.cpu_percent;
-        aggregate.container_count = aggregate
-            .container_count
-            .saturating_add(sample.container_count);
-        add_opt_u64(&mut aggregate.mem_used_bytes, sample.mem_used_bytes);
-        if let Some(limit) = sample.mem_limit_bytes
-            && limit > 0
-        {
-            add_opt_u64(&mut mem_limit, Some(limit));
-        }
-        add_opt_u64(&mut aggregate.net_rx_bytes, sample.net_rx_bytes);
-        add_opt_u64(&mut aggregate.net_tx_bytes, sample.net_tx_bytes);
-        add_opt_f64(&mut aggregate.net_rx_rate_bps, sample.net_rx_rate_bps);
-        add_opt_f64(&mut aggregate.net_tx_rate_bps, sample.net_tx_rate_bps);
-        add_opt_u64(&mut aggregate.block_read_bytes, sample.block_read_bytes);
-        add_opt_u64(&mut aggregate.block_write_bytes, sample.block_write_bytes);
-        add_opt_f64(
-            &mut aggregate.block_read_rate_bps,
-            sample.block_read_rate_bps,
-        );
-        add_opt_f64(
-            &mut aggregate.block_write_rate_bps,
-            sample.block_write_rate_bps,
-        );
-        add_opt_u64(&mut aggregate.pids, sample.pids);
+        accumulate_aggregate_sample(&mut aggregate, &mut mem_limit, sample);
     }
     aggregate.mem_limit_bytes = mem_limit;
     aggregate
@@ -688,6 +701,31 @@ mod tests {
             LivePayloadOptions {
                 emit_ids: None,
                 restamp_samples: false,
+                stale_after_seconds: 60,
+            },
+        );
+        assert!(payload.services[0].sample.is_none());
+        assert!(payload.sample.is_none());
+    }
+
+    #[test]
+    fn build_live_payload_checks_freshness_before_restamping_snapshot_samples() {
+        let entries = vec![("web".to_string(), "web".to_string())];
+        let mut latest = BTreeMap::new();
+        latest.insert(
+            "web".to_string(),
+            Some(sample("2026-12-23T12:00:00Z", 10.0)),
+        );
+        let errors = BTreeMap::new();
+        let payload = build_live_payload(
+            "stack",
+            "2026-12-23T12:03:00Z",
+            &entries,
+            &latest,
+            &errors,
+            LivePayloadOptions {
+                emit_ids: None,
+                restamp_samples: true,
                 stale_after_seconds: 60,
             },
         );

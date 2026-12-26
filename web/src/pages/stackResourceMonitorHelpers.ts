@@ -16,6 +16,35 @@ export type StackServiceOutage = {
   end: number
 }
 
+const MAX_LIVE_OUTAGES = 500
+
+export function findLastOutageIndex(outages: StackServiceOutage[], serviceId: string): number {
+  for (let index = outages.length - 1; index >= 0; index -= 1) {
+    if (outages[index]!.serviceId === serviceId) return index
+  }
+  return -1
+}
+
+export function pruneLiveOutages(
+  outages: StackServiceOutage[],
+  cutoff: number,
+  openStarts: Record<string, number>,
+): StackServiceOutage[] {
+  let changed = false
+  const filtered = outages.filter((outage) => {
+    const keep = openStarts[outage.serviceId] != null || outage.end >= cutoff
+    if (!keep) changed = true
+    return keep
+  })
+  if (!changed && filtered.length <= MAX_LIVE_OUTAGES) return outages
+  const bounded = filtered.length > MAX_LIVE_OUTAGES
+    ? filtered.slice(filtered.length - MAX_LIVE_OUTAGES)
+    : filtered
+  return bounded.length === outages.length && bounded.every((item, index) => item === outages[index])
+    ? outages
+    : bounded
+}
+
 function parseTs(value: string | null | undefined): number | null {
   if (!value) return null
   const ts = Date.parse(value)
@@ -100,6 +129,7 @@ export function normalizeStackServiceSeries(
   services: Array<StackResourceHistoryService | StackMonitoringServiceSeries>,
   serviceOrder?: Array<{ id: string; name: string }>,
   windowSeconds?: number,
+  now = Date.now(),
 ): StackMonitoringServiceSeries[] {
   const byId = new Map<string, StackMonitoringServiceSeries>()
   for (const service of services) {
@@ -123,7 +153,7 @@ export function normalizeStackServiceSeries(
       ordered.push({
         ...series,
         serviceName: series.serviceName || service.name,
-        samples: windowSeconds == null ? series.samples : trimStackSamples(series.samples, windowSeconds),
+        samples: windowSeconds == null ? series.samples : trimStackSamples(series.samples, windowSeconds, now),
       })
       seen.add(service.id)
     } else {
@@ -139,7 +169,7 @@ export function normalizeStackServiceSeries(
     if (seen.has(series.serviceId)) continue
     ordered.push({
       ...series,
-      samples: windowSeconds == null ? series.samples : trimStackSamples(series.samples, windowSeconds),
+      samples: windowSeconds == null ? series.samples : trimStackSamples(series.samples, windowSeconds, now),
     })
   }
   return ordered
@@ -247,6 +277,7 @@ function mergeSortedSamples(
   let existingIndex = 0
   let incomingIndex = 0
   let previous: ServiceResourceSample | null = null
+  let previousExisting: ServiceResourceSample | null = null
   while (existingIndex < existing.length || incomingIndex < incoming.length) {
     const existingTs = existingIndex < existing.length
       ? parseTs(existing[existingIndex]!.sampledAt)
@@ -261,11 +292,20 @@ function mergeSortedSamples(
       existingIndex += 1
       if (existingTs < cutoff) {
         previous = sample
+        previousExisting = sample
         continue
       }
-      const nextSample = fillSampleRates(previous, sample)
+      const sampleForRates = { ...sample }
+      if (previous !== previousExisting) {
+        delete sampleForRates.netRxRateBps
+        delete sampleForRates.netTxRateBps
+        delete sampleForRates.blockReadRateBps
+        delete sampleForRates.blockWriteRateBps
+      }
+      const nextSample = fillSampleRates(previous, sampleForRates)
       out.push(nextSample)
       previous = nextSample
+      previousExisting = sample
       continue
     }
     if (incomingTs != null && (existingTs == null || incomingTs < existingTs)) {
@@ -282,6 +322,7 @@ function mergeSortedSamples(
     }
     if (incomingTs == null) break
     const entry = incoming[incomingIndex]![1]
+    previousExisting = existing[existingIndex]!
     existingIndex += 1
     incomingIndex += 1
     if (incomingTs < cutoff) {

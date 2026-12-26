@@ -473,7 +473,7 @@ export function StackDetailPage(props: {
 
   useEffect(() => {
     if (!stack || !liveDataCommitted || !settings) return
-    const monitoring = resourceMonitor.monitoringSnapshot ?? snapshotMonitoring
+    const monitoring = resourceMonitor.monitoringSnapshot ?? (isOnline ? null : snapshotMonitoring)
     if (!monitoring && !resourceMonitor.panel.monitorDisabled && !stack.missing) return
     void writeReadonlySnapshot(
       snapshotKey,
@@ -494,6 +494,7 @@ export function StackDetailPage(props: {
   }, [
     jobs,
     liveDataCommitted,
+    isOnline,
     resourceMonitor.panel.monitorDisabled,
     resourceMonitor.monitoringSnapshot,
     settings,
@@ -622,7 +623,11 @@ export function StackDetailPage(props: {
   })
 
   return (
-    <div className="page">
+    <div
+      className="page"
+      data-stack-resource-stream-eligible={resourceMonitor.panel.streamEligible ? 'true' : 'false'}
+      data-stack-resource-history-loaded={resourceMonitor.panel.historyLoaded ? 'true' : 'false'}
+    >
       {snapshotActive ? (
         <ReadonlySnapshotNotice
           tone={!isOnline ? 'warn' : 'info'}
@@ -707,7 +712,6 @@ export function StackDetailPage(props: {
               stackId={stack.id}
               stale={resourceMonitor.summary.stale}
               staleServiceIds={resourceMonitor.summary.staleServiceIds}
-              staleAfterSeconds={resourceMonitor.panel.staleAfterSeconds}
             />
             <AsyncDataRegion
               className="stackDetailJobsRegion"

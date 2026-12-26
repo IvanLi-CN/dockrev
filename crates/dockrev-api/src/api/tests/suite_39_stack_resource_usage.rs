@@ -219,7 +219,7 @@ services:
     assert_eq!(payload["window"].as_str(), Some("7d"));
     assert_eq!(payload["resolutionSeconds"].as_u64(), Some(60));
 
-    for (window, expected_resolution) in [("3m", None), ("24h", None), ("30d", Some(300u64))] {
+    for (window, expected_resolution) in [("3m", None), ("24h", Some(60u64)), ("30d", Some(300u64))] {
         let resp = app
             .clone()
             .oneshot(

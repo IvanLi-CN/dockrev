@@ -7,6 +7,7 @@ import {
   latestSampleByService,
   mergeIncomingSamplesIntoSeries,
   normalizeStackServiceSeries,
+  pruneLiveOutages,
   trimStackSamples,
 } from '../src/pages/stackResourceMonitorHelpers'
 import { downsampleStackChartServices } from '../src/components/StackResourceStackedChart'
@@ -321,6 +322,48 @@ describe('stack resource monitor helpers', () => {
     )
     expect(merged[0]?.samples).toHaveLength(2)
     expect(merged[0]?.samples[1]?.netRxRateBps).toBe(20)
+  })
+
+  test('recomputes rates on an existing sample when an inserted sample changes its predecessor', () => {
+    const now = Date.UTC(2026, 0, 1, 0, 0, 0)
+    const first = new Date(now - 60_000).toISOString()
+    const middle = new Date(now - 30_000).toISOString()
+    const last = new Date(now).toISOString()
+    const merged = mergeIncomingSamplesIntoSeries(
+      [
+        {
+          serviceId: 'web',
+          serviceName: 'web',
+          samples: [
+            sample(first, { netRxBytes: 1000 }),
+            sample(last, { netRxBytes: 2000, netRxRateBps: 100 / 60 }),
+          ],
+        },
+      ],
+      [
+        {
+          serviceId: 'web',
+          serviceName: 'web',
+          sample: sample(middle, { netRxBytes: 1300 }),
+        },
+      ],
+      3600,
+      now,
+    )
+    expect(merged[0]?.samples).toHaveLength(3)
+    expect(merged[0]?.samples[2]?.netRxRateBps).toBeCloseTo(700 / 30, 5)
+  })
+
+  test('prunes closed outages outside the live window while keeping open outages', () => {
+    const outages = [
+      { serviceId: 'web', start: 0, end: 10 },
+      { serviceId: 'web', start: 100, end: 110 },
+      { serviceId: 'worker', start: 90, end: 120 },
+    ]
+    expect(pruneLiveOutages(outages, 100, { worker: 90 })).toEqual([
+      { serviceId: 'web', start: 100, end: 110 },
+      { serviceId: 'worker', start: 90, end: 120 },
+    ])
   })
 
   test('downsamples aggregated windows on a shared timestamp grid', () => {

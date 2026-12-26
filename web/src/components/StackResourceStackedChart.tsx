@@ -18,6 +18,7 @@ import {
   type ResourceGapInterval,
 } from './resourceGapIntervals'
 import type { StackServiceOutage } from '../pages/stackResourceMonitorHelpers'
+import { buildStepAreaPath, buildStepPath } from './stackChartStepPath'
 
 export type StackChartMetric = 'cpu' | 'memory' | 'network' | 'disk' | 'pids'
 
@@ -59,13 +60,6 @@ type NodeValues = {
   totalNegative: number | null
 }
 
-type StepPoint = { x: number; y: number }
-
-type StepCommand =
-  | { kind: 'H'; x: number; from: StepPoint; to: StepPoint }
-  | { kind: 'V'; y: number; from: StepPoint; to: StepPoint }
-  | { kind: 'Q'; cx: number; cy: number; x: number; y: number; from: StepPoint; to: StepPoint }
-
 const STACK_CHART_COLORS = [
   'var(--chart-1)',
   'var(--chart-2)',
@@ -95,13 +89,15 @@ function buildChartBox(width: number, height: number) {
   }
 }
 
-function formatNumber(value: number): string {
-  return value.toFixed(2)
-}
+const sampleTimestampCache = new WeakMap<ServiceResourceSample, number>()
 
 function parseSampleTs(sample: ServiceResourceSample): number | null {
+  const cached = sampleTimestampCache.get(sample)
+  if (cached !== undefined) return cached
   const ts = Date.parse(sample.sampledAt)
-  return Number.isFinite(ts) ? ts : null
+  if (!Number.isFinite(ts)) return null
+  sampleTimestampCache.set(sample, ts)
+  return ts
 }
 
 function isBidirectionalMetric(metric: StackChartMetric): boolean {
@@ -122,6 +118,38 @@ function metricValuePair(sample: ServiceResourceSample, metric: StackChartMetric
     positive: sample.blockReadRateBps ?? null,
     negative: sample.blockWriteRateBps == null ? null : -Math.abs(sample.blockWriteRateBps),
   }
+}
+
+const serviceMetricCache = new WeakMap<
+  StackMonitoringServiceSeries,
+  Partial<Record<StackChartMetric, boolean>>
+>()
+
+function serviceHasMetricData(service: StackMonitoringServiceSeries, metric: StackChartMetric): boolean {
+  const cached = serviceMetricCache.get(service)
+  if (cached && cached[metric] !== undefined) return cached[metric]!
+  const result = service.samples.some((sample) => {
+    const pair = metricValuePair(sample, metric)
+    return pair.positive != null || pair.negative != null
+  })
+  serviceMetricCache.set(service, { ...(cached ?? {}), [metric]: result })
+  return result
+}
+
+const serviceGapCache = new WeakMap<
+  StackMonitoringServiceSeries,
+  { cadence: number | null; gaps: ResourceGapInterval[] }
+>()
+
+function cachedServiceGaps(
+  service: StackMonitoringServiceSeries,
+  cadence: number | null,
+): ResourceGapInterval[] {
+  const cached = serviceGapCache.get(service)
+  if (cached && cached.cadence === cadence) return cached.gaps
+  const gaps = deriveResourceGapIntervals(service.samples, null, cadence ?? undefined)
+  serviceGapCache.set(service, { cadence, gaps })
+  return gaps
 }
 
 function formatTime(ts: number): string {
@@ -234,9 +262,22 @@ function sampleAtOrBefore(
   return best >= 0 ? lookup.samples[best]! : null
 }
 
+function sampleAtExact(lookup: SeriesLookup, timestamp: number): ServiceResourceSample | null {
+  let low = 0
+  let high = lookup.timestamps.length - 1
+  while (low <= high) {
+    const middle = (low + high) >>> 1
+    const current = lookup.timestamps[middle]!
+    if (current === timestamp) return lookup.samples[middle]!
+    if (current < timestamp) low = middle + 1
+    else high = middle - 1
+  }
+  return null
+}
+
 function isTimestampInGap(timestamp: number, gaps: ResourceGapInterval[]): boolean {
   for (const gap of gaps) {
-    if (timestamp > gap.start && timestamp < gap.end) return true
+    if (timestamp >= gap.start && timestamp <= gap.end) return true
   }
   return false
 }
@@ -245,10 +286,15 @@ function sampleForNode(
   serviceId: string,
   node: ChartNode,
   seriesByService: Map<string, SeriesLookup>,
-  gaps: ResourceGapInterval[],
+  gapsByService: Map<string, ResourceGapInterval[]>,
 ): ServiceResourceSample | null {
-  if (node.isBreak || isTimestampInGap(node.x, gaps)) return null
-  return sampleAtOrBefore(seriesByService.get(serviceId), node.x)
+  if (node.isBreak) return null
+  const lookup = seriesByService.get(serviceId)
+  if (!lookup) return null
+  const exact = sampleAtExact(lookup, node.x)
+  if (exact) return exact
+  if (isTimestampInGap(node.x, gapsByService.get(serviceId) ?? [])) return null
+  return sampleAtOrBefore(lookup, node.x)
 }
 
 function mergeResourceGaps(gaps: ResourceGapInterval[]): ResourceGapInterval[] {
@@ -327,99 +373,6 @@ function splitLayerSegments(points: LayerPoint[]): LayerPoint[][] {
   }
   if (current.length) segments.push(current)
   return segments
-}
-
-function traceStepCommands(points: StepPoint[], rounded: boolean): StepCommand[] {
-  const [first] = points
-  if (!first) return []
-  const commands: StepCommand[] = []
-  let current: StepPoint = first
-  for (let index = 1; index < points.length; index += 1) {
-    const previous = points[index - 1]!
-    const point = points[index]!
-    const verticalDelta = point.y - previous.y
-    const cornerRadius = rounded
-      ? Math.min(3, Math.abs(point.x - previous.x) / 4, Math.abs(verticalDelta) / 2)
-      : 0
-    if (cornerRadius > 0) {
-      const verticalDirection = verticalDelta > 0 ? 1 : -1
-      const exitRadius = index < points.length - 1 ? cornerRadius : 0
-      const horizontalEnd = { x: point.x - cornerRadius, y: current.y }
-      commands.push({ kind: 'H', x: horizontalEnd.x, from: current, to: horizontalEnd })
-      const entryEnd = { x: point.x, y: previous.y + verticalDirection * cornerRadius }
-      commands.push({
-        kind: 'Q',
-        cx: point.x,
-        cy: previous.y,
-        x: entryEnd.x,
-        y: entryEnd.y,
-        from: horizontalEnd,
-        to: entryEnd,
-      })
-      const verticalEnd = { x: point.x, y: point.y - verticalDirection * exitRadius }
-      commands.push({ kind: 'V', y: verticalEnd.y, from: entryEnd, to: verticalEnd })
-      current = verticalEnd
-      if (exitRadius > 0) {
-        const exitEnd = { x: point.x + exitRadius, y: point.y }
-        commands.push({
-          kind: 'Q',
-          cx: point.x,
-          cy: point.y,
-          x: exitEnd.x,
-          y: exitEnd.y,
-          from: verticalEnd,
-          to: exitEnd,
-        })
-        current = exitEnd
-      }
-      continue
-    }
-    const horizontalEnd = { x: point.x, y: current.y }
-    commands.push({ kind: 'H', x: horizontalEnd.x, from: current, to: horizontalEnd })
-    const verticalEnd = { x: point.x, y: point.y }
-    commands.push({ kind: 'V', y: verticalEnd.y, from: horizontalEnd, to: verticalEnd })
-    current = verticalEnd
-  }
-  return commands
-}
-
-function renderStepCommands(
-  commands: StepCommand[],
-  start: StepPoint,
-  reversed: boolean,
-): string {
-  let path = reversed ? '' : `M ${formatNumber(start.x)} ${formatNumber(start.y)}`
-  const ordered = reversed ? [...commands].reverse() : commands
-  for (const command of ordered) {
-    if (reversed) {
-      if (command.kind === 'H') path += ` H ${formatNumber(command.from.x)}`
-      else if (command.kind === 'V') path += ` V ${formatNumber(command.from.y)}`
-      else {
-        path += ` Q ${formatNumber(command.cx)} ${formatNumber(command.cy)} ${formatNumber(command.from.x)} ${formatNumber(command.from.y)}`
-      }
-      continue
-    }
-    if (command.kind === 'H') path += ` H ${formatNumber(command.x)}`
-    else if (command.kind === 'V') path += ` V ${formatNumber(command.y)}`
-    else path += ` Q ${formatNumber(command.cx)} ${formatNumber(command.cy)} ${formatNumber(command.x)} ${formatNumber(command.y)}`
-  }
-  return path
-}
-
-function buildStepPath(points: StepPoint[], rounded: boolean): string {
-  if (!points.length) return ''
-  return renderStepCommands(traceStepCommands(points, rounded), points[0]!, false)
-}
-
-function buildStepAreaPath(upper: StepPoint[], lower: StepPoint[], rounded: boolean): string {
-  if (!upper.length || upper.length !== lower.length) return ''
-  const lastIndex = upper.length - 1
-  const upperCommands = traceStepCommands(upper, rounded)
-  const lowerCommands = traceStepCommands(lower, rounded)
-  let path = renderStepCommands(upperCommands, upper[0]!, false)
-  path += ` V ${formatNumber(lower[lastIndex]!.y)}`
-  path += renderStepCommands(lowerCommands, lower[0]!, true)
-  return `${path} Z`
 }
 
 function buildLayerPaths(
@@ -503,26 +456,8 @@ export function StackResourceStackedChart(props: {
   const bidirectional = isBidirectionalMetric(metric)
   const rounded = metric !== 'pids'
   const historyGaps = useMemo(
-    () =>
-      deriveResourceGapIntervals(
-        historySamples.map((sample) => ({ sampledAt: sample.sampledAt })),
-        null,
-      ),
+    () => deriveResourceGapIntervals(historySamples, null),
     [historySamples],
-  )
-  const liveGaps = useMemo(
-    () =>
-      mergeResourceGaps(
-        liveOutages
-          .filter((outage) => Number.isFinite(outage.start) && Number.isFinite(outage.end) && outage.end > outage.start)
-          .map((outage) => ({
-            start: outage.start,
-            end: outage.end,
-            kind: 'unavailable' as const,
-            missingSamples: 2,
-          })),
-      ),
-    [liveOutages],
   )
   const baseCadence = useMemo(() => {
     const historyCadence = computeSampleCadence(historySamples)
@@ -534,35 +469,48 @@ export function StackResourceStackedChart(props: {
     [hiddenServiceIds, services],
   )
   const stackedFullServices = useMemo(
-    () =>
-      visibleFullServices.filter((service) =>
-        service.samples.some((sample) => {
-          const pair = metricValuePair(sample, metric)
-          return pair.positive != null || pair.negative != null
-        }),
-      ),
+    () => visibleFullServices.filter((service) => serviceHasMetricData(service, metric)),
     [metric, visibleFullServices],
   )
   const visibleRange = useMemo(() => {
     let minX = Number.POSITIVE_INFINITY
     let maxX = Number.NEGATIVE_INFINITY
     for (const service of visibleFullServices) {
-      for (const sample of service.samples) {
-        const ts = parseSampleTs(sample)
-        if (ts == null) continue
-        if (ts < minX) minX = ts
-        if (ts > maxX) maxX = ts
-      }
+      const first = service.samples[0]
+      const last = service.samples[service.samples.length - 1]
+      const firstTs = first ? parseSampleTs(first) : null
+      const lastTs = last ? parseSampleTs(last) : null
+      if (firstTs != null && firstTs < minX) minX = firstTs
+      if (lastTs != null && lastTs > maxX) maxX = lastTs
     }
     return Number.isFinite(minX) && Number.isFinite(maxX) ? { minX, maxX } : null
   }, [visibleFullServices])
+  const liveGaps = useMemo(() => {
+    const stackedIds = new Set(stackedFullServices.map((service) => service.serviceId))
+    return mergeResourceGaps(
+      liveOutages
+        .filter(
+          (outage) =>
+            stackedIds.has(outage.serviceId) &&
+            Number.isFinite(outage.start) &&
+            Number.isFinite(outage.end) &&
+            outage.end > outage.start,
+        )
+        .map((outage) => ({
+          start: outage.start,
+          end: outage.end,
+          kind: 'unavailable' as const,
+          missingSamples: 2,
+        })),
+    )
+  }, [liveOutages, stackedFullServices])
   const serviceGapsByService = useMemo(() => {
     const map = new Map<string, ResourceGapInterval[]>()
     const maxX = visibleRange?.maxX ?? null
     const staleMs = Math.max(0, staleAfterSeconds) * 1000
     for (const service of stackedFullServices) {
       const serviceGaps: ResourceGapInterval[] = []
-      serviceGaps.push(...deriveResourceGapIntervals(service.samples, null, baseCadence ?? undefined))
+      serviceGaps.push(...cachedServiceGaps(service, baseCadence))
       for (const outage of liveOutages) {
         if (outage.serviceId !== service.serviceId) continue
         if (!Number.isFinite(outage.start) || !Number.isFinite(outage.end) || outage.end <= outage.start) continue
@@ -648,7 +596,7 @@ export function StackResourceStackedChart(props: {
       let totalPositive = 0
       let totalNegative = 0
       for (const service of stackedServices) {
-        const sample = sampleForNode(service.serviceId, node, seriesByService, gaps)
+        const sample = sampleForNode(service.serviceId, node, seriesByService, serviceGapsByService)
         const pair = sample ? metricValuePair(sample, metric) : { positive: null, negative: null }
         positiveValues.push(pair.positive)
         negativeValues.push(pair.negative)
@@ -668,7 +616,7 @@ export function StackResourceStackedChart(props: {
         totalNegative: completeNegative ? totalNegative : null,
       }
     })
-  }, [gaps, metric, nodes, seriesByService, stackedServices])
+  }, [metric, nodes, seriesByService, serviceGapsByService, stackedServices])
 
   const positiveLayers = useMemo(
     () => buildLayerPoints(nodeValues, stackedServices, 'positive'),
@@ -683,19 +631,19 @@ export function StackResourceStackedChart(props: {
   )
 
   const realNodes = useMemo(() => nodes.filter((node) => !node.isBreak), [nodes])
+  const hoverNodes = useMemo(() => {
+    const filtered = realNodes.filter(
+      (node) => !gaps.some((gap) => node.x >= gap.start && node.x <= gap.end),
+    )
+    return filtered.length ? filtered : realNodes
+  }, [gaps, realNodes])
   const nodeValuesByX = useMemo(
     () => new Map(nodeValues.filter((node) => !node.isBreak).map((node) => [node.x, node])),
     [nodeValues],
   )
   const hasAnyData = useMemo(
-    () =>
-      chartServices.some((service) =>
-        service.samples.some((sample) => {
-          const pair = metricValuePair(sample, metric)
-          return pair.positive != null || pair.negative != null
-        }),
-      ),
-    [chartServices, metric],
+    () => services.some((service) => serviceHasMetricData(service, metric)),
+    [metric, services],
   )
   const hasVisibleData = stackedServices.length > 0
   const emptyMessage =
@@ -831,16 +779,16 @@ export function StackResourceStackedChart(props: {
   }
 
   const moveHover = (direction: -1 | 1) => {
-    if (!realNodes.length) return
+    if (!hoverNodes.length) return
     const currentIndex =
-      hover?.kind === 'sample' ? realNodes.findIndex((node) => node.x === hover.timestamp) : -1
+      hover?.kind === 'sample' ? hoverNodes.findIndex((node) => node.x === hover.timestamp) : -1
     const nextIndex =
       currentIndex < 0
         ? direction > 0
           ? 0
-          : realNodes.length - 1
-        : Math.min(realNodes.length - 1, Math.max(0, currentIndex + direction))
-    const node = realNodes[nextIndex]
+          : hoverNodes.length - 1
+        : Math.min(hoverNodes.length - 1, Math.max(0, currentIndex + direction))
+    const node = hoverNodes[nextIndex]
     if (node) setHover({ kind: 'sample', timestamp: node.x })
   }
 
@@ -852,7 +800,7 @@ export function StackResourceStackedChart(props: {
     }
     if (event.key === 'Home' || event.key === 'End') {
       event.preventDefault()
-      const node = event.key === 'Home' ? realNodes[0] : realNodes[realNodes.length - 1]
+      const node = event.key === 'Home' ? hoverNodes[0] : hoverNodes[hoverNodes.length - 1]
       if (node) setHover({ kind: 'sample', timestamp: node.x })
       return
     }
@@ -861,7 +809,7 @@ export function StackResourceStackedChart(props: {
 
   const handleFocus = () => {
     if (hover) return
-    const node = realNodes[realNodes.length - 1]
+    const node = hoverNodes[hoverNodes.length - 1]
     if (node) setHover({ kind: 'sample', timestamp: node.x })
   }
 

@@ -203,7 +203,6 @@ type CounterRates = {
 
 const ZERO_COUNTER_RATES: CounterRates = { netRx: 0, netTx: 0, blockRead: 0, blockWrite: 0 }
 const DAY_MS = 24 * 60 * 60 * 1000
-const COUNTER_DAY_STEP_MS = 5 * 60 * 1000
 const COUNTER_DAY_GRID_MS = 30 * 1000
 const COUNTER_DAY_GRID_COUNT = Math.floor(DAY_MS / COUNTER_DAY_GRID_MS)
 const COUNTER_REMAINDER_STEP_MS = 5 * 1000
@@ -314,17 +313,9 @@ function ensureDayCheckpoints(
 ) {
   while (cache.dayCheckpoints.length <= dayIndex) {
     const day = cache.dayCheckpoints.length - 1
-    const dayStart = FIXED_COUNTER_ORIGIN_MS + day * DAY_MS
-    const integral = integrateRates(
-      dayStart,
-      dayStart + DAY_MS,
-      seed,
-      profile,
-      variant,
-      COUNTER_DAY_STEP_MS,
-    )
     const previous = cache.dayCheckpoints[day]!
-    cache.dayCheckpoints.push(addRates(previous, integral))
+    const dayPrefix = getDayPrefix(cache, day, seed, profile, variant)
+    cache.dayCheckpoints.push(addRates(previous, dayPrefix[COUNTER_DAY_GRID_COUNT]!))
   }
 }
 
