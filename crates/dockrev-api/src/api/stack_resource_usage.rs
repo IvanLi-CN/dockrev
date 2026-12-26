@@ -120,10 +120,10 @@ pub(super) async fn get_stack_resource_usage_history(
             fill_raw_rates(&mut samples);
         }
         for sample in &samples {
-            aligned
+            let entry = aligned
                 .entry(sample.sampled_at.clone())
-                .or_default()
-                .push(sample.clone());
+                .or_insert_with(|| (empty_aggregate_sample(&sample.sampled_at), None));
+            accumulate_aggregate_sample(&mut entry.0, &mut entry.1, sample);
         }
         services_out.push(StackResourceHistoryService {
             service_id: service.id,
