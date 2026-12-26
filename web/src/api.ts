@@ -38,6 +38,7 @@ import type {
   PutSettingsInput,
   ServiceResourceUsageWindow,
   ServiceResourceHistoryResponse,
+  StackResourceHistoryResponse,
   HomepageNavResponse,
   ServiceResourceOverviewResponse,
   DeployCheckReportEnvelope,
@@ -526,6 +527,17 @@ export async function getServiceResourceUsageHistory(
   return (await resp.json()) as ServiceResourceHistoryResponse
 }
 
+export async function getStackResourceUsageHistory(
+  stackId: string,
+  window: ServiceResourceUsageWindow,
+): Promise<StackResourceHistoryResponse> {
+  const query = new URLSearchParams({ window })
+  const resp = await apiFetch(
+    `/api/stacks/${encodeURIComponent(stackId)}/resource-usage/history?${query.toString()}`,
+  )
+  return (await resp.json()) as StackResourceHistoryResponse
+}
+
 export async function getServiceResourceUsageOverview(
   window: ServiceResourceUsageWindow = '1h',
 ): Promise<ServiceResourceOverviewResponse> {
@@ -551,6 +563,17 @@ export function serviceResourceUsageEventsUrl(serviceId: string): string {
 
 export function newServiceResourceUsageEventsSource(serviceId: string): EventSource {
   return new EventSource(serviceResourceUsageEventsUrl(serviceId), {
+    withCredentials: true,
+  })
+}
+
+export function stackResourceUsageEventsUrl(stackId: string): string {
+  const base = apiBaseUrl().replace(/\/$/, '')
+  return `${base}/api/stacks/${encodeURIComponent(stackId)}/resource-usage/events`
+}
+
+export function newStackResourceUsageEventsSource(stackId: string): EventSource {
+  return new EventSource(stackResourceUsageEventsUrl(stackId), {
     withCredentials: true,
   })
 }

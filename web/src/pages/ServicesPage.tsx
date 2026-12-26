@@ -59,7 +59,7 @@ function missingStackReasonCopy(reason?: string) {
   }
   if (
     normalized.startsWith("backup_artifact_unsafe") ||
-    normalized === "backup artifacts changed"
+    normalized.startsWith("backup artifacts changed")
   ) {
     return "备份路径或内容已变化，记录未删除，请刷新后重试。";
   }

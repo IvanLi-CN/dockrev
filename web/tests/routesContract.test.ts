@@ -29,4 +29,21 @@ describe('strict page route contract', () => {
     expect(parseRoute('/made-up-deep-link')).toEqual({ name: 'not-found', pathname: '/made-up-deep-link' })
     expect(parseRoute('/queue/../../etc')).toEqual({ name: 'not-found', pathname: '/queue/../../etc' })
   })
+
+  test('addresses stack detail tabs without changing the canonical services URL', () => {
+    expect(parseRoute('/services/stack-prod')).toEqual({ name: 'stack', stackId: 'stack-prod', section: 'services' })
+    expect(parseRoute('/services/stack-prod/services')).toEqual({ name: 'stack', stackId: 'stack-prod', section: 'services' })
+    expect(parseRoute('/services/stack-prod/monitoring')).toEqual({ name: 'stack', stackId: 'stack-prod', section: 'monitoring' })
+    expect(parseRoute('/services/stack-prod/settings')).toEqual({ name: 'stack', stackId: 'stack-prod', section: 'settings' })
+    expect(href({ name: 'stack', stackId: 'stack-prod' })).toBe('/services/stack-prod')
+    expect(href({ name: 'stack', stackId: 'stack-prod', section: 'services' })).toBe('/services/stack-prod')
+    expect(href({ name: 'stack', stackId: 'stack-prod', section: 'monitoring' })).toBe('/services/stack-prod/monitoring')
+    expect(href({ name: 'stack', stackId: 'stack-prod', section: 'settings' })).toBe('/services/stack-prod/settings')
+    expect(parseRoute('/services/stack-prod/svc-prod-api/monitoring')).toEqual({
+      name: 'service',
+      stackId: 'stack-prod',
+      serviceId: 'svc-prod-api',
+      section: 'monitoring',
+    })
+  })
 })

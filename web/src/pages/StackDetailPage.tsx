@@ -12,44 +12,34 @@ import {
   type ServiceLifecycleAction,
   type ServiceLifecycleStatusResponse,
   type StackDetail,
+  type StackMonitoringSnapshot,
   type StackSettings,
 } from '../api'
 import { createDefaultAutoUpdatePolicy } from '../components/AutoUpdatePolicyEditor'
 import { AutoUpdatePolicyDrawer } from '../components/AutoUpdatePolicyDrawer'
-import { AutoUpdatePolicyResultCard, policyActionLabel, policyActionTone, type AutoUpdateServiceResult } from '../components/AutoUpdatePolicyResultCard'
+import type { AutoUpdateServiceResult } from '../components/AutoUpdatePolicyResultCard'
 import { RecentUpdateRecords, selectRecentStackUpdateJobs } from '../components/RecentUpdateRecords'
 import { AsyncDataRegion, AsyncDataSkeleton } from '../components/AsyncDataRegion'
 import type { AsyncDataPhase, AsyncDataSource, AsyncDataTrigger } from '../asyncData'
 import { ReadonlySnapshotNotice } from '../components/ReadonlySnapshotNotice'
 import { ServiceMobileActionMenu, ServiceSplitActionButton } from '../components/ServiceSplitActionButton'
+import { StackResourcePanel } from '../components/StackResourcePanel'
+import { StackServicesSection } from '../components/StackServicesSection'
+import { StackSettingsSection } from '../components/StackSettingsSection'
 import { useConfirm } from '../confirm'
 import { usePwaStatus } from '../pwaStatus'
 import { useManagementEventBatch } from '../managementEvents'
 import { buildReadonlySnapshotKey, readReadonlySnapshot, writeReadonlySnapshot } from '../readonlySnapshotCache'
-import { navigate } from '../routes'
+import { navigate, type StackDetailSection } from '../routes'
 import { publishServiceTreeRefresh } from '../serviceTreeRefresh'
-import { Button, Mono, Pill } from '../ui'
-import { serviceRowStatus } from '../updateStatus'
+import { Button, Mono, OverlayScrollArea, Tabs, TabsList, TabsTrigger } from '../ui'
+import { serviceRowStatus, statusLabel } from '../updateStatus'
 import { deployCheckOperationImpactReason, useDeployCheckReport } from '../deployCheck'
+import { useStackDetailResourceMonitor } from './useStackDetailResourceMonitor'
 
 function errorMessage(e: unknown): string {
   if (e instanceof Error) return e.message
   return String(e)
-}
-
-function statusLabel(status: ReturnType<typeof serviceRowStatus>): string {
-  if (status === 'updatable') return '可更新'
-  if (status === 'archMismatch') return '架构不匹配'
-  if (status === 'blocked') return '被阻止'
-  if (status === 'hint') return '需确认'
-  return '无候选'
-}
-
-function statusTone(status: ReturnType<typeof serviceRowStatus>): 'ok' | 'warn' | 'bad' | 'muted' | 'info' {
-  if (status === 'updatable') return 'ok'
-  if (status === 'archMismatch' || status === 'hint') return 'warn'
-  if (status === 'blocked') return 'bad'
-  return 'muted'
 }
 
 function hasPolicyAction(policy: StackDetail['services'][number]['autoUpdate']): boolean {
@@ -57,6 +47,7 @@ function hasPolicyAction(policy: StackDetail['services'][number]['autoUpdate']):
 }
 
 const lifecycleReasonLabels: Record<string, string> = {
+  offline: '离线时无法读取运行状态',
   lifecycle_status_loading: '正在读取实时状态',
   lifecycle_status_unavailable: '暂时无法读取运行状态，请刷新后重试',
   partial_replicas_running: '仅部分服务正在运行，请先处理运行态异常',
@@ -86,33 +77,58 @@ function activeOperation(status: string | null | undefined): boolean {
 const STACK_DETAIL_SNAPSHOT_STALE_MS = 60_000
 
 type StackDetailSnapshotPayload = {
-  version: 2
+  version: 3
   readiness: {
     stack: boolean
     jobs: boolean
+    settings: boolean
   }
   committedQueryKey: string
   stack: StackDetail
   jobs: JobListItem[]
-  policy: StackSettings['autoUpdatePolicy'] | null
+  settings: StackSettings | null
+  monitoring: StackMonitoringSnapshot | null
 }
 
 function isStackDetailSnapshotPayload(value: unknown, expectedStackId: string): value is StackDetailSnapshotPayload {
   if (!value || typeof value !== 'object') return false
   const payload = value as Record<string, unknown>
-  if (payload.version !== 2 || payload.committedQueryKey !== expectedStackId) return false
+  if (payload.version !== 3 || payload.committedQueryKey !== expectedStackId) return false
   if (!payload.readiness || typeof payload.readiness !== 'object') return false
   const readiness = payload.readiness as Record<string, unknown>
-  return Boolean(payload.stack) && Array.isArray(payload.jobs) && readiness.stack === true && readiness.jobs === true
+  const monitoring = payload.monitoring
+  return (
+    Boolean(payload.stack) &&
+    Array.isArray(payload.jobs) &&
+    Boolean(payload.settings) &&
+    (monitoring == null || typeof monitoring === 'object') &&
+    readiness.stack === true &&
+    readiness.jobs === true &&
+    readiness.settings === true
+  )
 }
+
+const STACK_DETAIL_TABS: Array<{ key: StackDetailSection; label: string }> = [
+  { key: 'services', label: '服务' },
+  { key: 'monitoring', label: '监控' },
+  { key: 'settings', label: '设置' },
+]
 
 export function StackDetailPage(props: {
   stackId: string
+  section?: StackDetailSection
   onLastScanHint: (lastScan?: string) => void
   onTopActions: (node: ReactNode) => void
 }) {
   const { stackId, onLastScanHint, onTopActions } = props
+  const section = props.section ?? 'services'
+  const sectionRef = useRef<StackDetailSection>(section)
+  useEffect(() => {
+    sectionRef.current = section
+  }, [section])
   const { isOnline } = usePwaStatus()
+  const isOnlineRef = useRef(isOnline)
+  isOnlineRef.current = isOnline
   const deployCheckReport = useDeployCheckReport()
   const confirm = useConfirm()
   const snapshotKey = buildReadonlySnapshotKey('stack-detail', stackId)
@@ -126,6 +142,8 @@ export function StackDetailPage(props: {
   const [error, setError] = useState<string | null>(null)
   const [lifecycleStatus, setLifecycleStatus] = useState<ServiceLifecycleStatusResponse | null>(null)
   const [lifecycleSubmitting, setLifecycleSubmitting] = useState(false)
+  const [snapshotMonitoring, setSnapshotMonitoring] = useState<StackMonitoringSnapshot | null>(null)
+  const [tabsViewport, setTabsViewport] = useState<HTMLElement | null>(null)
   const lifecycleActiveJobIdRef = useRef<string | null>(null)
   const refreshRequestIdRef = useRef(0)
   const lifecycleStatusRequestIdRef = useRef(0)
@@ -161,6 +179,15 @@ export function StackDetailPage(props: {
   cachedPolicyRef.current = cachedPolicy
   jobsLoadedRef.current = jobsLoaded
   snapshotActiveRef.current = snapshotActive
+
+  const resourceMonitor = useStackDetailResourceMonitor({
+    stackId,
+    stack,
+    section,
+    readonly: !isOnline,
+    isOnline,
+    initialSnapshot: snapshotMonitoring,
+  })
 
   const refresh = useCallback(async (
     source: AsyncDataSource = 'live',
@@ -199,7 +226,7 @@ export function StackDetailPage(props: {
         setLoadPhase('ready-data')
         setSnapshotActive(false)
         snapshotActiveRef.current = false
-        setSnapshotAnchorFetchedAt(null)
+        setSnapshotAnchorFetchedAt(new Date().toISOString())
         return true
       } catch (reason: unknown) {
         if (stackIdRef.current === requestedStackId && coreRequestId === coreRefreshRequestIdRef.current) {
@@ -269,6 +296,31 @@ export function StackDetailPage(props: {
       refreshLifecycleStatus().catch(() => undefined),
     ])
   }, [refresh, refreshLifecycleStatus])
+
+  useEffect(() => {
+    if (!tabsViewport) return
+    const shell = tabsViewport.closest<HTMLElement>('.stackDetailTabsShell')
+    if (!shell) return
+    const updateEdges = () => {
+      const maxScrollLeft = Math.max(0, tabsViewport.scrollWidth - tabsViewport.clientWidth)
+      shell.dataset.tabsOverflow = maxScrollLeft > 1 ? 'true' : 'false'
+      shell.dataset.tabsEdgeStart = tabsViewport.scrollLeft > 1 ? 'true' : 'false'
+      shell.dataset.tabsEdgeEnd = tabsViewport.scrollLeft < maxScrollLeft - 1 ? 'true' : 'false'
+    }
+    updateEdges()
+    tabsViewport.addEventListener('scroll', updateEdges, { passive: true })
+    if (typeof ResizeObserver === 'undefined') {
+      return () => tabsViewport.removeEventListener('scroll', updateEdges)
+    }
+    const resizeObserver = new ResizeObserver(updateEdges)
+    resizeObserver.observe(tabsViewport)
+    const content = tabsViewport.firstElementChild
+    if (content) resizeObserver.observe(content)
+    return () => {
+      tabsViewport.removeEventListener('scroll', updateEdges)
+      resizeObserver.disconnect()
+    }
+  }, [tabsViewport])
 
   const activeLifecycleJob = lifecycleStatus?.activeJob && activeOperation(lifecycleStatus.activeJob.status)
     ? lifecycleStatus.activeJob
@@ -349,8 +401,10 @@ export function StackDetailPage(props: {
       setJobs(payload.jobs)
       setJobsLoaded(true)
       setJobsPhase(payload.jobs.length === 0 ? 'ready-empty' : 'ready-data')
-      setCachedPolicy(payload.policy ?? null)
+      setSettings(payload.settings)
+      setCachedPolicy(payload.settings?.autoUpdatePolicy ?? null)
       setSettingsPhase('ready-data')
+      setSnapshotMonitoring(payload.monitoring ?? null)
       setLoadSource('fresh-snapshot')
       setLoadPhase('ready-data')
       setSnapshotActive(true)
@@ -363,9 +417,9 @@ export function StackDetailPage(props: {
   }, [snapshotKey, stackId])
 
   useEffect(() => {
-    if (!snapshotHydrated) return
+    if (!snapshotHydrated || !isOnline) return
     void refresh().catch((e: unknown) => setError(errorMessage(e)))
-  }, [refresh, snapshotHydrated])
+  }, [isOnline, refresh, snapshotHydrated])
 
   useEffect(() => {
     lifecycleActiveJobIdRef.current = null
@@ -379,17 +433,32 @@ export function StackDetailPage(props: {
     setSettingsLoadError(null)
     setJobsLoadError(null)
     setLiveDataCommitted(false)
+    setSnapshotMonitoring(null)
+    setSnapshotFetchedAt(null)
+    setSnapshotAnchorFetchedAt(null)
+    setSnapshotActive(false)
+    snapshotActiveRef.current = false
   }, [stackId])
 
   useEffect(() => {
+    if (!isOnline) {
+      lifecycleStatusRequestIdRef.current += 1
+      setLifecycleStatus({
+        state: 'unknown',
+        unavailableReason: 'offline',
+        activeJob: null,
+      })
+      return
+    }
     void refreshLifecycleStatus().catch(() => {
+      if (!isOnlineRef.current) return
       setLifecycleStatus((previous) => ({
         state: 'unknown',
         unavailableReason: 'lifecycle_status_unavailable',
         activeJob: previous?.activeJob ?? null,
       }))
     })
-  }, [refreshLifecycleStatus])
+  }, [isOnline, refreshLifecycleStatus])
 
   useManagementEventBatch(({ events, resyncRequired }) => {
     const relevant = resyncRequired || events.some((event) =>
@@ -403,23 +472,38 @@ export function StackDetailPage(props: {
   })
 
   useEffect(() => {
-    if (!stack || !liveDataCommitted) return
+    if (!stack || !liveDataCommitted || !settings) return
+    const monitoring = resourceMonitor.monitoringSnapshot ?? (isOnline ? null : snapshotMonitoring)
+    if (!monitoring && !resourceMonitor.panel.monitorDisabled && !stack.missing) return
     void writeReadonlySnapshot(
       snapshotKey,
       {
-        version: 2,
-        readiness: { stack: true, jobs: true },
+        version: 3,
+        readiness: { stack: true, jobs: true, settings: true },
         committedQueryKey: stackId,
         stack,
         jobs,
-        policy: settings?.autoUpdatePolicy ?? cachedPolicy ?? null,
+        settings,
+        monitoring,
       },
       {
         staleAfterMs: STACK_DETAIL_SNAPSHOT_STALE_MS,
         fetchedAt: snapshotAnchorFetchedAt ? Date.parse(snapshotAnchorFetchedAt) || undefined : undefined,
       },
     )
-  }, [cachedPolicy, jobs, liveDataCommitted, settings?.autoUpdatePolicy, snapshotAnchorFetchedAt, snapshotKey, stack, stackId])
+  }, [
+    jobs,
+    liveDataCommitted,
+    isOnline,
+    resourceMonitor.panel.monitorDisabled,
+    resourceMonitor.monitoringSnapshot,
+    settings,
+    snapshotAnchorFetchedAt,
+    snapshotKey,
+    snapshotMonitoring,
+    stack,
+    stackId,
+  ])
 
   useEffect(() => {
     const lifecycleJob = activeLifecycleJobType === 'stack_lifecycle' && activeLifecycleJobId && activeLifecycleJobStatus
@@ -457,7 +541,7 @@ export function StackDetailPage(props: {
     })
     const lifecyclePrimary = lifecycleJob
       ? { ...lifecycleItems.find((item) => item.id === `lifecycle-${lifecycleJob.action ?? 'restart'}`)!, label: lifecycleJob.status === 'queued' ? '操作排队中…' : '操作进行中…', disabled: false, loading: true, loadingClickable: true }
-      : lifecycleState === 'stopped' ? lifecycleItems[0] : lifecycleItems[1]
+      : lifecycleState === 'stopped' ? lifecycleItems[0]! : lifecycleItems[1]!
     const lifecycleGroupDisabledReason = lifecycleJob
       ? undefined
       : hasOtherActiveJob
@@ -524,10 +608,10 @@ export function StackDetailPage(props: {
   }
 
   const policy = settings?.autoUpdatePolicy ?? cachedPolicy ?? createDefaultAutoUpdatePolicy('override')
-  const updatable = stack.services.filter((service) => serviceRowStatus(service) !== 'ok').length
+  const activeServices = stack.services.filter((service) => !service.archived)
+  const updatable = activeServices.filter((service) => serviceRowStatus(service) !== 'ok').length
   const recentUpdateJobs = selectRecentStackUpdateJobs(jobs, stack)
-  const stableServices = Math.max(stack.services.length - updatable, 0)
-  const serviceResults: AutoUpdateServiceResult[] = stack.services.map((service) => {
+  const serviceResults: AutoUpdateServiceResult[] = activeServices.map((service) => {
     const status = serviceRowStatus(service)
     return {
       serviceName: service.name,
@@ -539,12 +623,16 @@ export function StackDetailPage(props: {
   })
 
   return (
-    <div className="page">
+    <div
+      className="page"
+      data-stack-resource-stream-eligible={resourceMonitor.panel.streamEligible ? 'true' : 'false'}
+      data-stack-resource-history-loaded={resourceMonitor.panel.historyLoaded ? 'true' : 'false'}
+    >
       {snapshotActive ? (
         <ReadonlySnapshotNotice
           tone={!isOnline ? 'warn' : 'info'}
           title={!isOnline ? '当前离线，显示已缓存的 Stack 数据。' : '先显示已缓存的 Stack 数据，后台会继续刷新。'}
-          detail="自动更新策略只展示只读摘要；恢复联网后才能编辑并保存。"
+          detail="离线时服务、监控与设置均只读展示；写操作需恢复联网。"
           fetchedAt={snapshotFetchedAt}
           actionLabel="重试刷新"
           actionDisabled={!isOnline || busy}
@@ -561,151 +649,146 @@ export function StackDetailPage(props: {
         source={loadSource}
         trigger={loadTrigger}
       >
-      <section className="detailHeroShell">
-        <div className="stackDetailHero detailHeroCard detailHeroCardStack">
-          <div className="detailHeroPrimary">
-            <div className="detailHeroContext" aria-label="当前 Stack 状态">
-              <span>Stack 工作区</span>
-              <span className="detailHeroContextDivider" aria-hidden="true">
-                /
-              </span>
-              <span>{stack.archived ? '已归档' : '运行中'}</span>
-            </div>
-            <div className="svcTitleName detailHeroName">
-              <Mono>{stack.name}</Mono>
-            </div>
-            <div className="muted detailHeroDescription">
-              共 <Mono>{stack.services.length}</Mono> 个服务，其中 <Mono>{updatable}</Mono> 项需要关注。
-            </div>
-          </div>
-          <div className="detailHeroAside">
-            <div className="detailHeroStatusPanel">
-              <div className="detailHeroMetaLabel">运行概况</div>
-              <div className="detailHeroStatusHeadline">
-                {updatable === 0 ? '当前没有待处理项' : `${updatable} 个服务需要关注`}
-              </div>
-              <div className="detailHeroStatusCopy">
-                稳定 <Mono>{stableServices}</Mono> · 总计 <Mono>{stack.services.length}</Mono>
-              </div>
-              <div className="detailHeroStatusFoot">
-                <Pill tone={stack.archived ? 'warn' : 'info'}>
-                  {stack.archived ? 'archived' : stack.compose.type}
-                </Pill>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="detailHeroMetaGrid detailHeroMetaGridStack">
-          <div className="detailHeroMetaCard">
-            <div className="detailHeroMetaLabel">Stack ID</div>
-            <div className="detailHeroMetaValue">
-              <Mono>{stack.id}</Mono>
-            </div>
-          </div>
-          <div className="detailHeroMetaCard">
-            <div className="detailHeroMetaLabel">Compose</div>
-            <div className="detailHeroMetaValue">{stack.compose.type}</div>
-          </div>
-          <div className="detailHeroMetaCard">
-            <div className="detailHeroMetaLabel">服务数</div>
-            <div className="detailHeroMetaValue">
-              <Mono>{stack.services.length}</Mono>
-            </div>
-          </div>
-          <div className="detailHeroMetaCard">
-            <div className="detailHeroMetaLabel">需关注</div>
-            <div className="detailHeroMetaValue">
-              <Mono>{updatable}</Mono>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <div className="settingsSummaryGrid">
-        <AsyncDataRegion
-          className="stackDetailPolicyRegion"
-          error={settingsLoadError}
-          hasData={settings !== null || cachedPolicy !== null}
-          label="正在刷新自动更新策略"
-          onRetry={() => void refresh('memory', 'user-action', ['settings'])}
-          phase={settingsPhase}
-          skeleton={<AsyncDataSkeleton lines={3} />}
-          source={loadSource}
-          trigger={loadTrigger}
-        >
-          <AutoUpdatePolicyResultCard
-            busy={busy}
-            onOpenSettings={() => {
-              if (!settings || !isOnline) return
-              setAutoPolicyDraft(policy)
-              setSettingsDrawerOpen(true)
-            }}
-            policy={policy}
-            scope="stack"
-            serviceResults={serviceResults}
-          />
-        </AsyncDataRegion>
-        <AsyncDataRegion
-          className="stackDetailJobsRegion"
-          error={jobsLoadError}
-          hasData={jobsLoaded}
-          label="正在刷新最近更新记录"
-          onRetry={() => void refresh('memory', 'user-action', ['jobs'])}
-          phase={jobsPhase}
-          skeleton={<AsyncDataSkeleton lines={3} />}
-          source={loadSource}
-          trigger={loadTrigger}
-        >
-          <RecentUpdateRecords jobs={recentUpdateJobs} />
-        </AsyncDataRegion>
-      </div>
-
-      <div className="card">
-        <div className="title">服务</div>
-        <div className="stackServiceList">
-          {stack.services.map((service) => {
-            const status = serviceRowStatus(service)
-            const policyProjection = status === 'blocked' || status === 'archMismatch' || !hasPolicyAction(service.autoUpdate) ? null : service.autoUpdate
-            return (
-              <div className="stackServiceRow" key={service.id}>
-                <div className="stackServiceCopy">
-                  <div className="stackServiceName mono">{service.name}</div>
-                  <div className="stackServiceRef muted">{service.image.ref}</div>
+        <section className="detailHeroShell">
+          <div className="stackDetailHero detailHeroCard detailHeroCardStack">
+            <div className="detailHeroPrimary">
+              <div className="stackDetailHeroTitleRow">
+                <div className="svcTitleName detailHeroName">
+                  <Mono>{stack.name}</Mono>
                 </div>
-                <Pill tone={policyProjection ? policyActionTone(policyProjection.policyStatus) : statusTone(status)}>
-                  {policyProjection ? policyActionLabel(policyProjection.policyStatus) : statusLabel(status)}
-                </Pill>
-                <Button onClick={() => navigate({ name: 'service', stackId: stack.id, serviceId: service.id })}>
-                  详情
-                </Button>
+                <div className="detailHeroContext" aria-label="当前 Stack 状态">
+                  <span>Stack 工作区</span>
+                  <span className="detailHeroContextDivider" aria-hidden="true">
+                    /
+                  </span>
+                  <span>{stack.missing ? '缺失' : stack.archived ? '已归档' : '运行中'}</span>
+                </div>
+                <div className="muted detailHeroDescription">
+                  共 <Mono>{activeServices.length}</Mono> 个服务，其中 <Mono>{updatable}</Mono> 项需要关注。
+                </div>
               </div>
-            )
-          })}
-        </div>
-      </div>
-      <AutoUpdatePolicyDrawer
-        busy={busy}
-        onChange={setAutoPolicyDraft}
-        onOpenChange={setSettingsDrawerOpen}
-        onSave={() => {
-          void (async () => {
-            setBusy(true)
-            setError(null)
-            try {
-              await putStackSettings(stack.id, { autoUpdatePolicy: autoPolicyDraft })
-              await refresh()
-            } catch (e: unknown) {
-              setError(errorMessage(e))
-            } finally {
-              setBusy(false)
-            }
-          })()
-        }}
-        open={settingsDrawerOpen}
-        policy={autoPolicyDraft}
-        scope="stack"
-      />
+            </div>
+          </div>
+
+          <OverlayScrollArea
+            className="svcDetailTabsShell stackDetailTabsShell"
+            data-stack-detail-tabs-shell="true"
+            onViewportReady={setTabsViewport}
+            options={{ overflow: { x: 'scroll', y: 'hidden' } }}
+          >
+            <Tabs
+              onValueChange={(value) => {
+                const next = value as StackDetailSection
+                if (next === sectionRef.current) return
+                sectionRef.current = next
+                navigate({ name: 'stack', stackId, section: next })
+              }}
+              value={section}
+            >
+              <TabsList className="svcDetailTabsList stackDetailTabsList" aria-label="Stack 详情分区">
+                {STACK_DETAIL_TABS.map((tab) => (
+                  <TabsTrigger
+                    key={tab.key}
+                    className={section === tab.key ? 'svcDetailTab active' : 'svcDetailTab'}
+                    data-stack-detail-tab={tab.key}
+                    value={tab.key}
+                  >
+                    {tab.label}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+          </OverlayScrollArea>
+        </section>
+
+        {section === 'services' ? (
+          <div className="stackDetailSectionStack" data-stack-detail-section="services">
+            <StackServicesSection
+              archived={stackArchived}
+              latestByService={resourceMonitor.summary.latestByService}
+              missing={stack.missing}
+              monitorDisabled={resourceMonitor.panel.monitorDisabled}
+              services={stack.services}
+              stackId={stack.id}
+              stale={resourceMonitor.summary.stale}
+              staleServiceIds={resourceMonitor.summary.staleServiceIds}
+              staleAfterSeconds={resourceMonitor.panel.staleAfterSeconds}
+            />
+            <AsyncDataRegion
+              className="stackDetailJobsRegion"
+              error={jobsLoadError}
+              hasData={jobsLoaded}
+              label="正在刷新最近更新记录"
+              onRetry={() => void refresh('memory', 'user-action', ['jobs'])}
+              phase={jobsPhase}
+              skeleton={<AsyncDataSkeleton lines={3} />}
+              source={loadSource}
+              trigger={loadTrigger}
+            >
+              <RecentUpdateRecords jobs={recentUpdateJobs} />
+            </AsyncDataRegion>
+          </div>
+        ) : null}
+
+        {section === 'monitoring' ? (
+          <div className="stackDetailSectionStack" data-stack-detail-section="monitoring">
+            <StackResourcePanel
+              archived={stackArchived}
+              missing={stack.missing}
+              monitor={resourceMonitor.panel}
+              summary={resourceMonitor.summary}
+            />
+          </div>
+        ) : null}
+
+        {section === 'settings' ? (
+          <div className="stackDetailSectionStack">
+            <StackSettingsSection
+              busy={busy}
+              isOnline={isOnline}
+              onError={(message) => setError(message)}
+              onOpenPolicySettings={() => {
+                if (!settings || !isOnline) return
+                setAutoPolicyDraft(policy)
+                setSettingsDrawerOpen(true)
+              }}
+              onRetrySettings={() => void refresh('memory', 'user-action', ['settings'])}
+              onStackMutated={async () => {
+                await refreshAll('user-action')
+              }}
+              policy={policy}
+              serviceResults={serviceResults}
+              settings={settings}
+              settingsLoadError={settingsLoadError}
+              settingsPhase={settingsPhase}
+              settingsTrigger={loadTrigger}
+              stack={stack}
+            />
+          </div>
+        ) : null}
+
+        <AutoUpdatePolicyDrawer
+          busy={busy}
+          onChange={setAutoPolicyDraft}
+          onOpenChange={setSettingsDrawerOpen}
+          onSave={() => {
+            void (async () => {
+              setBusy(true)
+              setError(null)
+              try {
+                await putStackSettings(stack.id, { autoUpdatePolicy: autoPolicyDraft })
+                await refresh()
+              } catch (e: unknown) {
+                setError(errorMessage(e))
+              } finally {
+                setBusy(false)
+              }
+            })()
+          }}
+          open={settingsDrawerOpen}
+          policy={autoPolicyDraft}
+          scope="stack"
+        />
       </AsyncDataRegion>
       {error ? <div className="error">{error}</div> : null}
     </div>

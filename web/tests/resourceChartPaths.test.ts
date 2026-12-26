@@ -111,4 +111,16 @@ describe('deriveResourceGapIntervals', () => {
     expect(gaps.every((gap) => gap.kind === 'unavailable')).toBe(true)
     expect(gaps.every(isContinuousResourceGap)).toBe(true)
   })
+
+  test('uses a shared cadence for sparse per-service samples', () => {
+    const gaps = deriveResourceGapIntervals([sample(0), sample(2)], null, 60_000)
+    expect(gaps).toEqual([
+      {
+        start: Date.parse('2026-07-08T11:00:00.000Z'),
+        end: Date.parse('2026-07-08T11:02:00.000Z'),
+        kind: 'unavailable',
+        missingSamples: 1,
+      },
+    ])
+  })
 })
