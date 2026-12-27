@@ -16,9 +16,11 @@ import { RESOURCE_WINDOW_SECONDS } from './useServiceDetailResourceMonitor'
 import {
   aggregateLatestStackSamples,
   aggregateStackSamples,
+  alignSeriesToOrder,
   findLastOutageIndex,
   latestSampleByService,
   mergeIncomingSamplesIntoSeries,
+  mergeLiveRefIntoSeries,
   normalizeStackServiceSeries,
   pruneLiveOutages,
   trimStackSamples,
@@ -79,38 +81,6 @@ const TERMINAL_STACK_STREAM_ERRORS: Record<string, true> = {
 }
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
-}
-function mergeLiveRefIntoSeries(
-  series: StackMonitoringServiceSeries[],
-  live: Record<string, ServiceResourceSample[]>,
-  windowSeconds: number,
-  now: number,
-): StackMonitoringServiceSeries[] {
-  const incoming: StackServiceSampleEntry[] = []
-  for (const item of series) {
-    const samples = live[item.serviceId]
-    if (!samples?.length) continue
-    for (const sample of samples) {
-      incoming.push({
-        serviceId: item.serviceId,
-        serviceName: item.serviceName,
-        sample,
-      })
-    }
-  }
-  return mergeIncomingSamplesIntoSeries(series, incoming, windowSeconds, now)
-}
-
-function alignSeriesToOrder(
-  series: StackMonitoringServiceSeries[],
-  order: Array<{ id: string; name: string }>,
-): StackMonitoringServiceSeries[] {
-  const byId = new Map(series.map((item) => [item.serviceId, item]))
-  return order.map((service) => byId.get(service.id) ?? {
-    serviceId: service.id,
-    serviceName: service.name,
-    samples: [],
-  })
 }
 
 export function useStackDetailResourceMonitor(props: {
@@ -623,10 +593,15 @@ export function useStackDetailResourceMonitor(props: {
       for (const item of payloadServices) {
         if (emptyIds.has(item.serviceId)) continue
         if (!item.sample || typeof item.sample !== 'object') continue
+        const sampleTimestamp =
+          typeof item.sample.sampledAt === 'string' &&
+          Number.isFinite(Date.parse(item.sample.sampledAt))
+            ? item.sample.sampledAt
+            : sampledAt
         entries.push({
           serviceId: item.serviceId,
           serviceName: typeof item.serviceName === 'string' ? item.serviceName : item.serviceId,
-          sample: { ...item.sample, sampledAt },
+          sample: { ...item.sample, sampledAt: sampleTimestamp },
         })
       }
       const tickMs = Date.parse(sampledAt)

@@ -32,7 +32,8 @@ export function pruneLiveOutages(
 ): StackServiceOutage[] {
   let changed = false
   const filtered = outages.filter((outage) => {
-    const keep = openStarts[outage.serviceId] != null || outage.end >= cutoff
+    const keep =
+      openStarts[outage.serviceId] === outage.start || outage.end >= cutoff
     if (!keep) changed = true
     return keep
   })
@@ -250,6 +251,39 @@ export function mergeIncomingSamplesIntoSeries(
   return changed ? trimmed : series
 }
 
+export function alignSeriesToOrder(
+  series: StackMonitoringServiceSeries[],
+  order: Array<{ id: string; name: string }>,
+): StackMonitoringServiceSeries[] {
+  const byId = new Map(series.map((item) => [item.serviceId, item]))
+  return order.map((service) => byId.get(service.id) ?? {
+    serviceId: service.id,
+    serviceName: service.name,
+    samples: [],
+  })
+}
+
+export function mergeLiveRefIntoSeries(
+  series: StackMonitoringServiceSeries[],
+  live: Record<string, ServiceResourceSample[]>,
+  windowSeconds: number,
+  now: number,
+): StackMonitoringServiceSeries[] {
+  const incoming: StackServiceSampleEntry[] = []
+  for (const item of series) {
+    const samples = live[item.serviceId]
+    if (!samples?.length) continue
+    for (const sample of samples) {
+      incoming.push({
+        serviceId: item.serviceId,
+        serviceName: item.serviceName,
+        sample,
+      })
+    }
+  }
+  return mergeIncomingSamplesIntoSeries(series, incoming, windowSeconds, now)
+}
+
 function trimFrontByCutoff(
   samples: ServiceResourceSample[],
   cutoff: number,
@@ -277,7 +311,7 @@ function mergeSortedSamples(
   let existingIndex = 0
   let incomingIndex = 0
   let previous: ServiceResourceSample | null = null
-  let previousExisting: ServiceResourceSample | null = null
+  let previousWasIncoming = false
   while (existingIndex < existing.length || incomingIndex < incoming.length) {
     const existingTs = existingIndex < existing.length
       ? parseTs(existing[existingIndex]!.sampledAt)
@@ -292,11 +326,11 @@ function mergeSortedSamples(
       existingIndex += 1
       if (existingTs < cutoff) {
         previous = sample
-        previousExisting = sample
+        previousWasIncoming = false
         continue
       }
       const sampleForRates = { ...sample }
-      if (previous !== previousExisting) {
+      if (previousWasIncoming) {
         delete sampleForRates.netRxRateBps
         delete sampleForRates.netTxRateBps
         delete sampleForRates.blockReadRateBps
@@ -305,7 +339,7 @@ function mergeSortedSamples(
       const nextSample = fillSampleRates(previous, sampleForRates)
       out.push(nextSample)
       previous = nextSample
-      previousExisting = sample
+      previousWasIncoming = false
       continue
     }
     if (incomingTs != null && (existingTs == null || incomingTs < existingTs)) {
@@ -313,25 +347,28 @@ function mergeSortedSamples(
       incomingIndex += 1
       if (incomingTs < cutoff) {
         previous = entry.sample
+        previousWasIncoming = true
         continue
       }
       const nextSample = fillSampleRates(previous, entry.sample)
       out.push(nextSample)
       previous = nextSample
+      previousWasIncoming = true
       continue
     }
     if (incomingTs == null) break
     const entry = incoming[incomingIndex]![1]
-    previousExisting = existing[existingIndex]!
     existingIndex += 1
     incomingIndex += 1
     if (incomingTs < cutoff) {
       previous = entry.sample
+      previousWasIncoming = true
       continue
     }
     const nextSample = fillSampleRates(previous, entry.sample)
     out.push(nextSample)
     previous = nextSample
+    previousWasIncoming = true
   }
   return out
 }

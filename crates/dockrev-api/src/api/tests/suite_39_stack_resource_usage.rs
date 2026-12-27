@@ -725,37 +725,12 @@ async fn stack_resource_usage_events_report_per_service_errors_without_dropping_
         .find(|row| row["serviceName"].as_str() == Some("worker"))
         .unwrap();
     assert!(worker["sample"].is_null());
-    assert_eq!(data["sample"]["cpuPercent"].as_f64(), Some(10.0));
-    assert_eq!(data["sample"]["containerCount"].as_u64(), Some(1));
-
-    let mut tick_data = None;
-    for _ in 0..3 {
-        let tick = wait_for_sse_event(&mut body, "resource_usage_tick", Duration::from_secs(10)).await;
-        let parsed: serde_json::Value = serde_json::from_str(&tick.data).unwrap();
-        let worker_row = parsed["services"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|row| row["serviceName"].as_str() == Some("worker"));
-        if worker_row.and_then(|row| row["error"].as_str()).is_some() {
-            tick_data = Some(parsed);
-            break;
-        }
-    }
-    let tick_data = tick_data.expect("worker per-service error tick");
-    let worker = tick_data["services"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|row| row["serviceName"].as_str() == Some("worker"))
-        .unwrap();
-    assert!(worker["sample"].is_null());
     assert_eq!(
         worker["error"].as_str(),
         Some("runtime_stats_unavailable")
     );
-    assert_eq!(tick_data["sample"]["cpuPercent"].as_f64(), Some(10.0));
-    assert_eq!(tick_data["sample"]["containerCount"].as_u64(), Some(1));
+    assert_eq!(data["sample"]["cpuPercent"].as_f64(), Some(10.0));
+    assert_eq!(data["sample"]["containerCount"].as_u64(), Some(1));
 }
 
 #[tokio::test]

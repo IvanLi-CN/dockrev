@@ -21,7 +21,7 @@ function buildStackServiceSeries(
   const services = activeServices(stack)
   if (!services.length) return []
   const stepSeconds =
-    window === '7d' ? 60 : window === '30d' ? 300 : window === '24h' ? 300 : undefined
+    window === '24h' || window === '7d' ? 60 : window === '30d' ? 300 : undefined
   const staleOffsetMs = scenario === 'stack-detail-resource-monitor-stale' ? -10 * 60 * 1000 : 0
   const baseEndTimeMs = Math.floor((Date.now() + staleOffsetMs) / 30_000) * 30_000
   return services.map((service, index) => {
@@ -264,8 +264,8 @@ export function handleStackResourceRoutes(args: {
     generatedAt,
     staleAfterSeconds,
     missing: false,
-    ...(parsedWindow.window === '7d' || parsedWindow.window === '30d'
-      ? { resolutionSeconds: parsedWindow.window === '7d' ? 60 : 300 }
+    ...(parsedWindow.window === '24h' || parsedWindow.window === '7d' || parsedWindow.window === '30d'
+      ? { resolutionSeconds: parsedWindow.window === '30d' ? 300 : 60 }
       : {}),
     services,
     samples,

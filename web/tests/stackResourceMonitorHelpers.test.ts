@@ -354,13 +354,41 @@ describe('stack resource monitor helpers', () => {
     expect(merged[0]?.samples[2]?.netRxRateBps).toBeCloseTo(700 / 30, 5)
   })
 
+  test('preserves stored rates for existing samples whose predecessor is unchanged', () => {
+    const now = Date.UTC(2026, 0, 1, 0, 10, 0)
+    const first = new Date(now - 240_000).toISOString()
+    const second = new Date(now - 180_000).toISOString()
+    const third = new Date(now - 120_000).toISOString()
+    const fourth = new Date(now - 60_000).toISOString()
+    const merged = mergeIncomingSamplesIntoSeries(
+      [
+        {
+          serviceId: 'web',
+          serviceName: 'web',
+          samples: [
+            sample(first, { netRxBytes: 1000, netRxRateBps: 10 }),
+            sample(second, { netRxBytes: 900, netRxRateBps: 10 }),
+          ],
+        },
+      ],
+      [
+        { serviceId: 'web', serviceName: 'web', sample: sample(third, { netRxBytes: 1700 }) },
+        { serviceId: 'web', serviceName: 'web', sample: sample(fourth, { netRxBytes: 1800 }) },
+      ],
+      3600,
+      now,
+    )
+    expect(merged[0]?.samples.map((item) => item.sampledAt)).toEqual([first, second, third, fourth])
+    expect(merged[0]?.samples[1]?.netRxRateBps).toBe(10)
+  })
+
   test('prunes closed outages outside the live window while keeping open outages', () => {
     const outages = [
       { serviceId: 'web', start: 0, end: 10 },
       { serviceId: 'web', start: 100, end: 110 },
       { serviceId: 'worker', start: 90, end: 120 },
     ]
-    expect(pruneLiveOutages(outages, 100, { worker: 90 })).toEqual([
+    expect(pruneLiveOutages(outages, 100, { web: 100, worker: 90 })).toEqual([
       { serviceId: 'web', start: 100, end: 110 },
       { serviceId: 'worker', start: 90, end: 120 },
     ])
@@ -399,5 +427,32 @@ describe('stack resource monitor helpers', () => {
     )
     const retainedTimes = new Set(downsampled[0]!.samples.map((item) => Date.parse(item.sampledAt)))
     expect(retainedTimes.has(boundary)).toBe(true)
+  })
+
+  test('keeps retained history timestamps stable as live samples append', () => {
+    const start = Date.UTC(2026, 0, 1)
+    const samples = Array.from({ length: 959 }, (_, index) =>
+      sample(new Date(start + index * 1_000).toISOString(), { cpuPercent: index }),
+    )
+    const first = downsampleStackChartServices(
+      [{ serviceId: 'web', serviceName: 'web', samples }],
+      undefined,
+      10_000,
+    )
+    const appended = [
+      ...samples,
+      sample(new Date(start + 959_000).toISOString(), { cpuPercent: 959 }),
+    ]
+    const second = downsampleStackChartServices(
+      [{ serviceId: 'web', serviceName: 'web', samples: appended }],
+      undefined,
+      10_000,
+    )
+    const firstTimes = first[0]!.samples.map((item) => item.sampledAt)
+    const secondTimes = new Set(second[0]!.samples.map((item) => item.sampledAt))
+    const oldLast = samples[samples.length - 1]!.sampledAt
+    const stable = firstTimes.filter((timestamp) => timestamp !== oldLast)
+    expect(stable.length).toBeGreaterThan(0)
+    for (const timestamp of stable) expect(secondTimes.has(timestamp)).toBe(true)
   })
 })

@@ -1,16 +1,12 @@
-import { useEffect, useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react";
 import { fireEvent, userEvent, within } from "storybook/test";
 import { StackDetailPage } from "../../pages/StackDetailPage";
-import { currentRoutePathname, type StackDetailSection } from "../../routes";
-import { PageHarness } from "../../mock/PageHarness";
+import { currentRoutePathname } from "../../routes";
 import { withDockrevMockApi } from "../../mock/withDockrevMockApi";
-import { buildDashboardDemo } from "../../mock/dockrevMockApi/fixturesBase";
-import { buildReadonlySnapshotKey, deleteReadonlySnapshot, writeReadonlySnapshot } from "../../readonlySnapshotCache";
-import { aggregateStackSamples } from "../../pages/stackResourceMonitorHelpers";
 import { assertRecentUpdateClickNavigation } from "./recentUpdateStoryAssertions";
 import { expectStory, findButton, findLink, normalizeText, waitForCondition } from "./storyAssertions";
 import {
+  OfflineSnapshotHarness,
   activateStackTab,
   chartFillsContainer,
   drawerText,
@@ -19,7 +15,6 @@ import {
   isVisuallyHidden,
   pageHasNoHorizontalOverflow,
   render,
-  sleep,
   tabsStaySingleLine,
 } from "./stackDetailStoryHelpers";
 
@@ -33,82 +28,6 @@ const meta: Meta<typeof StackDetailPage> = {
 
 export default meta;
 type Story = StoryObj<typeof StackDetailPage>;
-
-function OfflineSnapshotHarness(props: { section: StackDetailSection; legacyVersion?: boolean }) {
-  const [ready, setReady] = useState(false)
-  useEffect(() => {
-    let cancelled = false
-    const snapshotKey = buildReadonlySnapshotKey("stack-detail", "stack-prod")
-    void (async () => {
-      const fixture = buildDashboardDemo();
-      const stack = fixture.stackById["stack-prod"];
-      const settings = fixture.stackSettingsById["stack-prod"] ?? {
-        autoUpdatePolicy: { mode: "override", enabled: true, rules: [] },
-      };
-      if (!stack) {
-        setReady(true);
-        return;
-      }
-      const now = Date.now();
-      const services = stack.services
-        .filter((service) => !service.archived)
-        .map((service, serviceIndex) => ({
-          serviceId: service.id,
-          serviceName: service.name,
-          samples: [0, 1, 2, 3].map((step) => ({
-            sampledAt: new Date(now - (3 - step) * 60_000).toISOString(),
-            cpuPercent: 8 + serviceIndex * 4 + step,
-            memUsedBytes: (120 + serviceIndex * 30 + step * 4) * 1024 * 1024,
-            memLimitBytes: 512 * 1024 * 1024,
-            netRxBytes: (step + 1) * 1_000_000 + serviceIndex * 100_000,
-            netTxBytes: (step + 1) * 600_000 + serviceIndex * 80_000,
-            blockReadBytes: (step + 1) * 300_000,
-            blockWriteBytes: (step + 1) * 200_000,
-            pids: 4 + serviceIndex + step,
-            containerCount: 1,
-          })),
-        }));
-      await writeReadonlySnapshot(
-        snapshotKey,
-        {
-          version: props.legacyVersion ? 2 : 3,
-          readiness: { stack: true, jobs: true, settings: true },
-          committedQueryKey: "stack-prod",
-          stack,
-          jobs: fixture.jobs,
-          settings,
-          monitoring: {
-            fetchedAt: new Date(now).toISOString(),
-            windowKey: "1h",
-            samples: aggregateStackSamples(services),
-            services,
-            monitorDisabled: false,
-            staleAfterSeconds: 60,
-          },
-        },
-        { staleAfterMs: 60_000, fetchedAt: now },
-      );
-      if (!cancelled) setReady(true);
-    })();
-    return () => {
-      cancelled = true
-      void deleteReadonlySnapshot(snapshotKey)
-    };
-  }, [props.legacyVersion]);
-  if (!ready) return <div data-offline-snapshot-loading="true" />;
-  return (
-    <PageHarness route={{ name: "stack", stackId: "stack-prod", section: props.section }}>
-      {({ route, onTopActions, onLastScanHint }) => (
-        <StackDetailPage
-          stackId="stack-prod"
-          section={route.name === "stack" ? (route.section ?? props.section) : props.section}
-          onLastScanHint={onLastScanHint}
-          onTopActions={onTopActions}
-        />
-      )}
-    </PageHarness>
-  );
-}
 
 export const ServicesTab: Story = {
   parameters: { dockrevApiScenario: "dashboard-demo" },
@@ -1142,7 +1061,27 @@ export const LifecycleActiveJob: Story = {
     expectStory(Boolean(action), "active Stack job should remain visible in the top action");
     const primary = action?.querySelector<HTMLButtonElement>('button');
     expectStory(primary && !primary.disabled, "active Stack job should be clickable");
-    await sleep(1400);
+    const callsBefore = globalThis.__DOCKREV_MOCK_DEBUG__?.stackLifecycleStatusCalls ?? 0;
+    doc.defaultView?.dispatchEvent(
+      new CustomEvent("dockrev:management-events", {
+        detail: {
+          events: [
+            {
+              type: "entities_changed",
+              domain: "jobs",
+              entities: [{ entityType: "stack", id: "stack-prod" }],
+              version: 1,
+              summary: {},
+            },
+          ],
+          resyncRequired: false,
+          recoveryRequired: false,
+        },
+      }),
+    );
+    await waitForCondition(
+      () => (globalThis.__DOCKREV_MOCK_DEBUG__?.stackLifecycleStatusCalls ?? 0) > callsBefore,
+    );
     expectStory(doc.querySelector('[data-service-split-action="Stack 生命周期"]') === action, "active lifecycle polling should preserve the top action tree");
   },
 };

@@ -415,6 +415,7 @@ export type MockDebug = {
   stackResourceUsageEventSourceCloseCalls: number
   lifecycleSnapshotCalls: number
   lifecycleSnapshotUrls: string[]
+  stackLifecycleStatusCalls: number
   lifecycleEventSourceCalls: number
   lifecycleEventSourceUrls: string[]
   lifecycleEventSourceCloseCalls: number
@@ -888,6 +889,7 @@ export function makeMockDebug(): MockDebug {
     stackResourceUsageEventSourceCloseCalls: 0,
     lifecycleSnapshotCalls: 0,
     lifecycleSnapshotUrls: [],
+    stackLifecycleStatusCalls: 0,
     lifecycleEventSourceCalls: 0,
     lifecycleEventSourceUrls: [],
     lifecycleEventSourceCloseCalls: 0,

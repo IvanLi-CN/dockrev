@@ -80,6 +80,13 @@ const CHART_INSETS = {
   top: 18,
   bottom: 36,
 }
+const STACK_CHART_BUCKET_MS: Record<ServiceResourceUsageWindow, number> = {
+  '3m': 1_000,
+  '1h': 10_000,
+  '24h': 300_000,
+  '7d': 1_800_000,
+  '30d': 7_200_000,
+}
 
 function buildChartBox(width: number, height: number) {
   return {
@@ -173,6 +180,7 @@ function formatDateTime(ts: number): string {
 export function downsampleStackChartServices(
   services: StackMonitoringServiceSeries[],
   boundaryTimestamps?: Iterable<number>,
+  bucketMs?: number,
 ): StackMonitoringServiceSeries[] {
   const totalSamples = services.reduce((total, service) => total + service.samples.length, 0)
   if (totalSamples <= MAX_AGGREGATED_CHART_POINTS) return services
@@ -196,10 +204,21 @@ export function downsampleStackChartServices(
   }
   const sorted = Array.from(timestamps).sort((left, right) => left - right)
   if (sorted.length <= MAX_AGGREGATED_CHART_POINTS) return services
-  const stride = Math.ceil((sorted.length - 1) / (MAX_AGGREGATED_CHART_POINTS - 1))
+  const span = Math.max(1, sorted[sorted.length - 1]! - sorted[0]!)
+  const bucketBudget = Math.max(1, MAX_AGGREGATED_CHART_POINTS - 8)
+  const minBucketMs = Math.max(
+    1,
+    Math.ceil(span / bucketBudget),
+  )
+  const effectiveBucketMs = Math.max(bucketMs ?? minBucketMs, minBucketMs)
   const retained = new Set<number>()
-  for (let index = 0; index < sorted.length; index += stride) retained.add(sorted[index]!)
-  retained.add(sorted[sorted.length - 1]!)
+  let previousBucket: number | null = null
+  for (const timestamp of sorted) {
+    const bucket = Math.floor(timestamp / effectiveBucketMs)
+    if (bucket === previousBucket) continue
+    retained.add(timestamp)
+    previousBucket = bucket
+  }
   if (boundaryTimestamps) {
     for (const timestamp of boundaryTimestamps) retained.add(timestamp)
   }
@@ -278,6 +297,16 @@ function sampleAtExact(lookup: SeriesLookup, timestamp: number): ServiceResource
 function isTimestampInGap(timestamp: number, gaps: ResourceGapInterval[]): boolean {
   for (const gap of gaps) {
     if (timestamp >= gap.start && timestamp <= gap.end) return true
+  }
+  return false
+}
+
+function isTimestampStrictlyInsideGap(
+  timestamp: number,
+  gaps: ResourceGapInterval[],
+): boolean {
+  for (const gap of gaps) {
+    if (timestamp > gap.start && timestamp < gap.end) return true
   }
   return false
 }
@@ -549,8 +578,8 @@ export function StackResourceStackedChart(props: {
     [gaps],
   )
   const chartServices = useMemo(
-    () => downsampleStackChartServices(services, gapBoundaries),
-    [gapBoundaries, services],
+    () => downsampleStackChartServices(services, gapBoundaries, STACK_CHART_BUCKET_MS[windowKey]),
+    [gapBoundaries, services, windowKey],
   )
 
   const seriesByService = useMemo(() => {
@@ -632,15 +661,33 @@ export function StackResourceStackedChart(props: {
 
   const realNodes = useMemo(() => nodes.filter((node) => !node.isBreak), [nodes])
   const hoverNodes = useMemo(() => {
-    const filtered = realNodes.filter(
-      (node) => !gaps.some((gap) => node.x >= gap.start && node.x <= gap.end),
-    )
+    const filtered = realNodes.filter((node) => !isTimestampStrictlyInsideGap(node.x, gaps))
     return filtered.length ? filtered : realNodes
   }, [gaps, realNodes])
   const nodeValuesByX = useMemo(
     () => new Map(nodeValues.filter((node) => !node.isBreak).map((node) => [node.x, node])),
     [nodeValues],
   )
+  useEffect(() => {
+    setHover(null)
+  }, [metric, windowKey])
+  useEffect(() => {
+    if (!hover) return
+    if (hover.kind === 'sample') {
+      if (!nodeValuesByX.has(hover.timestamp)) setHover(null)
+      return
+    }
+    if (
+      !gaps.some(
+        (gap) =>
+          gap.start === hover.gap.start &&
+          gap.end === hover.gap.end &&
+          gap.kind === hover.gap.kind,
+      )
+    ) {
+      setHover(null)
+    }
+  }, [gaps, hover, nodeValuesByX])
   const hasAnyData = useMemo(
     () => services.some((service) => serviceHasMetricData(service, metric)),
     [metric, services],
@@ -765,7 +812,9 @@ export function StackResourceStackedChart(props: {
     const boundedX = Math.max(chartBox.left, Math.min(chartBox.left + chartBox.width, svgX))
     const timestamp =
       domain.xMin + ((boundedX - chartBox.left) / chartBox.width) * (domain.xMax - domain.xMin)
-    const gap = gaps.find((candidate) => timestamp >= candidate.start && timestamp <= candidate.end)
+    const gap = gaps.find(
+      (candidate) => timestamp > candidate.start && timestamp < candidate.end,
+    )
     if (gap) {
       setHover({ kind: 'gap', timestamp, gap })
       return

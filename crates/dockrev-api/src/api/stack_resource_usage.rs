@@ -220,6 +220,7 @@ pub(super) async fn stack_resource_usage_events(
                 }
                 Ok(None) => {
                     latest.insert(service_id.clone(), None);
+                    errors.insert(service_id.clone(), "runtime_stats_unavailable".to_string());
                 }
                 Err(err) => {
                     latest.insert(service_id.clone(), None);

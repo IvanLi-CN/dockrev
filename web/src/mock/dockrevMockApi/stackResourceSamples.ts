@@ -293,6 +293,7 @@ type CounterDayCache = {
 }
 
 const counterCacheByService = new Map<string, CounterDayCache>()
+const MAX_DAY_PREFIX_CACHE = 4
 
 function getCounterCache(serviceId: string, serviceName: string): CounterDayCache {
   const key = `${serviceId}:${serviceName}`
@@ -314,9 +315,37 @@ function ensureDayCheckpoints(
   while (cache.dayCheckpoints.length <= dayIndex) {
     const day = cache.dayCheckpoints.length - 1
     const previous = cache.dayCheckpoints[day]!
-    const dayPrefix = getDayPrefix(cache, day, seed, profile, variant)
-    cache.dayCheckpoints.push(addRates(previous, dayPrefix[COUNTER_DAY_GRID_COUNT]!))
+    const total = walkDayGrid(day, seed, profile, variant)
+    cache.dayCheckpoints.push(addRates(previous, total))
   }
+}
+
+function walkDayGrid(
+  dayIndex: number,
+  seed: number,
+  profile: StackServiceProfile,
+  variant: number,
+  visit?: (index: number, cumulative: CounterRates) => void,
+): CounterRates {
+  const dayStart = FIXED_COUNTER_ORIGIN_MS + dayIndex * DAY_MS
+  let netRx = 0
+  let netTx = 0
+  let blockRead = 0
+  let blockWrite = 0
+  visit?.(0, { ...ZERO_COUNTER_RATES })
+  let previous = ratesAt(dayStart, seed, profile, variant)
+  for (let index = 1; index <= COUNTER_DAY_GRID_COUNT; index += 1) {
+    const nextTime = dayStart + index * COUNTER_DAY_GRID_MS
+    const current = ratesAt(nextTime, seed, profile, variant)
+    const seconds = COUNTER_DAY_GRID_MS / 1000
+    netRx += ((previous.netRx + current.netRx) / 2) * seconds
+    netTx += ((previous.netTx + current.netTx) / 2) * seconds
+    blockRead += ((previous.blockRead + current.blockRead) / 2) * seconds
+    blockWrite += ((previous.blockWrite + current.blockWrite) / 2) * seconds
+    visit?.(index, { netRx, netTx, blockRead, blockWrite })
+    previous = current
+  }
+  return { netRx, netTx, blockRead, blockWrite }
 }
 
 function getDayPrefix(
@@ -327,26 +356,20 @@ function getDayPrefix(
   variant: number,
 ): CounterRates[] {
   const cached = cache.dayPrefixes.get(dayIndex)
-  if (cached) return cached
-  const dayStart = FIXED_COUNTER_ORIGIN_MS + dayIndex * DAY_MS
-  const series: CounterRates[] = new Array(COUNTER_DAY_GRID_COUNT + 1)
-  let cumulative = { ...ZERO_COUNTER_RATES }
-  series[0] = cumulative
-  let previous = ratesAt(dayStart, seed, profile, variant)
-  for (let index = 1; index <= COUNTER_DAY_GRID_COUNT; index += 1) {
-    const nextTime = dayStart + index * COUNTER_DAY_GRID_MS
-    const current = ratesAt(nextTime, seed, profile, variant)
-    const seconds = COUNTER_DAY_GRID_MS / 1000
-    cumulative = {
-      netRx: cumulative.netRx + ((previous.netRx + current.netRx) / 2) * seconds,
-      netTx: cumulative.netTx + ((previous.netTx + current.netTx) / 2) * seconds,
-      blockRead: cumulative.blockRead + ((previous.blockRead + current.blockRead) / 2) * seconds,
-      blockWrite: cumulative.blockWrite + ((previous.blockWrite + current.blockWrite) / 2) * seconds,
-    }
-    series[index] = cumulative
-    previous = current
+  if (cached) {
+    cache.dayPrefixes.delete(dayIndex)
+    cache.dayPrefixes.set(dayIndex, cached)
+    return cached
   }
+  const series: CounterRates[] = new Array(COUNTER_DAY_GRID_COUNT + 1)
+  walkDayGrid(dayIndex, seed, profile, variant, (index, cumulative) => {
+    series[index] = cumulative
+  })
   cache.dayPrefixes.set(dayIndex, series)
+  if (cache.dayPrefixes.size > MAX_DAY_PREFIX_CACHE) {
+    const oldest = cache.dayPrefixes.keys().next().value
+    if (oldest != null) cache.dayPrefixes.delete(oldest)
+  }
   return series
 }
 
@@ -387,7 +410,7 @@ export function buildStackResourceSamples(
 ): ServiceResourceSample[] {
   const stepSeconds =
     options.stepSeconds ??
-    (window === '7d' ? 60 : window === '30d' ? 300 : window === '24h' ? 300 : 30)
+    (window === '24h' || window === '7d' ? 60 : window === '30d' ? 300 : 30)
   const points = Math.max(2, Math.floor(seconds / stepSeconds))
   const endTimeMs = options.endTimeMs ?? Date.now()
   const startTimeMs = endTimeMs - points * stepSeconds * 1000

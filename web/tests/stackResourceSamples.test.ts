@@ -52,4 +52,11 @@ describe('stack resource mock samples', () => {
     })
     for (const entry of counters.slice(1)) expect(entry).toEqual(counters[0])
   })
+
+  test('uses minute cadence for 24h samples', () => {
+    const endTimeMs = Date.UTC(2026, 11, 22, 12, 0, 0)
+    const samples = buildStackResourceSamples('svc-web', 'web', 86_400, '24h', { endTimeMs })
+    expect(samples.length).toBe(1441)
+    expect(Date.parse(samples[1]!.sampledAt) - Date.parse(samples[0]!.sampledAt)).toBe(60_000)
+  })
 })
