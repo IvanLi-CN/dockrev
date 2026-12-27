@@ -60,6 +60,7 @@ mod operations;
 pub(crate) mod public_navigation;
 pub(crate) mod services;
 mod stack_record_deletion;
+mod stack_resource_usage;
 mod stacks;
 mod webhooks;
 
@@ -83,6 +84,7 @@ pub(crate) use operations::{
 use public_navigation::*;
 use services::*;
 use stack_record_deletion::*;
+use stack_resource_usage::*;
 pub(crate) use stacks::needs_version_inference_for_tags;
 use stacks::*;
 use webhooks::*;
@@ -229,6 +231,14 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route(
             "/api/stacks/{stack_id}/settings",
             get(get_stack_settings).put(put_stack_settings),
+        )
+        .route(
+            "/api/stacks/{stack_id}/resource-usage/history",
+            get(get_stack_resource_usage_history),
+        )
+        .route(
+            "/api/stacks/{stack_id}/resource-usage/events",
+            get(stack_resource_usage_events),
         )
         .route("/api/stacks/{stack_id}/archive", post(archive_stack))
         .route("/api/stacks/{stack_id}/restore", post(restore_stack))

@@ -808,6 +808,12 @@ export type {
   LifecycleAvailabilityInterval,
   ServiceLifecycleProjection,
   ServiceLifecycleSnapshotResponse,
+  StackResourceHistoryResponse,
+  StackResourceHistoryService,
+  StackResourceLivePayload,
+  StackResourceLiveService,
+  StackMonitoringServiceSeries,
+  StackMonitoringSnapshot,
 } from './serviceResourceTypes'
 
 export type HomepageNavItem = {

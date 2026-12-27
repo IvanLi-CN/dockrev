@@ -20,7 +20,23 @@ function median(values: number[]): number | null {
 }
 
 function sampleTimes(samples: Array<Pick<ServiceResourceSample, 'sampledAt'>>): number[] {
-  return [...new Set(samples.map((sample) => Date.parse(sample.sampledAt)).filter(Number.isFinite))].sort((a, b) => a - b)
+  const times = new Set<number>()
+  for (const sample of samples) {
+    const ts = timestampOf(sample)
+    if (ts != null) times.add(ts)
+  }
+  return Array.from(times).sort((a, b) => a - b)
+}
+
+const timestampCache = new WeakMap<object, number>()
+
+function timestampOf(sample: Pick<ServiceResourceSample, 'sampledAt'>): number | null {
+  const cached = timestampCache.get(sample)
+  if (cached != null) return cached
+  const ts = Date.parse(sample.sampledAt)
+  if (!Number.isFinite(ts)) return null
+  timestampCache.set(sample, ts)
+  return ts
 }
 
 function downtimeIntervals(lifecycle: ServiceLifecycleProjection | null | undefined): Array<{ start: number; end: number }> {
@@ -38,10 +54,14 @@ function downtimeIntervals(lifecycle: ServiceLifecycleProjection | null | undefi
 export function deriveResourceGapIntervals(
   samples: Array<Pick<ServiceResourceSample, 'sampledAt'>>,
   lifecycle: ServiceLifecycleProjection | null | undefined,
+  cadenceOverride?: number | null,
 ): ResourceGapInterval[] {
   const times = sampleTimes(samples)
   if (times.length < 2) return []
-  const cadence = median(times.slice(1).map((time, index) => time - times[index]!))
+  const cadence =
+    cadenceOverride === undefined
+      ? median(times.slice(1).map((time, index) => time - times[index]!))
+      : cadenceOverride
   if (cadence == null || cadence <= 0) return []
   const downtime = downtimeIntervals(lifecycle)
   const gaps: ResourceGapInterval[] = []
@@ -57,6 +77,15 @@ export function deriveResourceGapIntervals(
     gaps.push({ start, end, kind, missingSamples })
   }
   return gaps
+}
+
+export function computeSampleCadence(
+  samples: Array<Pick<ServiceResourceSample, 'sampledAt'>>,
+): number | null {
+  const times = sampleTimes(samples)
+  if (times.length < 2) return null
+  const cadence = median(times.slice(1).map((time, index) => time - times[index]!))
+  return cadence != null && cadence > 0 ? cadence : null
 }
 
 export function isContinuousResourceGap(gap: ResourceGapInterval): boolean {

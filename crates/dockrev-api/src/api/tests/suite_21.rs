@@ -15,7 +15,12 @@ services:
     .unwrap();
     let stack_id = seed_stack_from_compose(&state, "demo", &compose_path).await;
     let services = state.db.list_services_for_check(&stack_id).await.unwrap();
-    let service_id = services[0].id.clone();
+    let service_id = services
+        .iter()
+        .find(|service| service.name == "web")
+        .unwrap()
+        .id
+        .clone();
 
     let now = time::OffsetDateTime::now_utc();
     let sampled_at_1 = (now - time::Duration::minutes(20))

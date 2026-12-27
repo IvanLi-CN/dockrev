@@ -16,6 +16,10 @@ const preview: Preview = {
     },
     viewport: {
       options: {
+        dockrevNarrow: {
+          name: 'Dockrev narrow (320x852)',
+          styles: { width: '320px', height: '852px' },
+        },
         dockrevMobile: {
           name: 'Dockrev mobile (393x852)',
           styles: { width: '393px', height: '852px' },
@@ -24,9 +28,17 @@ const preview: Preview = {
           name: 'Dockrev intermediate (1200x900)',
           styles: { width: '1200px', height: '900px' },
         },
+        dockrevBoundary: {
+          name: 'Dockrev boundary (960x900)',
+          styles: { width: '960px', height: '900px' },
+        },
         dockrevWide: {
           name: 'Dockrev wide (1800x960)',
           styles: { width: '1800px', height: '960px' },
+        },
+        dockrevEvidenceDesktop: {
+          name: 'Dockrev evidence desktop (1440x1000)',
+          styles: { width: '1440px', height: '1000px' },
         },
       },
     },

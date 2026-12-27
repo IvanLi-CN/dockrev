@@ -74,6 +74,51 @@ pub struct ServiceResourceOverviewResponse {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct StackResourceHistoryService {
+    pub service_id: String,
+    pub service_name: String,
+    pub samples: Vec<ServiceResourceSample>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StackResourceHistoryResponse {
+    pub stack_id: String,
+    pub window: String,
+    pub generated_at: String,
+    pub stale_after_seconds: u64,
+    pub missing: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resolution_seconds: Option<u32>,
+    pub services: Vec<StackResourceHistoryService>,
+    pub samples: Vec<ServiceResourceSample>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StackResourceLiveService {
+    pub service_id: String,
+    pub service_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sample: Option<ServiceResourceSample>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StackResourceLivePayload {
+    pub stack_id: String,
+    pub sampled_at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sample: Option<ServiceResourceSample>,
+    pub services: Vec<StackResourceLiveService>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct HomepageNavItem {
     pub stack_id: String,
     pub stack_name: String,

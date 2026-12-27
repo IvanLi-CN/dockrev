@@ -24,6 +24,42 @@ const STORIES_REQUIRING_PLAY_SUCCESS = [
   "components-notificationcenter--ghcr-read-before-navigation",
   "pages-cleanuppage--confirm-dialog-scrollable-latest-scan",
   "pages-servicespage--missing-stack-record-workflow",
+  "pages-stackdetailpage--services-tab",
+  "pages-stackdetailpage--services-no-update",
+  "pages-stackdetailpage--services-stale",
+  "pages-stackdetailpage--services-per-service-unavailable",
+  "pages-stackdetailpage--services-archived-excluded",
+  "pages-stackdetailpage--service-row-navigation",
+  "pages-stackdetailpage--recent-update-navigation",
+  "pages-stackdetailpage--monitoring-tab",
+  "pages-stackdetailpage--monitoring-evidence",
+  "pages-stackdetailpage--monitoring-visibility-lifecycle",
+  "pages-stackdetailpage--monitoring-disabled",
+  "pages-stackdetailpage--monitoring-empty",
+  "pages-stackdetailpage--monitoring-stale",
+  "pages-stackdetailpage--monitoring-mixed-unavailable",
+  "pages-stackdetailpage--monitoring-missing-service",
+  "pages-stackdetailpage--monitoring-gap",
+  "pages-stackdetailpage--monitoring-stream-error",
+  "pages-stackdetailpage--settings-policy-enabled",
+  "pages-stackdetailpage--settings-policy-disabled",
+  "pages-stackdetailpage--settings-policy-save",
+  "pages-stackdetailpage--settings-archived-stack",
+  "pages-stackdetailpage--settings-missing-stack",
+  "pages-stackdetailpage--missing-stack-monitoring",
+  "pages-stackdetailpage--missing-stack-services",
+  "pages-stackdetailpage--archived-stack-monitoring",
+  "pages-stackdetailpage--offline-services-snapshot",
+  "pages-stackdetailpage--offline-monitoring-snapshot",
+  "pages-stackdetailpage--offline-settings-snapshot",
+  "pages-stackdetailpage--offline-legacy-snapshot-ignored",
+
+  "pages-stackdetailpage--light-theme-monitoring",
+  "pages-stackdetailpage--lifecycle-running",
+  "pages-stackdetailpage--lifecycle-stopped",
+  "pages-stackdetailpage--lifecycle-unavailable",
+  "pages-stackdetailpage--lifecycle-active-job",
+  "pages-stackdetailpage--lifecycle-stop-confirmation",
 ];
 
 // Their play functions throw today, verified through the same channel. They were
@@ -610,6 +646,146 @@ async function assertMobileDetailHeaderLayout({ baseUrl, browser }) {
   }
 }
 
+async function assertStackDetailResponsiveStories({ baseUrl, browser }) {
+  const base = normalizeBaseUrl(baseUrl);
+  const cases = [
+    { id: "pages-stackdetailpage--mobile-services-layout", viewport: { width: 393, height: 852 } },
+    { id: "pages-stackdetailpage--mobile-monitoring-layout", viewport: { width: 393, height: 852 }, expectsChart: true },
+    { id: "pages-stackdetailpage--mobile-settings-layout", viewport: { width: 393, height: 852 } },
+    { id: "pages-stackdetailpage--mobile-navigation", viewport: { width: 393, height: 852 } },
+    { id: "pages-stackdetailpage--narrow-services-layout", viewport: { width: 320, height: 852 } },
+    { id: "pages-stackdetailpage--boundary-services-layout", viewport: { width: 960, height: 900 } },
+    { id: "pages-stackdetailpage--intermediate-services-layout", viewport: { width: 1200, height: 900 } },
+  ];
+
+  for (const testCase of cases) {
+    const page = await browser.newPage({ viewport: testCase.viewport });
+    const pageErrors = [];
+    page.on("pageerror", (error) => pageErrors.push(error));
+    await page.addInitScript(() => {
+      window.__DOCKREV_STORY_FINISHED__ = [];
+      window.__DOCKREV_PLAY_ERRORS__ = [];
+      let preview;
+      Object.defineProperty(window, "__STORYBOOK_PREVIEW__", {
+        configurable: true,
+        get: () => preview,
+        set: (value) => {
+          preview = value;
+          value?.channel?.on?.("storyFinished", (result) => {
+            window.__DOCKREV_STORY_FINISHED__.push(result);
+          });
+          value?.channel?.on?.("playFunctionThrewException", (error) => {
+            window.__DOCKREV_PLAY_ERRORS__.push(String(error?.message ?? error));
+          });
+          value?.channel?.on?.("unhandledErrorsWhilePlaying", (error) => {
+            const message = Array.isArray(error)
+              ? error.map((item) => item?.message ?? item?.name ?? String(item)).join(" | ")
+              : String(error?.message ?? error?.name ?? error);
+            window.__DOCKREV_PLAY_ERRORS__.push(message);
+          });
+        },
+      });
+    });
+
+    try {
+      const url = new URL("iframe.html", base);
+      url.searchParams.set("id", testCase.id);
+      url.searchParams.set("viewMode", "story");
+      await page.goto(url.toString(), { waitUntil: "domcontentloaded", timeout: 120_000 });
+      await page.waitForFunction(
+        () => {
+          const root = document.querySelector("#storybook-root, #root");
+          return Boolean(root && root.childElementCount > 0);
+        },
+        null,
+        { timeout: 60_000 },
+      );
+      const resultHandle = await page.waitForFunction(
+        (storyId) => window.__DOCKREV_STORY_FINISHED__?.find((result) => result.storyId === storyId) ?? null,
+        testCase.id,
+        { timeout: 60_000 },
+      );
+      const result = await resultHandle.jsonValue();
+      if (result.status !== "success") {
+        throw new Error(`Storybook finished with status ${result.status}: ${JSON.stringify(result)}`);
+      }
+      const playErrors = await page.evaluate(() => window.__DOCKREV_PLAY_ERRORS__ ?? []);
+      if (playErrors.length > 0) {
+        throw new Error(`Play function threw: ${playErrors.join(" | ")}`);
+      }
+      if (pageErrors.length > 0) {
+        throw new Error(String(pageErrors[0]));
+      }
+      const hasPlay = await page.evaluate(async (storyId) => {
+        const store = window.__STORYBOOK_PREVIEW__?.storyStore;
+        if (!store?.loadStory) return null;
+        try {
+          const loaded = await store.loadStory({ storyId });
+          return typeof loaded?.playFunction === "function";
+        } catch {
+          return null;
+        }
+      }, testCase.id);
+      if (hasPlay !== true) {
+        throw new Error("responsive story exposes no play function");
+      }
+      const layout = await page.evaluate(() => {
+        const doc = document.documentElement;
+        const tabs = Array.from(document.querySelectorAll("[data-stack-detail-tab]"));
+        const tabRects = tabs.map((tab) => {
+          const rect = tab.getBoundingClientRect();
+          return { top: rect.top, width: rect.width, height: rect.height };
+        });
+        const firstTabTop = tabRects[0]?.top ?? 0;
+        const tabsSingleLine =
+          tabRects.length === 3 &&
+          tabRects.every(
+            (rect) =>
+              rect.width > 0 &&
+              rect.height > 0 &&
+              Math.abs(rect.top - firstTabTop) <= 1,
+          );
+        const svg = document.querySelector(".stackResourceChartSvg");
+        const wrap = document.querySelector(".stackResourceChart");
+        let chartFillsContainer = null;
+        if (svg instanceof SVGSVGElement && wrap instanceof HTMLElement) {
+          const svgRect = svg.getBoundingClientRect();
+          const wrapRect = wrap.getBoundingClientRect();
+          const viewBox = svg.viewBox.baseVal;
+          chartFillsContainer =
+            Math.abs(svgRect.width - wrapRect.width) <= 1 &&
+            Math.abs(viewBox.width - svgRect.width) <= 1 &&
+            Math.abs(viewBox.height - svgRect.height) <= 1;
+        }
+        return {
+          documentOverflow: doc.scrollWidth - doc.clientWidth,
+          tabsCount: tabs.length,
+          tabsSingleLine,
+          chartFillsContainer,
+        };
+      });
+      if (layout.documentOverflow > 1) {
+        throw new Error(`Stack detail introduced horizontal overflow: ${JSON.stringify(layout)}`);
+      }
+      if (layout.tabsCount !== 3) {
+        throw new Error(`Stack detail should expose three tabs: ${JSON.stringify(layout)}`);
+      }
+      if (!layout.tabsSingleLine) {
+        throw new Error(`Stack detail tabs wrapped onto multiple lines: ${JSON.stringify(layout)}`);
+      }
+      if (testCase.expectsChart && layout.chartFillsContainer !== true) {
+        throw new Error(`Stack detail chart does not fill its container: ${JSON.stringify(layout)}`);
+      }
+    } catch (error) {
+      throw new Error(
+        `StackDetailPage responsive story failed (${testCase.id} @ ${testCase.viewport.width}px): ${String(error?.message ?? error)}`,
+      );
+    } finally {
+      await page.close().catch(() => {});
+    }
+  }
+}
+
 async function assertServiceLogsFollowAfterNewLog({
   baseUrl,
   browser,
@@ -1007,7 +1183,10 @@ async function runSmoke({ baseUrl, storyIds, browser }) {
               window.__DOCKREV_PLAY_ERRORS__.push(String(error?.message ?? error));
             });
             value?.channel?.on?.("unhandledErrorsWhilePlaying", (error) => {
-              window.__DOCKREV_PLAY_ERRORS__.push(String(error?.message ?? error?.name ?? error));
+              const message = Array.isArray(error)
+                ? error.map((item) => item?.message ?? item?.name ?? String(item)).join(" | ")
+                : String(error?.message ?? error?.name ?? error);
+              window.__DOCKREV_PLAY_ERRORS__.push(message);
             });
           },
         });
@@ -3630,6 +3809,8 @@ async function runInteractive({ baseUrl, browser }) {
       await page.close().catch(() => {});
     }
   }
+
+  await assertStackDetailResponsiveStories({ baseUrl, browser });
 }
 
 async function main() {
@@ -3685,6 +3866,7 @@ async function main() {
             storyIds: selectedStoryIds,
             browser,
           });
+          if (smokeOnly) await assertStackDetailResponsiveStories({ baseUrl: targetUrl, browser });
         }
         if (interactiveOnly || splitActionHoverOnly) {
           await writeSmokeCoverage({ baselineStoryIds: storyIds, selectedStoryIds: [], mode: "global" });
@@ -3748,6 +3930,7 @@ async function main() {
             storyIds: selectedStoryIds,
             browser,
           });
+          if (smokeOnly) await assertStackDetailResponsiveStories({ baseUrl: localUrl, browser });
         }
         if (interactiveOnly || splitActionHoverOnly) {
           await writeSmokeCoverage({ baselineStoryIds: storyIds, selectedStoryIds: [], mode: "global" });

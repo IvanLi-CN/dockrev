@@ -15,7 +15,7 @@ export type Route =
   | { name: 'ghcr-webhook-registry' }
   | { name: 'deploy-check' }
   | { name: 'settings'; section?: SettingsSection }
-  | { name: 'stack'; stackId: string }
+  | { name: 'stack'; stackId: string; section?: StackDetailSection }
   | {
       name: 'service'
       stackId: string
@@ -34,6 +34,8 @@ export type SettingsSection =
   | 'release-notes'
   | 'notifications'
   | 'integrations'
+
+export type StackDetailSection = 'services' | 'monitoring' | 'settings'
 
 function normalizeSettingsSection(value: string | null | undefined): SettingsSection | null {
   if (
@@ -57,6 +59,13 @@ function normalizeServiceSection(
   const section = (value ?? '').trim()
   if (section === '' || section === 'overview') return 'overview'
   if (section === 'versions' || section === 'history' || section === 'monitoring' || section === 'backup' || section === 'logs' || section === 'settings') return section
+  return null
+}
+
+function normalizeStackSection(value: string | null | undefined): StackDetailSection | null {
+  const section = (value ?? '').trim()
+  if (section === '' || section === 'services') return 'services'
+  if (section === 'monitoring' || section === 'settings') return section
   return null
 }
 
@@ -97,7 +106,13 @@ export function parseRoute(pathname: string): Route {
     if (section) return { name: 'settings', section }
   }
   if (parts.length === 2 && parts[0] === 'services' && isSafeDynamicSegment(parts[1])) {
-    return { name: 'stack', stackId: parts[1] }
+    return { name: 'stack', stackId: parts[1], section: 'services' }
+  }
+  if (parts.length === 3 && parts[0] === 'services' && isSafeDynamicSegment(parts[1])) {
+    const section = normalizeStackSection(parts[2])
+    if (section && (parts[2] === 'services' || parts[2] === 'monitoring' || parts[2] === 'settings')) {
+      return { name: 'stack', stackId: parts[1], section }
+    }
   }
   if (parts.length === 3 && parts[0] === 'services' && isSafeDynamicSegment(parts[1]) && isSafeDynamicSegment(parts[2])) {
     return { name: 'service', stackId: parts[1], serviceId: parts[2], section: 'overview' }
@@ -139,7 +154,10 @@ export function href(route: Route): string {
       case 'settings':
         return route.section ? `/settings/${route.section}` : '/settings'
       case 'stack':
-        return `/services/${encodeURIComponent(route.stackId)}`
+        if (!route.section || route.section === 'services') {
+          return `/services/${encodeURIComponent(route.stackId)}`
+        }
+        return `/services/${encodeURIComponent(route.stackId)}/${route.section}`
       case 'service':
         if (!route.section || route.section === 'overview') {
           return `/services/${encodeURIComponent(route.stackId)}/${encodeURIComponent(route.serviceId)}`

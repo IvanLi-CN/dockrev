@@ -563,6 +563,7 @@ function ConsoleApp() {
           <StackDetailPage
             key={route.stackId}
             stackId={route.stackId}
+            section={route.section}
             onLastScanHint={setLastScanHint}
             onTopActions={setPageActions}
           />

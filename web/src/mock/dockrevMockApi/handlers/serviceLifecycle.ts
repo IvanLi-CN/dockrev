@@ -49,6 +49,8 @@ export function handleServiceLifecycleRoute(input: {
   const stackLifecycleMatch = urlPath.startsWith('/api/stacks/') && urlPath.endsWith('/lifecycle')
   const stackLifecycleStatusMatch = urlPath.startsWith('/api/stacks/') && urlPath.endsWith('/lifecycle-status')
   if (method === 'GET' && stackLifecycleStatusMatch) {
+    const debug = globalThis.__DOCKREV_MOCK_DEBUG__
+    if (debug) debug.stackLifecycleStatusCalls += 1
     const stackId = decodeURIComponent(urlPath.split('/').slice(3, -1).join('/'))
     const stack = fixture.stackById[stackId]
     if (!stack) return json({ error: { code: 'not_found', message: 'stack not found' } }, { status: 404 })

@@ -58,6 +58,7 @@ include!("suite_33_missing_preflight.rs");
 include!("suite_20.rs");
 include!("suite_36_auto_update_hydration.rs");
 include!("suite_21.rs");
+include!("suite_39_stack_resource_usage.rs");
 include!("suite_22.rs");
 include!("suite_23.rs");
 include!("suite_24.rs");
